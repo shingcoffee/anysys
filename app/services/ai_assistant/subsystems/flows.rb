@@ -13,6 +13,7 @@ module AiAssistant
 
       def self.same?(left, right) = left.to_s.squish.casecmp?(right.to_s.squish)
       def self.schema = @schema ||= JSON.parse(File.read(SCHEMA_PATH))
+      def self.schemer = @schemer ||= JSONSchemer.schema(schema)
 
       # The stored attribute a flows field name stands for: by name, shown
       # label or the slug the name derives.
@@ -25,7 +26,7 @@ module AiAssistant
 
       # JSON Schema errors of +raw+ as plain sentences for the model.
       def self.schema_errors(raw)
-        JSONSchemer.schema(schema).validate(raw).map do |error|
+        schemer.validate(raw).map do |error|
           pointer = error["data_pointer"].presence || "/"
           "#{pointer}: #{error['error']}"
         end.first(20)

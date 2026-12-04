@@ -49,7 +49,7 @@
           "name",
           "audience"
         ],
-        "description": "One kind of person.",
+        "description": "One kind of person who takes part, named as they are in the scenarios, with which surface they use and how they sign in.",
         "properties": {
           "name": {
             "type": "string",
@@ -64,7 +64,7 @@
               "member",
               "public"
             ],
-            "description": "How they use the system.",
+            "description": "Which surface they use: admin for staff, member for signed-in people with their own records, public for visitors or people who never sign in.",
             "x-enum-descriptions": {
               "admin": "Staff of the organisation, working on everyone's records.",
               "member": "People the domain serves who sign in to their own records.",
@@ -109,7 +109,7 @@
           "actor",
           "steps"
         ],
-        "description": "One real-world use case.",
+        "description": "One real-world use case: a short name, who starts it (as named in people), the normal steps in order, and what can go wrong.",
         "properties": {
           "name": {
             "type": "string",
@@ -132,7 +132,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
-              "description": "One step of the normal path."
+              "description": "One step of the normal path, in order, including what staff do in between, in plain words."
             }
           },
           "exceptions": {
@@ -174,7 +174,7 @@
           "label",
           "value"
         ],
-        "description": "One value the admin gave.",
+        "description": "One labelled value the admin wrote, copied exactly; never a password, token or secret.",
         "properties": {
           "label": {
             "type": "string",

@@ -48,12 +48,17 @@ RSpec.describe AiAssistant::Subsystems::Answer do
   end
 
   it "fails a stalled build and leaves the message to the assistant" do
+    allow(AiAssistant::Stream).to receive(:broadcast_message)
+    allow(AiAssistant::Stream).to receive(:broadcast_message_replace)
     build = build_with(status: "running")
     build.update_column(:updated_at, (AiAssistant::SubsystemBuild::MAX_RUNNING_AGE + 1.minute).ago)
 
     expect(consume).to be_nil
     expect(build.reload).to have_attributes(status: "failed")
     expect(build.results).to include("error" => "stalled")
+    posted = conversation.messages.where(role: "assistant").last
+    expect(posted.body).to eq(I18n.t("ai_assistant.subsystems.build.stalled", name: "School"))
+    expect(AiAssistant::Stream).to have_received(:broadcast_message).with(posted)
   end
 
   it "never routes another conversation's build" do

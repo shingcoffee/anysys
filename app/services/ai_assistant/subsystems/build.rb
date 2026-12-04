@@ -23,6 +23,7 @@ module AiAssistant
       STAGES = AiAssistant::SubsystemBuild::STAGES
       NEED_BUDGET = 4
       DONE = %w[created skipped failed].freeze
+      RETRY_WAITS = [1.minute, 5.minutes, 15.minutes].freeze
 
       def self.call(...) = new(...).call
 
@@ -41,7 +42,15 @@ module AiAssistant
         STAGES.drop(STAGES.index(@build.stage)).each do |stage|
           return unless checkpoint!(stage: stage)
           return if send(:"run_#{stage}") == :halt
+
+          @results.delete("provider_retries")
         end
+      rescue ModelCall::Stopped
+        nil
+      rescue ModelCall::Unavailable => e
+        retry_later(e)
+      rescue ModelCall::Rejected
+        stop!("provider_rejected")
       rescue StandardError => e
         Rails.logger.error("#{LOG_TAG} build=#{@build.id} failed: #{e.class}: #{e.message}")
         stop!("unexpected")
@@ -78,7 +87,7 @@ module AiAssistant
         when :questions
           @results["flows_asked"] = true
           pause!(result.questions)
-        else stop!("flows_failed")
+        else stop!("flows_failed", errors: owner_view? ? result.errors : [])
         end
       end
 
@@ -102,7 +111,7 @@ module AiAssistant
 
       def revise(review, feedback)
         result = AuthorFlows.call(build: @build, chat: chat(AuthorFlows::ATTEMPTS), may_ask: false, feedback: feedback, previous: @results["flows"])
-        return stop!("flows_failed") unless result.status == :flows
+        return stop!("flows_failed", errors: owner_view? ? result.errors : []) unless result.status == :flows
 
         @results["flows"] = result.flows
         ask_review(review)
@@ -120,7 +129,7 @@ module AiAssistant
         return stop!("preflight", errors: blockers) if blockers.any?
 
         result = AuthorEntities.call(build: @build, flows: flows, chat: chat(AuthorEntities::ATTEMPTS))
-        return stop!("entities", errors: result.errors) unless result.ok
+        return stop!("entities", errors: result.errors + (owner_view? ? result.problems : [])) unless result.ok
 
         @results["entities"] = result.entities
         nil
@@ -160,6 +169,13 @@ module AiAssistant
           return :halt unless checkpoint!
         end
         pause!(questions) if questions.any?
+      rescue ModelCall::Unavailable
+        raise if questions.empty?
+
+        # A need marked asking whose questions were never posted would count
+        # as asked twice on a retry, so post them; the failed need runs again
+        # once the admin answers.
+        pause!(questions)
       end
 
       def run_binding
@@ -298,9 +314,22 @@ module AiAssistant
       end
 
       def chat(budget)
-        @chat || AiAssistant::Assistant::ProviderClient.new(
+        vendor = @chat || AiAssistant::Assistant::ProviderClient.new(
           settings: AiAssistant::ProviderSettings.active_for(:generation), conversation: conversation, budget: budget
         ).method(:chat)
+        ModelCall.new(chat: vendor, alive: -> { checkpoint! })
+      end
+
+      # The build stays running at its stage, so the job resumes from the
+      # checkpoint; the count starts again at each stage.
+      def retry_later(error)
+        tries = @results["provider_retries"].to_i
+        Rails.logger.warn("#{LOG_TAG} build=#{@build.id} provider unavailable: #{error.class}: #{error.message}")
+        return stop!("provider_unavailable") if tries >= RETRY_WAITS.size
+
+        @results["provider_retries"] = tries + 1
+        AiAssistant::SubsystemBuildJob.set(wait: RETRY_WAITS[tries]).perform_later(@build.id) if checkpoint!
+        :halt
       end
 
       # An item's writes commit with the checkpoint recording them, so a
@@ -362,23 +391,11 @@ module AiAssistant
         :halt
       end
 
-      def post(body, metadata = {})
-        conversation.messages.create!(
-          customer_id: customer.id, role: "assistant", status: "complete", body: body,
-          metadata: metadata.merge("subsystem_build" => { "id" => @build.id })
-        )
-      end
+      def post(body, metadata = {}) = Messages.post(@build, body, metadata)
 
       # Earlier build messages show the build's state and a Cancel button, so
       # they are re-rendered once it changes.
-      def after_post(message)
-        AiAssistant::Stream.broadcast_message(message)
-        conversation.messages.where.not(id: message.id)
-                    .where("json_extract(metadata, '$.subsystem_build.id') = ?", @build.id)
-                    .find_each { |earlier| AiAssistant::Stream.broadcast_message_replace(earlier) }
-      rescue StandardError => e
-        Rails.logger.error("#{LOG_TAG} broadcast failed build=#{@build.id}: #{e.class}: #{e.message}")
-      end
+      def after_post(message) = Messages.broadcast(@build, message)
     end
   end
 end

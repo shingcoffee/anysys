@@ -26,18 +26,8 @@ module AiAssistant
 
       def call
         messages = [{ role: "system", content: system_prompt }, { role: "user", content: instruction }]
-        problems = []
-        ATTEMPTS.times do
-          text = complete(messages)
-          return failed(["The model did not reply."]) if text.nil?
-
-          outcome = review(AiAssistant::Assistant::JsonDocument.parse(text))
-          return outcome if outcome.is_a?(Result)
-
-          problems = outcome
-          messages += [{ role: "assistant", content: text }, { role: "user", content: repair(problems) }]
-        end
-        failed(problems)
+        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS, repair: method(:repair)) { |reply| review(reply) }
+        outcome.value || failed(outcome.problems)
       end
 
       private
@@ -46,7 +36,6 @@ module AiAssistant
 
       # A Result when the reply can be used, otherwise its problems.
       def review(reply)
-        return ["Reply with one JSON object only."] unless reply.is_a?(Hash)
         return ask(reply["questions"]) if reply.key?("questions") && !reply.key?("journeys")
 
         problems = Flows.schema_errors(reply)
@@ -59,12 +48,6 @@ module AiAssistant
         return [NO_MORE_QUESTIONS] unless @may_ask && questions.any?
 
         Result.new(status: :questions, questions: questions, errors: [])
-      end
-
-      def complete(messages)
-        result = @chat.call(messages)
-        text = result.is_a?(Hash) ? result[:text].to_s.strip : ""
-        text if result.is_a?(Hash) && result[:outcome] == :success && text.present?
       end
 
       def system_prompt

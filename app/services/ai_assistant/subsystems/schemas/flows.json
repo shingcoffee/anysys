@@ -12,10 +12,10 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 10,
-      "description": "Every business object a step works on, such as a Booking or a Venue. Name only real things with their own records; a fixed list of labels is a choice field, not an object.",
+      "description": "Every business object a step works on, such as a Booking or a Venue. Name only real things with their own records; a fixed list of labels is a choice field, not an object. Names are unique, compared case-insensitively.",
       "items": {
         "$ref": "#/$defs/flowObject",
-        "description": "One business object."
+        "description": "One business object this sub-system keeps records of; steps and start.object refer to it by name."
       }
     },
     "journeys": {
@@ -25,7 +25,7 @@
       "description": "The business flows. Each is walked by one kind of person in one sitting; a flow that involves several people is several journeys linked by the record's status.",
       "items": {
         "$ref": "#/$defs/flowJourney",
-        "description": "One business flow."
+        "description": "One business flow walked by one audience in one sitting."
       }
     },
     "not_covered": {
@@ -49,11 +49,11 @@
         "member",
         "public"
       ],
-      "description": "Who walks the journey.",
+      "description": "Who walks a journey. Each value lists the rules its journeys must follow.",
       "x-enum-descriptions": {
         "admin": "The organisation's staff.",
-        "member": "Signed-in people the domain serves, working on their own records.",
-        "public": "Anonymous visitors, only to sign themselves up."
+        "member": "Signed-in people the domain serves, working on their own records. Member journeys need a person object and people who sign in (brief sign_in not none).",
+        "public": "Anonymous visitors, only to sign themselves up. Public journeys need the brief to allow self sign-up, never have start, their first step creates the person object, they never take a payment or decide skips, and their continues_to names a member journey that has no start."
       }
     },
     "flowObject": {
@@ -69,7 +69,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 60,
-          "description": "Singular name, for example Booking."
+          "description": "Singular name, unique among objects ignoring case, for example Booking."
         },
         "purpose": {
           "type": "string",
@@ -139,7 +139,7 @@
         "key": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
-          "description": "Stable key in snake_case, for example request_booking."
+          "description": "Stable key in snake_case, unique among journeys, for example request_booking. Also used to name the journey's pages."
         },
         "name": {
           "type": "string",
@@ -154,7 +154,7 @@
         },
         "audience": {
           "$ref": "#/$defs/audience",
-          "description": "Who walks this journey."
+          "description": "Who walks this journey; see the audience values for the rules each one brings."
         },
         "start": {
           "$ref": "#/$defs/flowStart",
@@ -164,16 +164,16 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 8,
-          "description": "The steps in order; each step is one page. Without start, the first step creates a record; with start, the first step adds to or updates the start record.",
+          "description": "The steps in order; each step is one page. Without start, the first step creates a record; with start, the first step adds to or updates the start record. The first step is never optional and never skipped.",
           "items": {
             "$ref": "#/$defs/flowStep",
-            "description": "One step."
+            "description": "One page in the journey: the record it saves, the fields it captures and what its submit does."
           }
         },
         "continues_to": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
-          "description": "Public sign-up journeys only: key of the member journey the visitor continues on once their email is confirmed."
+          "description": "Public sign-up journeys only: key of the member journey the visitor continues on once their email is confirmed. Must name a member journey that has no start."
         },
         "finish_message": {
           "type": "string",
@@ -194,14 +194,14 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 60,
-          "description": "Name of the object whose record the journey starts from. A member journey starts only from the member's own records."
+          "description": "Name of the object whose record the journey starts from; must be one of objects. A member journey cannot start from the person object (members change their own details on their profile)."
         },
         "status_in": {
           "type": "array",
           "maxItems": 12,
           "default": [],
           "uniqueItems": true,
-          "description": "Offer the journey only on records in one of these states. Empty offers it on every record.",
+          "description": "Offer the journey only on records in one of these states of that object's status. Empty offers it on every record. Each value must be a state of that object.",
           "items": {
             "type": "string",
             "minLength": 1,
@@ -246,7 +246,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 60,
-          "description": "Name of the object whose record this page saves."
+          "description": "Name of the object whose record this page saves; must be one of objects."
         },
         "label": {
           "type": "string",
@@ -257,12 +257,12 @@
         "parent": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
-          "description": "add steps only: key of the earlier step whose record the rows belong to, or start for the record the journey started from."
+          "description": "Required on add steps: start (only when the journey has start) or an earlier step's key. That record must be of a different object than this step."
         },
         "edits": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
-          "description": "update steps only: key of the earlier step whose record this page changes, or start for the record the journey started from."
+          "description": "Required on update steps: start or an earlier step's key. That record must be of the same object as this step."
         },
         "optional": {
           "type": "boolean",
@@ -271,19 +271,19 @@
         },
         "skip": {
           "$ref": "#/$defs/flowSkip",
-          "description": "Only some people need this step, and an earlier step's answers tell which: its processing leaves this step out, such as catering details only when the booking type is Catering. Never the first step; use optional when the person decides."
+          "description": "Only some people need this step, and an earlier step's answers tell which: its processing leaves this step out, such as catering details only when the booking type is Catering. Never the first step; never in public journeys; use optional when the person decides."
         },
         "fields": {
           "type": "array",
           "minItems": 1,
           "maxItems": 20,
           "uniqueItems": true,
-          "description": "The data the person fills in on this page, named as people say it, in page order, for example Booking date. List the status field only where the person picks the next state, with status_choices. Leave out who the record belongs to and which record an add step's rows belong to: the build fills those.",
+          "description": "The data the person fills in on this page, named as people say it, in page order, for example Booking date. List the status field if and only if status_choices is non-empty. Leave out who the record belongs to and which record an add step's rows belong to: the build fills those.",
           "items": {
             "type": "string",
             "minLength": 1,
             "maxLength": 60,
-            "description": "One field name."
+            "description": "One field the person fills in, for example Booking date."
           }
         },
         "system_fields": {
@@ -296,7 +296,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 60,
-            "description": "One field name."
+            "description": "One field name, for example Reference number."
           }
         },
         "processing": {
@@ -307,25 +307,25 @@
         "status_to": {
           "type": "string",
           "maxLength": 60,
-          "description": "The state this submit moves the record to without the person choosing it."
+          "description": "The state this submit moves the record to without the person choosing it. Only on objects that have a status; must be one of its states."
         },
         "status_choices": {
           "type": "array",
           "maxItems": 12,
           "default": [],
           "uniqueItems": true,
-          "description": "When the status field is in fields: the states the person may pick here, such as Approved and Declined.",
+          "description": "When the status field is in fields: the states the person may pick here, such as Approved and Declined. Only on objects that have a status; each value is one of its states. The status field is listed in fields if and only if this list is non-empty.",
           "items": {
             "type": "string",
             "minLength": 1,
             "maxLength": 60,
-            "description": "One state."
+            "description": "One state of the object's status the person may pick here."
           }
         },
         "paid_status": {
           "type": "string",
           "maxLength": 60,
-          "description": "When this submit takes a payment: the state the record moves to once the payment succeeds. A step that takes a payment ends its journey."
+          "description": "When this submit takes a payment: the state the record moves to once the payment succeeds. Only on objects that have a status; must be one of its states. This step must be the journey's last step and must not appear in a public journey."
         },
         "values": {
           "type": "array",
@@ -334,7 +334,7 @@
           "description": "Values from the brief this step's processing uses, such as an email recipient or a web address, copied exactly.",
           "items": {
             "$ref": "#/$defs/flowValue",
-            "description": "One value the admin gave."
+            "description": "One labelled value, for example the bookings team's email address."
           }
         }
       }
@@ -351,7 +351,7 @@
         "by": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
-          "description": "Key of the earlier step whose submit decides, from what that page saved."
+          "description": "Key of an earlier step whose submit decides, from what that page saved. Never the first step; never in a public journey."
         },
         "when": {
           "type": "string",
@@ -368,7 +368,7 @@
         "label",
         "value"
       ],
-      "description": "One value the admin gave.",
+      "description": "A labelled value the admin gave, copied exactly as they wrote it, used by a step's processing.",
       "properties": {
         "label": {
           "type": "string",

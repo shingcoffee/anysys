@@ -27,4 +27,23 @@ RSpec.describe FlowchartDefinitions::Assistant::SchemaGenerator do
     expect(palette).to include("query_models", "validate_contract", "save_model")
     expect(palette.bytesize).to be <= described_class::PROMPT_PALETTE_BUDGET
   end
+
+  it "documents every ActionCatalog category" do
+    CodeGenerators::ActionCatalog::CATEGORY_ORDER.each do |key|
+      expect(FlowchartDefinitions::Palette::CATEGORY_DOCS[key].to_s).not_to be_blank
+    end
+
+    described_class.palette_document.fetch("categories").each do |category|
+      expect(category["description"].to_s).not_to be_blank
+    end
+  end
+
+  it "prints each category description under its heading" do
+    palette = described_class.prompt_palette
+    described_class.palette_document.fetch("categories").each do |category|
+      next if Array(category["actions"]).empty?
+
+      expect(palette).to include("## #{category["label"]}\n#{category["description"]}")
+    end
+  end
 end

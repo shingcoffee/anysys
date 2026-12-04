@@ -15,7 +15,8 @@ module FlowchartDefinitions
       CAPABILITY_ORDER = %w[timeouts transport_retry circuit_breaker].freeze
 
       LEGEND = <<~TEXT.strip
-        How to read the palette. Each action starts with `action_key (Label): summary`. Each field line is
+        How to read the palette. Actions are grouped by category and each `## Category` heading is followed by what that group is for.
+        Each action starts with `action_key (Label): summary`. Each field line is
         `name role[=default][!] [a|b*|c] [when key=value] - description`:
         ! = required; a|b*|c = allowed values, * marks the default; `when key=value` = the field applies only
         when that other field has that value (omit it otherwise). No default means blank; flags default to false.
@@ -81,6 +82,7 @@ module FlowchartDefinitions
             next if names.empty?
 
             lines << "## #{category["label"]}"
+            lines << category["description"] if category["description"].present?
             names.each { |name| lines.concat(action_lines(actions.delete(name))) }
           end
           actions.each_value { |action| lines.concat(action_lines(action)) }
@@ -130,6 +132,7 @@ module FlowchartDefinitions
             {
               "key" => category["key"],
               "label" => category["label"],
+              "description" => Palette::CATEGORY_DOCS[category["key"]],
               "action_count" => rows.size,
               "actions" => rows.map { |action| action["key"] }
             }

@@ -152,7 +152,7 @@
           "type": "string",
           "default": "folder",
           "x-vocabulary": "group_icons",
-          "description": "Section icon. Default folder."
+          "description": "Icon for the section heading. Default folder."
         },
         "color": {
           "type": "string",
@@ -448,7 +448,7 @@
               "to",
               "by"
             ],
-            "description": "One allowed change.",
+            "description": "One allowed from/to change and who may make it.",
             "properties": {
               "from": {
                 "type": "string",
@@ -464,7 +464,7 @@
                 "type": "array",
                 "minItems": 1,
                 "uniqueItems": true,
-                "description": "Who may make this change.",
+                "description": "Audiences that may make this change.",
                 "items": {
                   "type": "string",
                   "enum": [
@@ -479,7 +479,7 @@
                     "public": "An anonymous visitor's submit.",
                     "system": "A write with no person behind it, such as a payment confirmation."
                   },
-                  "description": "An audience."
+                  "description": "One audience that may make this change."
                 }
               }
             }
@@ -669,7 +669,7 @@
           "description": "Allowed or excluded strings for inclusion/exclusion. Default none. At most 200.",
           "items": {
             "type": "string",
-            "description": "One list member."
+            "description": "One string in the inclusion or exclusion list."
           }
         }
       },
@@ -805,7 +805,7 @@
         "source": {
           "type": "string",
           "x-vocabulary": "option_sources",
-          "description": "Where the choices come from."
+          "description": "Where the choices come from: a static list, a named constant, or another entity's entries."
         },
         "values": {
           "type": "array",
@@ -911,7 +911,7 @@
             "label": {
               "type": "string",
               "minLength": 1,
-              "description": "Text shown for this choice."
+              "description": "Label shown for this choice; stored value defaults to this."
             },
             "value": {
               "type": "string",
@@ -1001,7 +1001,7 @@
         "operator": {
           "type": "string",
           "x-vocabulary": "filter_operators",
-          "description": "Comparison operator."
+          "description": "How the filter attribute is compared with value."
         },
         "value": {
           "type": [
@@ -1146,7 +1146,7 @@
           "description": "Allowed or excluded strings for inclusion/exclusion. Default none. At most 200.",
           "items": {
             "type": "string",
-            "description": "One list member."
+            "description": "One string in the inclusion or exclusion list."
           }
         }
       }

@@ -46,11 +46,12 @@ RSpec.describe AiAssistant::Subsystems::Build do
 
   def log_step = { "action" => "log", "config" => { "messageTemplate" => "New booking", "includeBacktrace" => false, "structured" => false } }
 
-  def run(build, *texts)
+  def run(build, *replies)
     calls = []
-    chat = lambda do |messages|
+    chat = lambda do |messages, **|
       calls << messages
-      { outcome: :success, text: texts.shift, raw: {} }
+      reply = replies.shift
+      reply.is_a?(Hash) && reply.key?(:outcome) ? reply : { outcome: :success, text: reply, raw: {} }
     end
     described_class.call(build: build.reload, chat: chat)
     calls
@@ -202,7 +203,19 @@ RSpec.describe AiAssistant::Subsystems::Build do
 
     expect(build.reload).to have_attributes(status: "failed", stage: "entities")
     expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.build.entity_gaps", name: "Booking"))
+    expect(build_messages.last.body).not_to include("add the field")
     expect(Journey.for_customer(customer.id)).to be_empty
+  end
+
+  it "stops when the entities can't be repaired without listing the problems" do
+    build = start
+    build.update!(stage: "entities", results: { "flows" => venue_flows })
+
+    run(build, *(["not json"] * AiAssistant::Subsystems::AuthorEntities::ATTEMPTS))
+
+    expect(build.reload).to have_attributes(status: "failed", stage: "entities")
+    expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.build.entities_failed"))
+    expect(build_messages.last.body).not_to include(AiAssistant::Subsystems::RepairLoop::NOT_JSON)
   end
 
   context "for the platform owner" do
@@ -240,17 +253,133 @@ RSpec.describe AiAssistant::Subsystems::Build do
       expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "review")
       expect(build.results["flows"]).to eq(changed)
     end
+
+    it "includes the last problem when the flows can't be repaired" do
+      build = start
+
+      run(build, "not json", "{}", flows_json(venue_flows.merge("journeys" => [])))
+
+      expect(build.reload).to have_attributes(status: "failed", stage: "journeys")
+      expect(build_messages.last.body).to include(
+        I18n.t("ai_assistant.subsystems.build.flows_failed", name: "Venue Bookings"),
+        "/journeys:"
+      )
+    end
+
+    it "includes the last problem when the entities can't be repaired" do
+      build = start
+      build.update!(stage: "entities", results: { "flows" => venue_flows })
+
+      run(build, *(["not json"] * AiAssistant::Subsystems::AuthorEntities::ATTEMPTS))
+
+      expect(build.reload).to have_attributes(status: "failed", stage: "entities")
+      expect(build_messages.last.body).to include(
+        I18n.t("ai_assistant.subsystems.build.entities", name: "Venue Bookings"),
+        AiAssistant::Subsystems::RepairLoop::NOT_JSON
+      )
+    end
+  end
+
+  it "retries later when the AI service can't be reached" do
+    build = start
+    clear_enqueued_jobs
+
+    expect { run(build, { outcome: :unreachable }) }
+      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(1.minute.from_now))
+
+    expect(build.reload).to have_attributes(status: "running", stage: "journeys")
+    expect(build.results["provider_retries"]).to eq(1)
+    expect(build_messages).to be_empty
+
+    run(build, flows_json, entities_json, apply(log_step))
+
+    expect(build.reload.status).to eq("finished")
+    expect(build.results).not_to include("provider_retries")
+  end
+
+  it "stops after the provider retries run out" do
+    build = start
+    build.update!(stage: "journeys", results: { "provider_retries" => 3 })
+
+    run(build, { outcome: :unreachable })
+
+    expect(build.reload).to have_attributes(status: "failed", stage: "journeys")
+    expect(build_messages.last.body).to eq(I18n.t("ai_assistant.subsystems.build.provider_unavailable", name: "Venue Bookings"))
+  end
+
+  it "starts the provider retry count again after a stage completes" do
+    build = start
+    clear_enqueued_jobs
+
+    expect { run(build, { outcome: :unreachable }) }
+      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(1.minute.from_now))
+    expect(build.reload.results["provider_retries"]).to eq(1)
+
+    clear_enqueued_jobs
+    expect { run(build, flows_json, { outcome: :unreachable }) }
+      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(1.minute.from_now))
+
+    expect(build.reload).to have_attributes(status: "running", stage: "entities")
+    expect(build.results["provider_retries"]).to eq(1)
+  end
+
+  it "asks the questions it already has instead of retrying when a later processing step can't reach the AI service" do
+    flows = venue_flows.deep_dup
+    flows["journeys"].second["steps"].first["processing"] = "Note who made the decision."
+    build = start
+    clear_enqueued_jobs
+    clarify = { intent: "clarify", reply: "One thing first.",
+                questions: [{ "prompt" => "Who should hear about new bookings?", "type" => "text" }] }.to_json
+
+    expect { run(build, flows_json(flows), entities_json, clarify, { outcome: :unreachable }) }
+      .not_to have_enqueued_job(AiAssistant::SubsystemBuildJob)
+
+    expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "processing")
+    expect(build.questions.sole["prompt"]).to include("Who should hear about new bookings?")
+    expect(build.results).not_to include("provider_retries")
+
+    answer = say("Who should hear about new bookings?\nThe bookings team")
+    build.update!(status: "running", questions: [], answers: [{ "message_id" => answer.id, "questions" => build.questions }])
+    run(build, apply(log_step), apply(log_step))
+
+    expect(build.reload.status).to eq("finished")
+    expect(build.results["processing"].values.pluck("status")).to eq(%w[created created])
+  end
+
+  it "stops when the provider rejects the request" do
+    build = start
+
+    run(build, { outcome: :configuration_error })
+
+    expect(build.reload).to have_attributes(status: "failed", stage: "journeys")
+    expect(build_messages.last.body).to eq(I18n.t("ai_assistant.subsystems.build.provider_rejected", name: "Venue Bookings"))
   end
 
   it "stops at the next item once the build is cancelled" do
     build = start
-    chat = lambda do |_messages|
+    chat = lambda do |_messages, **|
       AiAssistant::SubsystemBuild.where(id: build.id).update_all(status: "cancelled")
       { outcome: :success, text: flows_json, raw: {} }
     end
 
     described_class.call(build: build.reload, chat: chat)
 
+    expect(build.reload).to have_attributes(status: "cancelled", stage: "journeys")
+    expect(build_messages).to be_empty
+  end
+
+  it "stops between repair attempts once cancelled" do
+    build = start
+    calls = 0
+    chat = lambda do |_messages, **|
+      calls += 1
+      AiAssistant::SubsystemBuild.where(id: build.id).update_all(status: "cancelled")
+      { outcome: :success, text: "not json", raw: {} }
+    end
+
+    described_class.call(build: build.reload, chat: chat)
+
+    expect(calls).to eq(1)
     expect(build.reload).to have_attributes(status: "cancelled", stage: "journeys")
     expect(build_messages).to be_empty
   end

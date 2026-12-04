@@ -77,6 +77,60 @@ module FlowchartDefinitions
       }
     ].freeze
 
+    CATEGORY_DOCS = {
+      "model" => "Read and write this tenant's entity records. The submitted page record is already ctx[:model]: " \
+                 "save it with build_contract, validate_contract and save_model, and set fields the system fills " \
+                 "with update_model after it. Follow a reference with referenced_record, a record's rows with " \
+                 "child_records and a link's far end with related_record; list, count or total records with " \
+                 "query_models, count_records or aggregate_query; take from a limited number such as seats or " \
+                 "stock with adjust_number.",
+      "validation" => "Check values and refuse the submission with a message the person sees. build_contract and " \
+                      "validate_contract apply the entity's own rules before save_model; validate_value checks one " \
+                      "value's format (email, phone, range, list); fail_with_error refuses on purpose for a business " \
+                      "rule, usually behind a decision.",
+      "data" => "Work out values in ctx without touching records: assign, calculate, compare, format, convert, " \
+                "parse and reshape values, dates, strings and lists, or read a tenant setting. Results live only " \
+                "in ctx until a Records step stores them, such as update_model.",
+      "workflow" => "Move work through a business process. transition_state changes a status along its allowed " \
+                    "changes (on a page record leave transitions empty to follow the entity's lifecycle), " \
+                    "evaluate_rules looks up a result in a decision table (pricing tiers, eligibility, routing), and " \
+                    "select_assignee picks the person who handles the record.",
+      "finance" => "Money arithmetic that always adds up: calculate_pricing totals line items with discounts, tax " \
+                   "and shipping, allocate_amount splits an amount into parts, and build_installment_plan makes a " \
+                   "repayment schedule. They write results to ctx; store them with a Records step.",
+      "communication" => "Tell people or other systems what happened: send_email with the recipients, subject and " \
+                         "body written in the step, send_template_email only for an email template the user named, " \
+                         "send_sms, create_notification for an in-app notice, send_chat_message, send_webhook and " \
+                         "api_call. Use only addresses the admin gave, and never put a password, token or secret " \
+                         "into a step.",
+      "security" => "Accounts, credentials and data protection: authenticate and authorize users, register_member to " \
+                    "sign a visitor up as a member, generate and verify tokens and signatures, and hash, encrypt, " \
+                    "mask or sanitize data. Ordinary page processing rarely needs these.",
+      "background" => "enqueue_job runs an allow-listed job later or on a schedule, such as a reminder. The submit " \
+                      "does not wait for it.",
+      "file" => "Make and move files: generate_document renders a PDF, generate_file writes a data file, " \
+                "upload_file and download_file move files in and out of file fields, and compress_files and " \
+                "decompress_files handle archives.",
+      "caching" => "Keep a computed value in the tenant's cache for reuse across runs (cache_fetch, cache_read, " \
+                   "cache_write, cache_delete). Rarely needed in page processing.",
+      "concurrency" => "acquire_lock and release_lock stop two submits from processing the same thing at once. " \
+                       "adjust_number already locks the record it changes, so use these only for other shared work.",
+      "resilience" => "Guard against repeats and floods: idempotency_check stops a double click from processing " \
+                      "the same request twice, and rate_limiter caps how often a step may pass.",
+      "scheduling" => "Calendar rules: business_hours_check tests opening hours, deadline_check compares a due date " \
+                      "or cutoff with now, and next_occurrence finds the next date of a repeating schedule.",
+      "payments" => "request_payment takes a payment for what was submitted and refund_payment returns one. " \
+                    "request_payment ends the run: place it last, after everything it charges for is saved, and put " \
+                    "the status a successful payment sets in its paidFields instead of setting it on submit.",
+      "outcome" => "Decide what happens after a successful submit: set_submission_outcome sets the message the " \
+                   "person sees, skip_journey_steps leaves later journey steps out, and hand_off_to_module sends the " \
+                   "person on to a module after the submission saves.",
+      "service" => "invoke_service calls an allow-listed application service by name. Use it only for a service " \
+                   "the user named; the other categories cover email, payments and HTTP calls.",
+      "utility" => "Helpers for special cases: AI completions on submitted text, audit log entries, barcodes and QR " \
+                   "codes, currency conversion, geolocation, translation and Liquid template rendering."
+    }.freeze
+
     CONNECTION_DOC = "Directed arrow {from, to} between element ids; the run follows it when the source element " \
                      "succeeds. Only a decision has several outgoing connections: each carries matchValue (and a " \
                      "label), listed in branch order. A step that refuses the submission leaves the happy path on " \

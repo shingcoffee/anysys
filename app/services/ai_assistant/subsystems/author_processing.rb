@@ -82,11 +82,7 @@ module AiAssistant
         (extraction.needs_setup + secrets).uniq
       end
 
-      def complete
-        result = @chat.call(messages)
-        text = result.is_a?(Hash) ? result[:text].to_s.strip : ""
-        text if result.is_a?(Hash) && result[:outcome] == :success && text.present?
-      end
+      def complete = ModelCall.text(@chat.call(messages))
 
       def messages
         AiAssistant::Assistant::PromptBuilder.call(conversation: @build.conversation, mode: :flowchart) +

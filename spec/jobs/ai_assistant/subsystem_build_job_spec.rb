@@ -26,6 +26,13 @@ RSpec.describe AiAssistant::SubsystemBuildJob do
     expect(Current.customer).to be_nil
   end
 
+  it "runs one job per build at a time, for as long as a build may go quiet" do
+    expect(described_class.new(build.id).concurrency_key).to eq("#{described_class.name}/#{build.id}")
+    expect(described_class.new(build.id + 1).concurrency_key).not_to eq(described_class.new(build.id).concurrency_key)
+    expect(described_class).to have_attributes(concurrency_limit: 1, concurrency_on_conflict: :block,
+                                               concurrency_duration: AiAssistant::SubsystemBuild::MAX_RUNNING_AGE)
+  end
+
   it "does nothing for a build that is gone or no longer running" do
     build.update!(status: "cancelled")
     expect(AiAssistant::Subsystems::Build).not_to receive(:call)

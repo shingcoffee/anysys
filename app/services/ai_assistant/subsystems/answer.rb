@@ -18,16 +18,20 @@ module AiAssistant
         build = AiAssistant::SubsystemBuild.unscoped.active.where(conversation_id: @conversation.id).order(:id).last
         return unless build
 
-        build.with_lock do
+        posted = nil
+        result = build.with_lock do
           if build.waiting_for_answers?
             resume(build)
           elsif build.stalled?
             build.update!(status: "failed", results: build.results_json.merge("error" => "stalled"))
+            posted = Messages.post(build, I18n.t("ai_assistant.subsystems.build.stalled", name: build.name))
             nil
           elsif build.running?
             turn(build, I18n.t("ai_assistant.subsystems.answers.running", name: build.name), "running")
           end
         end
+        Messages.broadcast(build, posted) if posted
+        result
       end
 
       private

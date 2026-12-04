@@ -32,4 +32,50 @@ RSpec.describe Operations::SchemaLint do
 
     expect(described_class.call(Operations::FakeLintClean, context)).to include("too big")
   end
+
+  describe ".document_problems" do
+    it "returns no problems for a fully described schema" do
+      schema = JSON.parse(Rails.root.join("spec/fixtures/operations/schemas/lint_clean.json").read)
+
+      expect(described_class.document_problems(schema)).to eq([])
+    end
+
+    it "reports a missing schema description" do
+      problems = described_class.document_problems({
+        "type" => "object",
+        "additionalProperties" => false,
+        "properties" => {
+          "name" => { "type" => "string", "description" => "The name." }
+        }
+      })
+
+      expect(problems).to include("schema description is missing")
+    end
+
+    it "reports an enum value without x-enum-descriptions" do
+      problems = described_class.document_problems({
+        "description" => "Root.",
+        "type" => "object",
+        "additionalProperties" => false,
+        "properties" => {
+          "choice" => { "type" => "string", "description" => "A choice.", "enum" => %w[alpha beta] }
+        }
+      })
+
+      expect(problems).to include(a_string_matching(/missing x-enum-descriptions/))
+    end
+
+    it "does not require additionalProperties when closed_objects is false" do
+      schema = {
+        "description" => "Root.",
+        "type" => "object",
+        "properties" => {
+          "name" => { "type" => "string", "description" => "The name." }
+        }
+      }
+
+      expect(described_class.document_problems(schema, closed_objects: false)).to eq([])
+      expect(described_class.document_problems(schema)).to include(a_string_matching(/additionalProperties: false/))
+    end
+  end
 end

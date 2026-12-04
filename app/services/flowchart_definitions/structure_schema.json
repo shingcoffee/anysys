@@ -10,7 +10,12 @@
     "intent": {
       "type": "string",
       "enum": ["chat", "clarify", "apply_flowchart"],
-      "description": "chat: not creating or updating a flowchart; reply may be empty when the user only needed entity work. clarify: still gathering process requirements or proposing an update that has not been confirmed; flowchart may hold a partial definition and MUST NOT be persisted. apply_flowchart: persist exactly one flowchart. Creates persist immediately. Updates (name matches a live customer-owned flowchart in this tenant) persist only when updates_confirmed is true, including launched rows (new version, status stays launched)."
+      "description": "chat: not creating or updating a flowchart; reply may be empty when the user only needed entity work. clarify: still gathering process requirements or proposing an update that has not been confirmed; flowchart may hold a partial definition and MUST NOT be persisted. apply_flowchart: persist exactly one flowchart. Creates persist immediately. Updates (name matches a live customer-owned flowchart in this tenant) persist only when updates_confirmed is true, including launched rows (new version, status stays launched).",
+      "x-enum-descriptions": {
+        "chat": "Not creating or updating a flowchart. reply may be empty when the user only needed entity work.",
+        "clarify": "Still gathering process requirements or proposing an update that has not been confirmed. flowchart may hold a partial definition and MUST NOT be persisted. Include questions in the admin's language when a value is missing.",
+        "apply_flowchart": "Persist exactly one flowchart. Creates persist immediately. Updates (name matches a live customer-owned flowchart in this tenant) persist only when updates_confirmed is true, including launched rows (new version, status stays launched)."
+      }
     },
     "reply": {
       "type": "string",
@@ -27,12 +32,32 @@
         { "type": "null" },
         { "$ref": "#/$defs/flowchartFill" }
       ]
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "Clarifying questions for the admin, only with intent clarify, written in the admin's language. Never the word flowchart and never step keys. Each item is a question object as accepted by Questions.sanitize (prompt, type, options, default). At most 5. Omit for chat and apply_flowchart.",
+      "items": {
+        "$ref": "#/$defs/question",
+        "description": "One clarifying question in the admin's language: a prompt of at most 300 characters, type single/multiple/text, options (required for single/multiple, at most 8 labels of at most 80 characters), and an optional default."
+      }
+    },
+    "needs_setup": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "What the admin must still set up, such as a secret left out of a step. Plain words in the admin's language. Never the word flowchart and never step keys. At most 5 phrases of at most 120 characters. Omit when nothing is left to set up.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "description": "One setup item in the admin's language (e.g. the SMS account password), at most 120 characters. Never the word flowchart and never a step key."
+      }
     }
   },
   "$defs": {
     "flowchartFill": {
       "type": "object",
-      "description": "Customer-owned flowchart. Name is the identity key: exact match on a live customer-owned flowchart in this tenant is an UPDATE (new version); otherwise CREATE as draft.",
+      "description": "Customer-owned flowchart. Name is the identity key: exact match on a live customer-owned flowchart in this tenant is an UPDATE (new version); otherwise CREATE as draft. Include exactly one start and at least one end, with every other element reachable from start. Element ids are unique. Do not emit x, y, width, height, customer_id, the flowchart id, uuid, shared, or status.",
       "required": ["name", "elements", "connections"],
       "additionalProperties": false,
       "properties": {
@@ -44,36 +69,45 @@
         },
         "description": {
           "type": ["string", "null"],
-          "description": "Short purpose of the process."
+          "description": "Short purpose of the process (e.g. Create a student record). Null or omit when there is nothing to add."
         },
         "elements": {
           "type": "array",
           "minItems": 2,
-          "items": { "$ref": "#/$defs/element" },
+          "items": { "$ref": "#/$defs/element", "description": "One graph node with a unique id and a type of start, end, process, decision, loop or subflow. The graph has exactly one start and at least one end; every other element is reachable from start. A process holds at most one step. Example: {\"id\":\"start_1\",\"type\":\"start\",\"label\":\"Start\"}." },
           "description": "Graph nodes. Must include one start and at least one end. Use process elements for step actions; use decision/loop/subflow when the requirement needs them."
         },
         "connections": {
           "type": "array",
-          "items": { "$ref": "#/$defs/connection" },
+          "items": { "$ref": "#/$defs/connection", "description": "One directed edge from a source element id to a target element id. The run follows it when the source succeeds. Never draw failure arrows. Decision branches are the decision's outgoing connections, each with label and matchValue (blank matchValue = Otherwise, at most one). fromPosition and toPosition are editor-only and may be omitted. Example: {\"from\":\"start_1\",\"to\":\"p1\"}." },
           "description": "Directed edges. from/to must be element ids. Decision branches set label and matchValue on the connection, listed in branch order."
         }
       }
     },
     "element": {
       "type": "object",
+      "description": "One node in the graph. Required: unique id and type. A process holds at most one step (top-level steps or properties.steps). Do not emit x, y, width or height; the server fills layout. Example: {\"id\":\"p1\",\"type\":\"process\",\"label\":\"Save\",\"steps\":[{\"action\":\"save_model\",\"config\":{}}]}.",
       "required": ["id", "type"],
       "properties": {
         "id": { "type": "string", "minLength": 1, "description": "Stable id unique in this graph (e.g. start_1, p1)." },
         "type": {
           "type": "string",
           "enum": ["start", "end", "process", "decision", "loop", "subflow"],
-          "description": "Structural element type. Process holds steps; other types use properties for their config."
+          "description": "Structural element type. Process holds steps; other types use properties for their config.",
+          "x-enum-descriptions": {
+            "start": "Entry point. Exactly one per flowchart, with no incoming connections; every other element must be reachable from it.",
+            "end": "Exit point. At least one per flowchart, with no outgoing connections; reaching any End finishes the run successfully.",
+            "process": "Ordered container of step actions; a process holds at most one step, and the first failing step refuses the submission.",
+            "decision": "Routes to one of two or more outgoing connections, each with label and matchValue; it never writes variables or refuses.",
+            "loop": "Repeats its body. Exactly two outgoing connections (into the body and the exit); loops do not nest.",
+            "subflow": "Runs another launched flowchart as one step and refuses this run when the child refuses."
+          }
         },
-        "label": { "type": "string", "description": "Display label." },
+        "label": { "type": "string", "description": "Display label shown on the node (e.g. Save Model). Optional; the server can derive one from the action." },
         "steps": {
           "type": "array",
           "maxItems": 1,
-          "items": { "$ref": "#/$defs/step" },
+          "items": { "$ref": "#/$defs/step", "description": "One process step: a canonical palette action plus its config object. A process holds at most one. Prefer this top-level steps key; the server moves it into properties.steps. Example: {\"action\":\"validate_contract\",\"config\":{}}." },
           "description": "Process steps. Prefer this top-level key; the server moves it into properties.steps. A process holds at most one action (maxItems: 1)."
         },
         "properties": {
@@ -84,6 +118,7 @@
     },
     "step": {
       "type": "object",
+      "description": "A palette action to run inside a process. Required: action (a canonical ActionCatalog key). MUST include config using that action's config_fields. selectionLabels is optional UI breadcrumb. Example: {\"action\":\"query_models\",\"config\":{\"orderBy\":\"email\",\"resultVar\":\"models\"}}.",
       "required": ["action"],
       "properties": {
         "action": {
@@ -97,22 +132,80 @@
         },
         "selectionLabels": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": { "type": "string", "description": "One breadcrumb label for the editor (e.g. the action's display name). Server fills from the action label when omitted." },
           "description": "Optional UI breadcrumb. Server fills from the action label when omitted."
         }
       }
     },
     "connection": {
       "type": "object",
+      "description": "Directed arrow between element ids. Required: from and to. Only a decision has several outgoing connections: each carries label and matchValue, listed in branch order. Blank matchValue = Otherwise (at most one). Never draw failure arrows. fromPosition and toPosition are editor-only anchor sides and may be omitted. Example: {\"from\":\"d1\",\"to\":\"p2\",\"label\":\"Yes\",\"matchValue\":\"true\"}.",
       "required": ["from", "to"],
       "properties": {
-        "id": { "type": "string" },
-        "from": { "type": "string", "description": "Source element id." },
-        "to": { "type": "string", "description": "Target element id." },
-        "label": { "type": "string", "description": "Branch label (e.g. Yes)." },
-        "matchValue": { "description": "Decision branch match (e.g. true, 'approved')." },
-        "fromPosition": { "type": "string", "enum": ["top", "bottom", "left", "right"] },
-        "toPosition": { "type": "string", "enum": ["top", "bottom", "left", "right"] }
+        "id": { "type": "string", "description": "Optional stable id for this edge (e.g. c1). Unique in this graph when present; the server assigns one when omitted." },
+        "from": { "type": "string", "description": "Source element id (e.g. start_1). Must match an element.id in this graph." },
+        "to": { "type": "string", "description": "Target element id (e.g. p1). Must match an element.id in this graph." },
+        "label": { "type": "string", "description": "Branch label shown on a decision outgoing connection (e.g. Yes, No, Otherwise). Required on decision branches; unused on a single outgoing connection." },
+        "matchValue": { "description": "Decision branch match compared with the subject (routeBy value) or \"true\"/\"false\" (routeBy condition). Blank = Otherwise (at most one). Example: true, \"approved\"." },
+        "fromPosition": {
+          "type": "string",
+          "enum": ["top", "bottom", "left", "right"],
+          "description": "Editor-only anchor side on the source node. One of top, bottom, left, right. Omit; the editor places the arrow.",
+          "x-enum-descriptions": {
+            "top": "Anchor on the top side of the source node.",
+            "bottom": "Anchor on the bottom side of the source node.",
+            "left": "Anchor on the left side of the source node.",
+            "right": "Anchor on the right side of the source node."
+          }
+        },
+        "toPosition": {
+          "type": "string",
+          "enum": ["top", "bottom", "left", "right"],
+          "description": "Editor-only anchor side on the target node. One of top, bottom, left, right. Omit; the editor places the arrow.",
+          "x-enum-descriptions": {
+            "top": "Anchor on the top side of the target node.",
+            "bottom": "Anchor on the bottom side of the target node.",
+            "left": "Anchor on the left side of the target node.",
+            "right": "Anchor on the right side of the target node."
+          }
+        }
+      }
+    },
+    "question": {
+      "type": "object",
+      "description": "One clarifying question as accepted by Questions.sanitize. Required: prompt. type is single (one option), multiple (several options) or text (free text); omitted type becomes single when there are at least two options, otherwise text. options are unique ignoring case. default is one option (single), an array of options (multiple), or a string of at most 300 characters (text).",
+      "required": ["prompt"],
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "The question shown to the admin, in the admin's language, at most 300 characters. Never the word flowchart and never a step key."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["single", "multiple", "text"],
+          "description": "How the admin answers. single: pick one option. multiple: pick several options. text: free text. Omit to default from options (single when there are at least two, otherwise text).",
+          "x-enum-descriptions": {
+            "single": "The admin picks exactly one of the listed options.",
+            "multiple": "The admin picks one or more of the listed options.",
+            "text": "The admin types a free-text answer. options must be empty."
+          }
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Choice labels for single or multiple questions, unique ignoring case. At most 8. Empty for type text. At least two options are required to keep type single or multiple; fewer and the question becomes text.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "One option label in the admin's language, at most 80 characters, unique ignoring case among this question's options."
+          }
+        },
+        "default": {
+          "description": "Pre-selected answer. For single: one option string matching an option ignoring case. For multiple: an array of option strings. For text: a string of at most 300 characters. Omit when there is no default."
+        }
       }
     }
   }

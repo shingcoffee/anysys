@@ -58,6 +58,12 @@ RSpec.describe FlowchartDefinitions::StructureSchema do
     expect(examples).not_to include("API_call")
   end
 
+  # The step action enum is filled in at load; the palette printed after the
+  # schema documents each of its values.
+  it "documents every schema node the model reads" do
+    expect(Operations::SchemaLint.document_problems(JSON.parse(described_class::SCHEMA_PATH.read), closed_objects: false)).to eq([])
+  end
+
   it "validates every example step against the target generator" do
     examples = described_class.prompt_examples
     expect(examples.size).to be >= 4

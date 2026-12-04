@@ -9,7 +9,7 @@ module AiAssistant
     # create_entity operation, so its validation, quota and audit apply.
     # Problems from either go back to the model for repair.
     class AuthorEntities
-      Result = Struct.new(:ok, :entities, :errors, keyword_init: true)
+      Result = Struct.new(:ok, :entities, :errors, :problems, keyword_init: true)
       ATTEMPTS = 3
 
       def self.call(...) = new(...).call
@@ -71,23 +71,15 @@ module AiAssistant
 
       def author
         messages = [{ role: "system", content: system_prompt }, { role: "user", content: instruction }]
-        problems = []
-        ATTEMPTS.times do
-          text = complete(messages)
-          return failed(["The model did not reply."]) if text.nil?
-
-          problems = attempt(AiAssistant::Assistant::JsonDocument.parse(text))
-          return done if problems.empty?
-
-          messages += [{ role: "assistant", content: text }, { role: "user", content: repair(problems) }]
+        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS, repair: method(:repair)) do |reply|
+          problems = attempt(reply)
+          problems.empty? ? :written : problems
         end
-        failed(problems)
+        outcome.value ? done : failed(outcome.problems)
       end
 
       # The problems of one reply; empty once its entities are written.
       def attempt(reply)
-        return ["Reply with one JSON object only."] unless reply.is_a?(Hash)
-
         input = reply.merge("domain" => domain_name)
         violations, = Operations.for("create_entity").input_schema(operation_context).validate(input)
         return described(violations) if violations.any?
@@ -123,13 +115,7 @@ module AiAssistant
         missing = entities.select { |_name, row| row.nil? }.keys
         return failed(missing.map { |name| "Entity #{name} is missing." }) if missing.any?
 
-        Result.new(ok: true, entities: entities, errors: [])
-      end
-
-      def complete(messages)
-        result = @chat.call(messages)
-        text = result.is_a?(Hash) ? result[:text].to_s.strip : ""
-        text if result.is_a?(Hash) && result[:outcome] == :success && text.present?
+        Result.new(ok: true, entities: entities, errors: [], problems: [])
       end
 
       def domain_name = EntityDomain.for_customer(customer.id).find_by(id: @build.results_json["domain_id"])&.name || @build.name
@@ -167,7 +153,8 @@ module AiAssistant
 
       def failed(problems, user_errors: [])
         Rails.logger.warn("#{Build::LOG_TAG} build=#{@build.id} entities unusable: #{problems.join(' | ')}")
-        Result.new(ok: false, entities: {}, errors: user_errors.presence || [I18n.t("ai_assistant.subsystems.build.entities_failed")])
+        Result.new(ok: false, entities: {}, errors: user_errors.presence || [I18n.t("ai_assistant.subsystems.build.entities_failed")],
+                   problems: problems)
       end
     end
   end

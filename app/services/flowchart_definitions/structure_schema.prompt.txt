@@ -40,7 +40,7 @@ Output:
 User: A flow that lists active students ordered by email.
 (entities already persisted)
 Output:
-{"intent":"apply_flowchart","reply":"Creating a List Students flowchart.","updates_confirmed":false,"flowchart":{"name":"List Students","description":"Query active students ordered by email","elements":[{"id":"start_1","type":"start","label":"Start"},{"id":"p1","type":"process","label":"Query Students","steps":[{"action":"query_models","config":{"conditions":{"type":"group","joins":[],"conditions":[{"type":"single","leftOperand":"status","operator":"==","rightOperand":"active"}]},"orderBy":"email","orderDirection":"asc","resultVar":"models"}}]},{"id":"end_1","type":"end","label":"End"}],"connections":[{"from":"start_1","to":"p1"},{"from":"p1","to":"end_1"}]}}
+{"intent":"apply_flowchart","reply":"Creating a List Students flowchart.","updates_confirmed":false,"flowchart":{"name":"List Students","description":"Query active students ordered by email","elements":[{"id":"start_1","type":"start","label":"Start"},{"id":"p1","type":"process","label":"Query Students","steps":[{"action":"query_models","config":{"conditions":{"type":"group","joins":[],"conditions":[{"kind":"field","leftOperand":"status","operator":"==","rightOperand":"active"}]},"orderBy":"email","orderDirection":"asc","resultVar":"models"}}]},{"id":"end_1","type":"end","label":"End"}],"connections":[{"from":"start_1","to":"p1"},{"from":"p1","to":"end_1"}]}}
 
 User: How do I publish a page?
 Output:
