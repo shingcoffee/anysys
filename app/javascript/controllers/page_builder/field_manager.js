@@ -416,9 +416,12 @@ export class FieldManager extends BaseManager {
     const entityName = this.c.metadata?.entity_name || null
     this._ensureSectionHeader(entityFields, "entity", entityName)
 
-    // Ensure each associated group has a section header
+    // Ensure each associated group has a section header, labelled with the
+    // group's display label (sections are keyed by bridge entity id)
     for (const sectionName of associatedOrder) {
-      this._ensureSectionHeader(associatedGroups[sectionName], "bridge", sectionName)
+      const group = associatedGroups[sectionName]
+      const sectionLabel = group.find(f => f.source_section_label)?.source_section_label || null
+      this._ensureSectionHeader(group, "bridge", sectionName, sectionLabel)
     }
 
     // Assemble final order: entity fields -> associated groups -> standalone layouts
@@ -433,7 +436,7 @@ export class FieldManager extends BaseManager {
 
   // Ensures a source group has a section header at the beginning.
   // If no section header exists, one is auto-generated.
-  _ensureSectionHeader(groupFields, source, sectionName = null) {
+  _ensureSectionHeader(groupFields, source, sectionName = null, sectionLabel = null) {
     if (groupFields.length === 0) return
 
     const hasSectionHeader = groupFields.some(f => f.field_type === "section" && f.property_type === "layout")
@@ -448,7 +451,7 @@ export class FieldManager extends BaseManager {
     }
 
     // Auto-generate a section header
-    const label = sectionName || this.c.autoSectionFallbackLabelValue
+    const label = sectionLabel || sectionName || this.c.autoSectionFallbackLabelValue
     const header = {
       id: `section_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       field_type: "section",
@@ -463,6 +466,7 @@ export class FieldManager extends BaseManager {
       source: source,
       source_section: sectionName
     }
+    if (sectionLabel) header.source_section_label = sectionLabel
     groupFields.unshift(header)
   }
 

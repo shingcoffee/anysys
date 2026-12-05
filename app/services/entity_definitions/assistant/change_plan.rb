@@ -35,10 +35,10 @@ module EntityDefinitions
       # It never opens the gate — see #entry_for.
       Unplannable = Class.new(StandardError)
 
-      # Stands in for an entity the document references but that does not
-      # exist yet, so planning a document that creates Course and points
-      # Student at it resolves instead of collapsing into "cannot plan".
-      # It is never written; only its name reaches the diff.
+      # Stands in for an entity the document references but that cannot be
+      # found — a ref, or an id that does not resolve — so the plan still
+      # resolves instead of collapsing into "cannot plan". The write refuses
+      # it. It is never written; only its label reaches the diff.
       PendingTarget = Struct.new(:id, :name)
 
       # Snapshot keys that are collections with their own matching rules.
@@ -62,10 +62,8 @@ module EntityDefinitions
       ROW_LIMIT = 50
 
       # config keys that describe WHICH list an attribute reads. They are
-      # compared as one through ChoiceList.source_of, which is the only thing
-      # that knows the stored `entity_id` and the exchanged
-      # `options_entity_name` are the same binding.
-      SOURCE_CONFIG_KEYS = %w[options options_source options_entity_name entity_id].freeze
+      # compared as one through ChoiceList.source_of.
+      SOURCE_CONFIG_KEYS = %w[options options_source entity_id options_entity_ref].freeze
 
       # Derived from the binding by the write, so a rebind already accounts
       # for them.
@@ -73,7 +71,7 @@ module EntityDefinitions
 
       # Identity columns that are part of the definition but not of the
       # version snapshot.
-      RECORD_IDENTITY_KEYS = %w[display_label extended_model].freeze
+      RECORD_IDENTITY_KEYS = %w[name display_label extended_model].freeze
 
       # Attribute-row fields that are not schema keys: the choice list is
       # compared as a list and as a binding, and `config` carries the rest of
@@ -111,7 +109,7 @@ module EntityDefinitions
 
       # Normalized first, because that is what Persist writes: the normalizer
       # drops keys the contract does not allow, canonicalizes a choice list,
-      # renames target_entity_name, and defaults a missing html_type to text.
+      # and defaults a missing html_type to text.
       # Planning the raw document would mean planning something other than
       # the thing that gets written.
       def initialize(entities:, customer:, replace: false)
@@ -128,7 +126,7 @@ module EntityDefinitions
       private
 
       def entries
-        existing_records.filter_map { |name, record| entry_for(record, proposals.fetch(name)) }
+        existing_records.filter_map { |id, record| entry_for(record, proposals.fetch(id)) }
       end
 
       # A document that cannot be applied in memory is reported as changed,
@@ -180,18 +178,19 @@ module EntityDefinitions
         [kept, rows.size - kept.size]
       end
 
-      # Proposed definitions keyed by the name that identifies them. One
-      # definition per name is safe to assume: update_entity rejects a
-      # request that names an entity twice before it is planned, and
-      # Normalizer drops both copies at the door of the write. Folding several
-      # definitions onto one copy here would be a second merge semantics to
-      # keep in step with Persist forever.
+      # Proposed definitions keyed by the id of the entity they update. One
+      # definition per id is safe to assume: update_entity rejects a request
+      # that lists an entity twice before it is planned, and Persist refuses
+      # it at the door of the write. Folding several definitions onto one copy
+      # here would be a second merge semantics to keep in step with Persist
+      # forever. A definition without an id is a create, which has nothing to
+      # review.
       def proposals
-        @proposals ||= @entities.index_by { |row| row["name"].to_s.strip }.except("")
+        @proposals ||= @entities.select { |row| row["id"].present? }.index_by { |row| row["id"].to_i }
       end
 
       # Deliberately the default `visible` scope, while Persist looks the same
-      # name up with `unscope(where: :status)`. A trashed entity therefore
+      # id up with `unscope(where: :status)`. A trashed entity therefore
       # plans as nothing, passes the gate, and is then refused outright by
       # Persist ("cannot update inactive entity") with nothing written. The
       # asymmetry is safe in that direction only: widening this lookup to
@@ -208,11 +207,11 @@ module EntityDefinitions
         # per record are the model's hydration, not something this query can
         # batch. Making them batchable means changing how Versionable
         # hydrates, which is every read path in the app, not this one.
-        @existing_records ||= Entity.where(customer_id: @customer.id, name: proposals.keys)
+        @existing_records ||= Entity.where(customer_id: @customer.id, id: proposals.keys)
                                     .non_bridge
-                                    .index_by(&:name)
+                                    .index_by(&:id)
                                     .slice(*proposals.keys)
-                                    .each { |name, record| @resolved[name] = record }
+                                    .each { |id, record| @resolved[id] = record }
       end
 
       # ----------------------------------------------------------------------
@@ -230,14 +229,17 @@ module EntityDefinitions
       # "this cannot be planned", and the write still refuses it.
       def validate_extended_model!(_class_name) = nil
 
-      # One query per distinct name, memoized across the whole plan — this
-      # runs on every persistable turn.
-      def resolve_entity(name)
-        return nil if name.blank?
+      # One query per distinct id, memoized across the whole plan — this runs
+      # on every persistable turn.
+      def resolve_entity(id:, ref:)
+        if ref.present?
+          created = @entities.find { |row| row.is_a?(Hash) && row["ref"].to_s == ref }
+          return PendingTarget.new(nil, created&.dig("name").presence || ref)
+        end
 
-        @resolved.fetch(name) do
-          @resolved[name] = Entity.where(customer_id: tenant_id).non_bridge.find_by(name: name) ||
-                            PendingTarget.new(nil, name)
+        @resolved.fetch(id) do
+          @resolved[id] = Entity.where(customer_id: tenant_id).non_bridge.find_by(id: id) ||
+                          PendingTarget.new(nil, id.to_s)
         end
       end
 
@@ -247,6 +249,7 @@ module EntityDefinitions
       # what it means.
       def snapshot(record)
         record.definition_snapshot.merge(
+          "name" => record.name,
           "display_label" => record.display_label,
           "extended_model" => record.extended_model
         )
@@ -262,7 +265,7 @@ module EntityDefinitions
         # association is caught here exactly as the write catches it. Nothing
         # in this method saves, so the copy never becomes a row.
         copy.id = record.id
-        assign_identity(copy, definition, record.name)
+        assign_identity(copy, definition, definition["name"].to_s.strip.presence || record.name)
         body = assign_body(copy, definition, replace: @replace)
         assign_associations(copy, record, definition)
         assign_computed(copy, body)
@@ -504,7 +507,7 @@ module EntityDefinitions
       # in both directions and a different source entity. A faithful echo of
       # the current binding compares equal.
       def source_of(config)
-        ChoiceList.source_of(config, names_by_id: entity_names)
+        ChoiceList.source_of(config)
       end
 
       # Structured, not a sentence: the component decides how to word "reads
@@ -512,7 +515,8 @@ module EntityDefinitions
       def source_value(source)
         return { "kind" => "static" } if source.nil?
 
-        { "kind" => "entity", "entity_name" => source.entity_name }
+        name = source.entity_id && entity_names[source.entity_id.to_i]
+        { "kind" => "entity", "entity_name" => name || source.entity_ref || source.entity_id }
       end
 
       def config_of(attribute)
@@ -521,9 +525,9 @@ module EntityDefinitions
       end
 
       # What the write will store for a list bound to another entity's
-      # entries. The write adds options_source and resolves the name to an id.
+      # entries. The write adds options_source and resolves a ref to an id.
       def predicted_config(config)
-        return config if config[ChoiceList::ENTITY_NAME_KEY].blank?
+        return config unless ChoiceList.bound?(config)
 
         config.merge("options_source" => Capabilities::ENTITY_ENTRIES_OPTIONS_SOURCE)
       end
@@ -634,24 +638,34 @@ module EntityDefinitions
       # then soft-deletes the bridge of anything no longer listed, taking the
       # link data with it. A dropped association is the most destructive thing
       # in a document, so it is breaking.
+      #
+      # Matched by target id. `target_entity_name` is a display copy of the
+      # target's name, so it is neither identity nor a change to review.
       def association_rows(before, after)
-        was = associations_by_name(before)
-        now = associations_by_name(after)
+        was = associations_by_target(before)
+        now = associations_by_target(after)
         (was.keys | now.keys).filter_map do |target|
           previous = was[target]
           current = now[target]
-          next association_row("added", target, breaking: false) if previous.nil?
-          next association_row("removed", target, breaking: true) if current.nil?
-          next if comparable(previous) == comparable(current)
+          name = association_name(current || previous)
+          next association_row("added", name, breaking: false) if previous.nil?
+          next association_row("removed", name, breaking: true) if current.nil?
+          next if comparable(previous.except("target_entity_name")) == comparable(current.except("target_entity_name"))
 
-          association_row("modified", target, breaking: false)
+          association_row("modified", name, breaking: false)
         end
       end
 
-      def associations_by_name(snapshot)
-        Array(snapshot["associations"]).grep(Hash)
-                                       .index_by { |assoc| assoc["target_entity_name"].to_s.strip }
-                                       .except("")
+      def associations_by_target(snapshot)
+        # A target defined in the same call has no id yet, so it is always new.
+        Array(snapshot["associations"]).grep(Hash).each_with_index.to_h do |assoc, index|
+          [assoc["target_entity_id"].presence&.to_s || "new:#{index}", assoc]
+        end
+      end
+
+      def association_name(assoc)
+        id = assoc["target_entity_id"].presence
+        (id && entity_names[id.to_i]) || assoc["target_entity_name"].to_s.strip
       end
 
       def association_row(action, name, breaking:)

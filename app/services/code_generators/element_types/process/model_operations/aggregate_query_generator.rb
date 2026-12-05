@@ -10,7 +10,7 @@ module CodeGenerators
           FUNCTIONS = %w[sum average minimum maximum count].freeze
 
           generator_metadata do
-            description "Computes sum, average, min, max, or count over tenant-scoped rows of the bound entity, or of another entity named in entity (for example invoice totals). Use count_records for a plain count and query_models to list rows. Writes a scalar or keyed hash to resultVar. groupByFields groups by attribute slugs; having is an allowlisted aggregate comparison such as SUM(amount) > 100. Fails when entity is not reachable or having is unsafe."
+            description "Computes sum, average, min, max, or count over tenant-scoped rows of the bound entity, or of another entity whose id is in entity (for example invoice totals). Use count_records for a plain count and query_models to list rows. Writes a scalar or keyed hash to resultVar. groupByFields groups by attribute slugs; having is an allowlisted aggregate comparison such as SUM(amount) > 100. Fails when entity is not reachable or having is unsafe."
             category :model_operations
             version "4.0.0"
             presentation icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z",
@@ -19,7 +19,7 @@ module CodeGenerators
 
           config_schema do
             reference :entity, source: :entities,
-              description: "Entity to aggregate, by name or id (Invoice). Leave blank to use the page's bound entity. Must be reachable from this customer."
+              description: "Id of the entity to aggregate (the Invoice entity's id, such as 12), never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
             mapping :aggregations, key: :entity_attribute, value: :literal, default: [],
               description: "Attribute slug to operation pairs (amount => sum, qty => count). Operations: sum, avg, min, max, count. When set, aggregateFunction and aggregateField are ignored."
             enum :aggregateFunction, FUNCTIONS, default: "sum",

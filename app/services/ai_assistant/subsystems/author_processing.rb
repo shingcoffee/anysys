@@ -4,9 +4,10 @@ module AiAssistant
   module Subsystems
     # Writes the processing one form page of a build needs: one flowchart
     # completion through the assistant's flowchart pass, with the build's
-    # Screen added to its validation. Processing an earlier build wrote under
-    # the same name is rewritten in place. A missing value comes back as
-    # questions for the admin instead of a guess.
+    # Screen added to its validation. Processing written earlier for the same
+    # need, by an interrupted run of this build or by an earlier build, is
+    # rewritten in place by its id. A missing value comes back as questions
+    # for the admin instead of a guess.
     class AuthorProcessing
       Result = Struct.new(:status, :flowchart, :questions, :needs_setup, :errors, keyword_init: true)
       Extraction = FlowchartDefinitions::Assistant::Extraction
@@ -14,21 +15,23 @@ module AiAssistant
 
       def self.call(...) = new(...).call
 
-      # +resumed+: an earlier run of this need was interrupted while writing;
-      # +before_write+ is called right before the write and stops it when
-      # it returns false (the build was cancelled).
-      def initialize(build:, need:, page:, chat:, resumed: false, before_write: -> { true })
+      # +written_id+: the flowchart an interrupted run of this need wrote;
+      # +on_write+ is called with the written flowchart's id inside the
+      # write's transaction, and rolls the write back when it returns false
+      # (the build was cancelled). +write_lock+ is held around the write; a
+      # build writing several needs at once passes the one its other writes
+      # hold.
+      def initialize(build:, need:, page:, chat:, written_id: nil, on_write: ->(_id) { true }, write_lock: Monitor.new)
         @build = build
         @need = need
         @page = page
         @chat = chat
-        @resumed = resumed
-        @before_write = before_write
+        @written_id = written_id
+        @on_write = on_write
+        @write_lock = write_lock
       end
 
       def call
-        return failed(I18n.t("operations.violations.subsystem.processing_name_taken", name: name)) if name_taken?
-
         text = complete
         return unwritten(I18n.t("ai_assistant.assistant.flowchart_reply_failed")) if text.nil?
 
@@ -44,31 +47,49 @@ module AiAssistant
 
       def name = @need["name"].to_s
 
-      def earlier = defined?(@earlier) ? @earlier : (@earlier = EarlierProcessing.find(@build.customer_id, name) || (unrecorded if @resumed))
+      def earlier
+        return @earlier if defined?(@earlier)
 
-      # The name was free when the interrupted write began, so a flowchart
-      # by it now is what that write left.
-      def unrecorded = Flowchart.where(customer_id: @build.customer_id, name: name.squish).where.not(status: :deleted).first
-
-      def name_taken?
-        Flowchart.where(customer_id: [@build.customer_id, nil], name: name).where.not(status: :deleted).where.not(id: earlier&.id).exists?
+        @earlier = (@written_id && Flowchart.find_by(customer_id: @build.customer_id, id: @written_id)) ||
+                   EarlierProcessing.find(@build, @need)
       end
 
+      # The model never picks the flowchart it writes: the document updates
+      # the earlier processing by its id, or creates a new flowchart.
       def apply(extraction)
-        document = extraction.as_json.merge("flowchart" => extraction.flowchart.merge("name" => name), "updates_confirmed" => false)
+        flowchart = extraction.flowchart.except("id").merge("name" => name)
+        flowchart["id"] = earlier.id if earlier
+        document = extraction.as_json.merge("flowchart" => flowchart, "updates_confirmed" => false)
         normalized = FlowchartDefinitions::Normalizer.call(document["flowchart"])
         return asking([value_question]) if screen.unknown_values(normalized).any?
-        return failed(nil) unless @before_write.call
 
         message = FlowchartDefinitions::Assistant::Processor.call(
           conversation: @build.conversation, customer: @build.customer, chat: @chat,
-          text: document.to_json, screen: method(:screening), replaceable: earlier&.name
+          text: document.to_json, screen: method(:screening), replaceable: earlier&.id, write_guard: recording_write,
+          catalog_entity_ids: catalog_entity_ids
         )
-        written = Array(message.created) + Array(message.updated)
-        flowchart = Flowchart.find_by(customer_id: @build.customer_id, name: written.first) if written.any?
+        written_id = message.created_id || message.updated_id
+        flowchart = written_id && Flowchart.find_by(customer_id: @build.customer_id, id: written_id)
         return unwritten(message.body) unless flowchart
 
         Result.new(status: :created, flowchart: flowchart, questions: [], needs_setup: needs_setup(extraction, normalized), errors: [])
+      end
+
+      # The write commits together with the build recording its id, so a
+      # worker that dies right after it leaves nothing a re-run doesn't know
+      # of; a cancelled build rolls it back.
+      def recording_write
+        lambda do |&write|
+          @write_lock.synchronize do
+            Flowchart.transaction do
+              result = write.call
+              written_id = result.created_id || result.updated_id if result.ok?
+              raise ModelCall::Stopped if written_id && !@on_write.call(written_id)
+
+              result
+            end
+          end
+        end
       end
 
       # A secret the first document tried to fill was repaired away, so it is
@@ -85,8 +106,16 @@ module AiAssistant
       def complete = ModelCall.text(@chat.call(messages))
 
       def messages
-        AiAssistant::Assistant::PromptBuilder.call(conversation: @build.conversation, mode: :flowchart) +
+        AiAssistant::Assistant::PromptBuilder.call(conversation: @build.conversation, mode: :flowchart,
+                                                   catalog_entity_ids: catalog_entity_ids) +
           [{ role: "user", content: instruction }]
+      end
+
+      # The build's entities, not the whole workspace's: every entity the
+      # catalog lists is sent again on each call and repair.
+      def catalog_entity_ids
+        built = (@build.results_json["entities"] || {}).values.filter_map { |row| row && row["id"] }
+        [@need["entity_id"], *built].compact.uniq
       end
 
       def instruction
@@ -96,6 +125,7 @@ module AiAssistant
           "{audience}" => @need["audience"].to_s,
           "{page}" => @page.name.to_s,
           "{entity}" => @need["entity"].to_s,
+          "{entity_id}" => @need["entity_id"].to_s,
           "{purpose}" => @need["purpose"].to_s,
           "{values}" => values.any? ? values.join("\n") : "- (none)",
           "{answers}" => answers.presence || "- (none)",
@@ -108,7 +138,7 @@ module AiAssistant
       def current
         return "" unless earlier
 
-        flowchart = { "name" => earlier.name, "description" => earlier.description.to_s,
+        flowchart = { "id" => earlier.id, "name" => earlier.name, "description" => earlier.description.to_s,
                       "elements" => Array(earlier.elements).map { |element| element.except(*GEOMETRY) },
                       "connections" => Array(earlier.connections) }
         text = AiAssistant::Assistant::Prompt::Document.read("subsystem_processing_rewrite")

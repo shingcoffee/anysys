@@ -154,6 +154,29 @@ RSpec.describe "flowcharts:regenerate_activities" do
     end
   end
 
+  it "regenerates a parent and a same-named subflow under their uuid classes" do
+    customer = create(:customer)
+    child = create(:flowchart, :simple, customer: customer, name: "Twin", configuration: simple_configuration)
+    parent = create(:flowchart, customer: customer, name: "Twin", configuration: {
+      "elements" => [
+        { "id" => "s", "type" => "start", "label" => "Start", "properties" => {} },
+        { "id" => "sf", "type" => "subflow", "label" => "Call", "properties" => { "flowchartId" => child.id } },
+        { "id" => "e", "type" => "end", "label" => "End", "properties" => {} }
+      ],
+      "connections" => [{ "id" => "c1", "from" => "s", "to" => "sf" }, { "id" => "c2", "from" => "sf", "to" => "e" }],
+      "metadata" => {}
+    }.to_json)
+    [child, parent].each { |flowchart| flowchart.update_column(:activity, "OLD") }
+
+    ClimateControl.modify(CUSTOMER_ID: customer.id.to_s) do
+      expect(invoke_task).to include("summary total=2 succeeded=2 failed=0")
+    end
+
+    expect(child.reload.activity).to include("class #{ActivityGenerator.activity_class_name(child)} <")
+    expect(parent.reload.activity).to include("class #{ActivityGenerator.activity_class_name(parent)} <",
+      "step Subprocess(#{ActivityGenerator.activity_class_name(child)})")
+  end
+
   it "reports one invalid flowchart, continues others, and exits non-zero" do
     customer = create(:customer)
     entity = create(:entity, customer: customer)

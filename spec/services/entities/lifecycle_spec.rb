@@ -72,7 +72,7 @@ RSpec.describe Entities::Lifecycle do
 
     it "is not in force when the options come from a constant or another entity" do
       expect(described_class.from_attribute(status.deep_merge("config" => { "source" => "constant", "constant_id" => 1 }))).to be_nil
-      expect(described_class.from_attribute(status.deep_merge("config" => { "options_source" => "entity", "options_entity_name" => "Course" }))).to be_nil
+      expect(described_class.from_attribute(status.deep_merge("config" => { "options_source" => "entity", "entity_id" => "7" }))).to be_nil
     end
 
     it "needs exactly one default option" do

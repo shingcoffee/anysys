@@ -1,6 +1,6 @@
 {
   "title": "Update entity",
-  "description": "Typed change set for existing customer-owned active non-bridge entities. Always parks for admin approval. Read with get_entity first and pass expected_version. Identify items by slug, group key, or related entity name — never by array index.",
+  "description": "Typed change set for existing customer-owned active non-bridge entities. Always parks for admin approval. Read with get_entity first and pass expected_version. Identify the entity by entity_id and items by slug, group key, or related_entity_id — never by array index.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -23,16 +23,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "entity",
+        "entity_id",
         "changes"
       ],
       "description": "All changes for one existing entity.",
       "properties": {
-        "entity": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100,
-          "description": "Exact name of the entity to update. Must be customer-owned, active, and not a bridge."
+        "entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Id of the entity to update. Must be customer-owned, active, and not a bridge."
         },
         "expected_version": {
           "type": "integer",
@@ -81,7 +79,7 @@
             "remove_bridge_attribute"
           ],
           "x-enum-descriptions": {
-            "set_details": "Set display_label, description, and/or extends on the entity.",
+            "set_details": "Set name, display_label, description, and/or extends on the entity.",
             "set_settings": "Set icon, colour, and/or default_values.",
             "add_attribute": "Add a new attribute, optionally positioned.",
             "update_attribute": "Merge-patch an existing attribute by slug.",
@@ -92,12 +90,18 @@
             "remove_group": "Remove a group, optionally moving its attributes.",
             "reorder_groups": "Replace group page order.",
             "add_association": "Add an association to another entity.",
-            "update_association": "Merge-patch an association by related_entity.",
-            "remove_association": "Remove an association by related_entity.",
+            "update_association": "Merge-patch an association by related_entity_id.",
+            "remove_association": "Remove an association by related_entity_id.",
             "add_bridge_attribute": "Add a field on an association's bridge.",
             "update_bridge_attribute": "Merge-patch a bridge field.",
             "remove_bridge_attribute": "Remove a bridge field."
           }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Used by set_details. New entity name. Names are labels and need not be unique."
         },
         "display_label": {
           "type": [
@@ -200,7 +204,7 @@
               "description": "Replacement access object {visible_to, rules_apply_to, editable_by} with admin/member/public booleans. Objects merge; omitted keys stay."
             },
             "options": {
-              "description": "Replacement choice list {source, values?, constant?, entity?, label_field?}. Null clears. Arrays/objects replace wholesale."
+              "description": "Replacement choice list {source, values?, constant_id?, entity_id?, label_field?}. Null clears. Arrays/objects replace wholesale."
             },
             "file": {
               "description": "Replacement upload settings {accept, multiple}. Null clears. Ignored on non-file html_types."
@@ -221,7 +225,7 @@
               "description": "Replacement status lifecycle {transitions: [{from, to, by}]} for update_attribute. Null clears."
             },
             "aggregate": {
-              "description": "Replacement computed aggregate {related_entity, function, source_attribute?, precision?, filter?, direction?}. Null clears."
+              "description": "Replacement computed aggregate {related_entity_id, function, source_attribute?, precision?, filter?, direction?}. Null clears."
             },
             "icon": {
               "type": "string",
@@ -298,15 +302,14 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "related_entity",
+            "related_entity_id",
             "display_field"
           ],
-          "description": "Used by add_association. Full association: related_entity, display_field, optional display_field_label and bridge_attributes.",
+          "description": "Used by add_association. Full association: related_entity_id, display_field, optional display_field_label and bridge_attributes.",
           "properties": {
-            "related_entity": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Target entity name. May already exist or be created in the same plan."
+            "related_entity_id": {
+              "$ref": "#/$defs/entityId",
+              "description": "Existing target entity."
             },
             "display_field": {
               "type": "string",
@@ -327,10 +330,9 @@
             }
           }
         },
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Used by update_association, remove_association, add_bridge_attribute, update_bridge_attribute, and remove_bridge_attribute. Identifies an existing association by target name."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Used by update_association, remove_association, add_bridge_attribute, update_bridge_attribute, and remove_bridge_attribute. Identifies an existing association by its target entity id."
         }
       },
       "allOf": [
@@ -533,7 +535,7 @@
           }
         },
         {
-          "description": "update_association requires related_entity and set (an associationPatch).",
+          "description": "update_association requires related_entity_id and set (an associationPatch).",
           "if": {
             "properties": {
               "op": {
@@ -551,7 +553,7 @@
           }
         },
         {
-          "description": "remove_association requires related_entity.",
+          "description": "remove_association requires related_entity_id.",
           "if": {
             "properties": {
               "op": {
@@ -569,7 +571,7 @@
           }
         },
         {
-          "description": "add_bridge_attribute requires related_entity and attribute and may take position.",
+          "description": "add_bridge_attribute requires related_entity_id and attribute and may take position.",
           "if": {
             "properties": {
               "op": {
@@ -587,7 +589,7 @@
           }
         },
         {
-          "description": "update_bridge_attribute requires related_entity, slug, and set (a bridgeAttributePatch).",
+          "description": "update_bridge_attribute requires related_entity_id, slug, and set (a bridgeAttributePatch).",
           "if": {
             "properties": {
               "op": {
@@ -605,7 +607,7 @@
           }
         },
         {
-          "description": "remove_bridge_attribute requires related_entity and slug.",
+          "description": "remove_bridge_attribute requires related_entity_id and slug.",
           "if": {
             "properties": {
               "op": {
@@ -636,6 +638,12 @@
           "type": "string",
           "const": "set_details",
           "description": "Must be set_details."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "New entity name."
         },
         "display_label": {
           "type": [
@@ -926,7 +934,7 @@
       "additionalProperties": false,
       "required": [
         "op",
-        "related_entity",
+        "related_entity_id",
         "set"
       ],
       "description": "update_association payload.",
@@ -936,10 +944,9 @@
           "const": "update_association",
           "description": "Must be update_association."
         },
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Existing association target name."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Target entity id of the association to patch."
         },
         "set": {
           "$ref": "#/$defs/associationPatch",
@@ -952,7 +959,7 @@
       "additionalProperties": false,
       "required": [
         "op",
-        "related_entity"
+        "related_entity_id"
       ],
       "description": "remove_association payload.",
       "properties": {
@@ -961,10 +968,9 @@
           "const": "remove_association",
           "description": "Must be remove_association."
         },
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Existing association target name to remove."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Target entity id of the association to remove."
         }
       }
     },
@@ -973,7 +979,7 @@
       "additionalProperties": false,
       "required": [
         "op",
-        "related_entity",
+        "related_entity_id",
         "attribute"
       ],
       "description": "add_bridge_attribute payload.",
@@ -983,10 +989,9 @@
           "const": "add_bridge_attribute",
           "description": "Must be add_bridge_attribute."
         },
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Association that owns the bridge."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Target entity id of the association that owns the bridge."
         },
         "attribute": {
           "$ref": "#/$defs/bridgeAttribute",
@@ -1003,7 +1008,7 @@
       "additionalProperties": false,
       "required": [
         "op",
-        "related_entity",
+        "related_entity_id",
         "slug",
         "set"
       ],
@@ -1014,10 +1019,9 @@
           "const": "update_bridge_attribute",
           "description": "Must be update_bridge_attribute."
         },
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Association that owns the bridge."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Target entity id of the association that owns the bridge."
         },
         "slug": {
           "$ref": "#/$defs/slug",
@@ -1034,7 +1038,7 @@
       "additionalProperties": false,
       "required": [
         "op",
-        "related_entity",
+        "related_entity_id",
         "slug"
       ],
       "description": "remove_bridge_attribute payload.",
@@ -1044,10 +1048,9 @@
           "const": "remove_bridge_attribute",
           "description": "Must be remove_bridge_attribute."
         },
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Association that owns the bridge."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Target entity id of the association that owns the bridge."
         },
         "slug": {
           "$ref": "#/$defs/slug",
@@ -1060,7 +1063,7 @@
     {
       "updates": [
         {
-          "entity": "Student",
+          "entity_id": 12,
           "expected_version": 7,
           "changes": [
             {
@@ -1095,10 +1098,11 @@
     {
       "updates": [
         {
-          "entity": "Course",
+          "entity_id": 14,
           "changes": [
             {
               "op": "set_details",
+              "name": "Training course",
               "display_label": "Training course",
               "description": "A scheduled class."
             },
@@ -1141,20 +1145,20 @@
             {
               "op": "add_association",
               "association": {
-                "related_entity": "Student",
+                "related_entity_id": 12,
                 "display_field": "email"
               }
             },
             {
               "op": "update_association",
-              "related_entity": "Student",
+              "related_entity_id": 12,
               "set": {
                 "display_field_label": "Student email"
               }
             },
             {
               "op": "add_bridge_attribute",
-              "related_entity": "Student",
+              "related_entity_id": 12,
               "attribute": {
                 "name": "Seat",
                 "html_type": "number"
@@ -1162,18 +1166,18 @@
             },
             {
               "op": "update_bridge_attribute",
-              "related_entity": "Student",
+              "related_entity_id": 12,
               "slug": "seat",
               "set": {}
             },
             {
               "op": "remove_bridge_attribute",
-              "related_entity": "Student",
+              "related_entity_id": 12,
               "slug": "seat"
             },
             {
               "op": "remove_association",
-              "related_entity": "Student"
+              "related_entity_id": 12
             },
             {
               "op": "remove_group",

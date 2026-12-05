@@ -208,28 +208,19 @@ module BridgeEntityManagement
       return false
     end
 
-    bridge_name = generate_bridge_name(name, target_entity.name)
-
-    bridge_entity = Entity.with_deleted.where(customer_id: customer_id, category: :bridge)
-                          .find_by(id: assoc["bridge_entity_id"])
-    if bridge_entity && bridge_entity.name != bridge_name
-      schema = bridge_entity.property_schema_json
-      participants_match = schema.is_a?(Array) && schema.first(2).all? { |field| field.is_a?(Hash) } &&
-                           schema[0]&.fetch("entity_id", nil).to_s == id.to_s &&
-                           schema[1]&.fetch("entity_id", nil).to_s == target_entity.id.to_s
-      unless participants_match
-        @bridge_sync_errors << errors.generate_message(:associations, :invalid)
-        return false
-      end
+    # A bridge is identified only by the association's cached id; without one
+    # the association gets a bridge of its own.
+    bridge_entity = if assoc["bridge_entity_id"].present?
+      Entity.with_deleted.where(customer_id: customer_id, category: :bridge).find_by(id: assoc["bridge_entity_id"])
     end
-    bridge_entity ||= Entity.with_deleted.where(customer_id: customer_id).find_or_initialize_by(name: bridge_name)
-    if bridge_entity.persisted? && !bridge_entity.bridge_entity?
+    if bridge_entity && !bridge_links?(bridge_entity, target_entity)
       @bridge_sync_errors << errors.generate_message(:associations, :invalid)
       return false
     end
+    bridge_entity ||= Entity.new
 
     bridge_entity.assign_attributes(
-      name: bridge_name,
+      name: generate_bridge_name(name, target_entity.name),
       customer: customer,
       description: I18n.t("maint_core.entities.bridge_description", source: display_label, target: target_entity.display_label),
       category: :bridge,
@@ -249,18 +240,32 @@ module BridgeEntityManagement
     end
   end
 
+  # The bridge's two participant references point at this entity and the target.
+  def bridge_links?(bridge, target_entity)
+    source_attr, target_attr = bridge_participants(bridge)
+    source_attr&.fetch("entity_id", nil).to_s == id.to_s &&
+      target_attr&.fetch("entity_id", nil).to_s == target_entity.id.to_s
+  end
+
+  def bridge_participants(bridge)
+    schema = bridge.property_schema_json
+    return [] unless schema.is_a?(Array) && schema.first(2).all? { |field| field.is_a?(Hash) }
+
+    schema.first(2)
+  end
+
   # Two EntityReference participant fields (this entity + the target) plus any
   # author-defined extra attributes, forming the bridge entity's property schema.
   def bridge_property_schema(target_entity, assoc)
     ref_validators = [{ "type" => "presence" }, { "type" => "numericality_integer" }]
     display_field       = assoc["display_field"].to_s.strip
     display_field_label = assoc["display_field_label"].presence || display_field
-    source_slug         = EntityEntry.attribute_slug_for(name)
-    target_slug         = EntityEntry.attribute_slug_for(target_entity.name)
+    source_slug, target_slug = Entities::BridgeParticipantSlugs.for(name, target_entity.name)
+    source_label, target_label = bridge_participant_names(display_label, target_entity.display_label)
 
     schema = [
       {
-        "name"       => display_label,
+        "name"       => source_label,
         "name_slug"  => source_slug,
         "type"       => Entity::ENTITY_REFERENCE_TYPE,
         "html_type"  => "number",
@@ -268,7 +273,7 @@ module BridgeEntityManagement
         "validators" => ref_validators
       },
       {
-        "name"       => target_entity.display_label,
+        "name"       => target_label,
         "name_slug"  => target_slug,
         "type"       => Entity::ENTITY_REFERENCE_TYPE,
         "html_type"  => "select",
@@ -286,46 +291,43 @@ module BridgeEntityManagement
     schema + (assoc["additional_attributes"] || [])
   end
 
+  # Attribute names must be unique within a schema, so a second participant
+  # labelled like the first is told apart.
+  def bridge_participant_names(source_label, target_label)
+    return [source_label, target_label] unless source_label == target_label
+
+    [source_label, I18n.t("maint_core.entities.bridge_second_participant", name: target_label)]
+  end
+
   def rename_bridge_entities
     return if new_record?
     return if bridge_entity?
 
-    old_name_slug = EntityEntry.attribute_slug_for(name_was)
-    new_name_slug = EntityEntry.attribute_slug_for(name)
-
     find_related_bridge_entities.each do |bridge|
-      schema = bridge.property_schema_json || []
+      participants = bridge_participants(bridge)
+      position = participants.index { |attr| attr["entity_id"].to_s == id.to_s }
+      next unless position
 
-      source_attr = schema[0]
-      target_attr = schema[1]
-
-      is_source = source_attr && (source_attr["entity_id"].to_s == id.to_s || source_attr["name_slug"] == old_name_slug)
-      is_target = target_attr && (target_attr["entity_id"].to_s == id.to_s || target_attr["name_slug"] == old_name_slug)
-      next unless is_source || is_target
-
-      matched_attr = is_source ? source_attr : target_attr
-      previous_slug = matched_attr["name_slug"].presence || old_name_slug
-      other_attr = is_source ? target_attr : source_attr
-      other_entity = Entity.find_by(id: other_attr["entity_id"]) if other_attr
-      other_name = other_entity&.name || other_attr["name"]
-
-      new_bridge_name = is_source ? generate_bridge_name(name, other_name) : generate_bridge_name(other_name, name)
-
-      bridge.name = new_bridge_name
-
-      bridge.property_schema_json = schema.map do |attr|
-        if attr["entity_id"].to_s == id.to_s || attr["name_slug"] == old_name_slug
-          attr.merge("name" => display_label, "name_slug" => new_name_slug)
-        else
-          attr
-        end
+      other_attr = participants[1 - position]
+      other = Entity.with_deleted.where(customer_id: [customer_id, nil]).find_by(id: other_attr["entity_id"])
+      names = [name, other&.name || other_attr["name"]]
+      labels = [display_label, other&.display_label || other_attr["name"]]
+      if position == 1
+        names.reverse!
+        labels.reverse!
       end
 
-      if bridge.description
-        bridge.description = I18n.t("maint_core.entities.bridge_description", source: display_label, target: other_entity&.display_label || other_attr["name"])
-      end
+      slugs = Entities::BridgeParticipantSlugs.for(*names)
+      participant_names = bridge_participant_names(*labels)
+      renames = participants.zip(slugs).to_h { |attr, slug| [attr["name_slug"].to_s, slug] }
 
-      rewrite_bridge_entry_join_keys(bridge, from: previous_slug, to: new_name_slug)
+      bridge.name = generate_bridge_name(*names)
+      bridge.property_schema_json = bridge.property_schema_json.each_with_index.map do |attr, index|
+        index > 1 ? attr : attr.merge("name" => participant_names[index], "name_slug" => slugs[index])
+      end
+      bridge.description = I18n.t("maint_core.entities.bridge_description", source: labels[0], target: labels[1]) if bridge.description
+
+      rewrite_bridge_entry_join_keys(bridge, renames)
       bridge.save(validate: false)
     end
 
@@ -359,8 +361,8 @@ module BridgeEntityManagement
       changed = false
 
       associations.each do |assoc|
-        if assoc["target_entity_id"] == id
-          assoc["target_entity_name"] = display_label
+        if assoc["target_entity_id"].to_s == id.to_s
+          assoc["target_entity_name"] = name
 
           if assoc["bridge_entity_id"]
             bridge = Entity.find_by(id: assoc["bridge_entity_id"], customer_id: customer_id)
@@ -387,24 +389,26 @@ module BridgeEntityManagement
     "assoc_#{source_slug}_#{target_slug}"
   end
 
-  # Join slugs live in bridge entry `data` as JSON keys. When the host entity
-  # is renamed the schema slug is rewritten; the stored keys must follow or
+  # Join slugs live in bridge entry `data` as JSON keys. When a participant
+  # is renamed the schema slugs are rewritten; the stored keys must follow or
   # live computed SQL (which reads the current schema) would miss every row.
-  def rewrite_bridge_entry_join_keys(bridge, from:, to:)
-    return if from.blank? || to.blank? || from == to
+  # Both participants' keys move together, since a rename can swap which one
+  # carries the `_2` suffix.
+  def rewrite_bridge_entry_join_keys(bridge, renames)
+    renames = renames.reject { |from, to| from.blank? || to.blank? || from == to }
+    return if renames.empty?
 
     EntityEntry.where(entity_id: bridge.id, customer_id: customer_id).find_each do |entry|
       data = entry.data_json
-      next unless data.is_a?(Hash) && data.key?(from)
+      next unless data.is_a?(Hash) && renames.keys.any? { |from| data.key?(from) }
 
-      # A slug collision (host renamed onto an existing additional-attribute
+      # A slug collision (participant renamed onto an existing additional-attribute
       # slug) would otherwise destroy the colliding value. Leave the row alone
       # and let the duplicate-slug validation surface the conflict instead.
-      next if data.key?(to)
+      kept = data.keys - renames.keys
+      next if renames.values.any? { |to| kept.include?(to) }
 
-      rewritten = data.dup
-      rewritten[to] = rewritten.delete(from)
-      entry.update_columns(data: rewritten.to_json)
+      entry.update_columns(data: data.transform_keys { |key| renames.fetch(key, key) }.to_json)
     end
   end
 

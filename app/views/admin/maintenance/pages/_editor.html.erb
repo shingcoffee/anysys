@@ -442,7 +442,7 @@
                 </div>
                 <div class="px-2 pb-1.5 hidden">
                   <% assoc_entity[:bridge_fields].each do |prop| %>
-                    <%= render "admin/maintenance/pages/field_sidebar_item", prop: prop, search_text: "#{prop['name'].downcase} #{prop['html_type']&.downcase} #{assoc_entity[:entity_name].downcase}", source: "bridge", source_section: assoc_entity[:bridge_entity_name] %>
+                    <%= render "admin/maintenance/pages/field_sidebar_item", prop: prop, search_text: "#{prop['name'].downcase} #{prop['html_type']&.downcase} #{assoc_entity[:entity_name].downcase}", source: "bridge", source_section: assoc_entity[:bridge_entity_id], source_section_label: assoc_entity[:entity_display_label] %>
                   <% end %>
                 </div>
               </div>

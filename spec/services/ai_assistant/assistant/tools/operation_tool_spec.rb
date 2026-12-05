@@ -25,9 +25,9 @@ RSpec.describe AiAssistant::Assistant::Tools::OperationTool do
   end
 
   it "returns the session result as JSON" do
-    create(:entity, customer: customer, name: "Student")
+    student = create(:entity, customer: customer, name: "Student")
 
-    payload = JSON.parse(tool.execute(entity: "Student"))
+    payload = JSON.parse(tool.execute(entity_id: student.id))
 
     expect(payload).to include("ok" => true, "status" => "succeeded", "operation" => "get_entity")
     expect(payload.dig("data", "entity", "name")).to eq("Student")

@@ -51,18 +51,18 @@ module SubsystemBuildFixtures
     {
       "domain" => domain,
       "entities" => [
-        { "name" => "Venue", "attributes" => [{ "name" => "Venue name", "html_type" => "text", "rules" => [{ "type" => "presence" }] }] },
-        { "name" => "Booking", "attributes" => [
-          { "name" => "Venue", "html_type" => "select", "options" => { "source" => "entity_entries", "entity" => "Venue", "label_field" => "venue_name" } },
+        { "ref" => "venue", "name" => "Venue", "attributes" => [{ "name" => "Venue name", "html_type" => "text", "rules" => [{ "type" => "presence" }] }] },
+        { "ref" => "booking", "name" => "Booking", "attributes" => [
+          { "name" => "Venue", "html_type" => "select", "options" => { "source" => "entity_entries", "entity_ref" => "venue", "label_field" => "venue_name" } },
           { "name" => "Booking date", "html_type" => "date" },
           { "name" => "Booking status", "html_type" => "select",
             "options" => { "source" => "static", "values" => [{ "label" => "Requested", "default" => true }, { "label" => "Approved" }, { "label" => "Declined" }] },
             "lifecycle" => { "transitions" => [{ "from" => "Requested", "to" => "Approved", "by" => ["admin"] },
                                                { "from" => "Requested", "to" => "Declined", "by" => ["admin"] }] } }
         ] },
-        { "name" => "Guest", "attributes" => [
+        { "ref" => "guest", "name" => "Guest", "attributes" => [
           { "name" => "Guest name", "html_type" => "text" },
-          { "name" => "Booking", "html_type" => "select", "options" => { "source" => "entity_entries", "entity" => "Booking", "label_field" => "booking_date" } }
+          { "name" => "Booking", "html_type" => "select", "options" => { "source" => "entity_entries", "entity_ref" => "booking", "label_field" => "booking_date" } }
         ] }
       ]
     }

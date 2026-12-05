@@ -583,4 +583,112 @@ RSpec.describe BridgeEntityManagement, type: :concern do
       expect(source.errors[:associations].join).to match(/could not be saved/i)
     end
   end
+
+  describe 'bridges are identified by id, never by name' do
+    let!(:person_a) { Entity.create!(valid_attributes.merge(name: 'Person')) }
+    let!(:person_b) { Entity.create!(valid_attributes.merge(name: 'Person')) }
+    let!(:course) { Entity.create!(valid_attributes.merge(name: 'Course')) }
+
+    def associate!(source, target, overrides = {})
+      source.associations_json = [association_to(target, overrides)]
+      source.save!
+      expect(source.sync_bridge_entities!).to be(true)
+      source.reload.associations_list.first
+    end
+
+    def bridge_for(assoc) = Entity.find(assoc['bridge_entity_id'])
+
+    def participants(bridge) = bridge.property_schema_json.first(2)
+
+    it 'links two same-named entities through a bridge whose participant slugs do not collide' do
+      bridge = bridge_for(associate!(person_a, person_b))
+
+      expect(participants(bridge).pluck('name_slug')).to eq(%w[person person_2])
+      expect(participants(bridge).pluck('name')).to eq(['Person', I18n.t('maint_core.entities.bridge_second_participant', name: 'Person')])
+      expect(participants(bridge).pluck('entity_id')).to eq([person_a.id.to_s, person_b.id.to_s])
+
+      ann = create(:entity_entry, customer: customer, entity: person_a, data: { name: 'Ann' }.to_json)
+      bo = create(:entity_entry, customer: customer, entity: person_b, data: { name: 'Bo' }.to_json)
+      form = EntityEntryContract.build_for(bridge).new(EntityEntry.build_for(bridge).new(entity: bridge, customer_id: customer.id))
+      expect(form.validate('person' => ann.id.to_s, 'person_2' => bo.id.to_s)).to be(true)
+      expect(form.save).to be(true)
+      expect(form.model.reload.data_json).to include('person' => ann.id.to_s, 'person_2' => bo.id.to_s)
+    end
+
+    it 'gives each same-named entity its own bridge to a shared target' do
+      first = associate!(person_a, course)
+      second = associate!(person_b, course)
+
+      expect(first['bridge_entity_id']).not_to eq(second['bridge_entity_id'])
+      bridges = [bridge_for(first), bridge_for(second)]
+      expect(bridges.map(&:name)).to all(eq('assoc_person_course'))
+      expect(bridges.map { |bridge| participants(bridge).first['entity_id'] }).to eq([person_a.id.to_s, person_b.id.to_s])
+    end
+
+    it 'builds a new bridge instead of adopting an entity that already has the generated name' do
+      squatter = Entity.create!(valid_attributes.merge(name: 'assoc_person_course', category: :bridge))
+
+      assoc = associate!(person_a, course)
+
+      expect(assoc['bridge_entity_id']).not_to eq(squatter.id)
+      expect(squatter.reload.property_schema_json.pluck('name_slug')).to eq(%w[name title])
+    end
+
+    it 'keeps the cached bridge on a re-sync' do
+      assoc = associate!(person_a, course)
+
+      person_a.sync_bridge_entities!
+
+      expect(person_a.reload.associations_list.first['bridge_entity_id']).to eq(assoc['bridge_entity_id'])
+      expect(Entity.where(category: :bridge, name: 'assoc_person_course').count).to eq(1)
+    end
+
+    it 'refuses a cached bridge id that links other entities' do
+      other = associate!(person_b, course)
+      person_a.associations_json = [association_to(course, 'bridge_entity_id' => other['bridge_entity_id'])]
+      person_a.save!
+
+      expect(person_a.sync_bridge_entities!).to be(false)
+      expect(person_a.errors[:associations]).to be_present
+      expect(participants(bridge_for(other)).first['entity_id']).to eq(person_b.id.to_s)
+    end
+
+    context 'when a participant is renamed' do
+      let!(:alpha) { Entity.create!(valid_attributes.merge(name: 'Alpha')) }
+      let!(:beta) { Entity.create!(valid_attributes.merge(name: 'Beta')) }
+
+      it 'moves both join keys when the source takes the target name' do
+        bridge = bridge_for(associate!(alpha, beta))
+        row = create(:entity_entry, customer: customer, entity: bridge, data: { 'alpha' => '1', 'beta' => '2' }.to_json)
+
+        alpha.update!(name: 'Beta')
+
+        expect(participants(bridge.reload).pluck('name_slug')).to eq(%w[beta beta_2])
+        expect(row.reload.data_json).to eq('beta' => '1', 'beta_2' => '2')
+      end
+
+      it 'moves both join keys when a same-named participant is renamed away' do
+        bridge = bridge_for(associate!(person_a, person_b))
+        row = create(:entity_entry, customer: customer, entity: bridge, data: { 'person' => '1', 'person_2' => '2' }.to_json)
+
+        person_a.update!(name: 'Member')
+
+        expect(bridge.reload.name).to eq('assoc_member_person')
+        expect(participants(bridge).pluck('name_slug', 'name')).to eq([%w[member Member], %w[person Person]])
+        expect(row.reload.data_json).to eq('member' => '1', 'person' => '2')
+      end
+
+      it 'finds the participant by entity id when the target is renamed and keeps the description in order' do
+        bridge = bridge_for(associate!(alpha, beta))
+
+        beta.update!(name: 'Gamma')
+
+        bridge.reload
+        expect(bridge.name).to eq('assoc_alpha_gamma')
+        expect(participants(bridge).pluck('name_slug', 'name')).to eq([%w[alpha Alpha], %w[gamma Gamma]])
+        expect(bridge.description).to eq(I18n.t('maint_core.entities.bridge_description', source: 'Alpha', target: 'Gamma'))
+        expect(alpha.reload.associations_list.first['target_entity_name']).to eq('Gamma')
+      end
+    end
+  end
 end

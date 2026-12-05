@@ -40,8 +40,8 @@ module FlowchartDefinitions
           ctx path. Operators: == != > >= < <= contains starts_with ends_with matches_regex in_range is_type
           (binary); is_true is_false is_empty is_not_empty is_nil (no rightOperand).
         - entity_attribute: an attribute slug (name_slug) of the record's entity, as in the entity catalog.
-        - reference: the id or key of an existing item the server resolves (flowchart id, email or SMS template
-          id, constant id, page action key, job or service class name).
+        - reference: the id or key of an existing item the server resolves (flowchart id, entity id, email or SMS
+          template id, constant id, page action key, job or service class name).
         - localized_text: {"en": "...", "zh-CN": "..."}; en is required, zh-CN recommended.
         Capabilities (shared advanced fields, listed as `+ name` under an action; leave them at their defaults
         unless the user asks):

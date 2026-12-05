@@ -8,7 +8,7 @@ module CodeGenerators
           EMPTY_CONDITIONS = { "type" => "group", "joins" => [], "conditions" => [] }.freeze
 
           generator_metadata do
-            description "Lists tenant-scoped rows of the page's bound entity, or of another entity named in entity (for example Bookings). Use find_model for a single row, count_records for a count, and aggregate_query for sum/avg/min/max. Conditions filter by attribute slug on the left and a literal or ctx path on the right. Writes matching records or plucked values to resultVar and optional page metadata to paginationVar. Fails when onEmpty is fail and nothing matches, or when entity is not reachable from this customer."
+            description "Lists tenant-scoped rows of the page's bound entity, or of another entity whose id is in entity (for example Bookings). Use find_model for a single row, count_records for a count, and aggregate_query for sum/avg/min/max. Conditions filter by attribute slug on the left and a literal or ctx path on the right. Writes matching records or plucked values to resultVar and optional page metadata to paginationVar. Fails when onEmpty is fail and nothing matches, or when entity is not reachable from this customer."
             category :model_operations
             version "3.2.0"
             presentation icon: "M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4",
@@ -17,7 +17,7 @@ module CodeGenerators
 
           config_schema do
             reference :entity, source: :entities,
-              description: "Entity to query, by name or id (Bookings). Leave blank to use the page's bound entity. Must be reachable from this customer."
+              description: "Id of the entity to query (the Bookings entity's id, such as 12), never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
             conditions :conditions, default: EMPTY_CONDITIONS,
               description: "Filter rows. leftOperand is an attribute slug on the queried entity (status, email) or a row column (created_at, id), never a ctx path. rightOperand is a literal (active) or a ctx path (ctx.model.status, ctx.current_user_id) resolved at run time."
             list :select, item: :entity_attribute, default: [],

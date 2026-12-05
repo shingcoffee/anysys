@@ -8,6 +8,7 @@ require "rails_helper"
 RSpec.describe PageContentGenerator, "safety hardening" do
   let(:tenant_a) { create(:customer) }
   let(:tenant_b) { create(:customer) }
+
   around { |example| Current.set(customer: tenant_a, user: nil, shared_resources_mode: false) { example.run } }
 
   describe "dynamic-option entity lookup is scoped to the page's customer" do
@@ -172,6 +173,17 @@ RSpec.describe PageContentGenerator, "safety hardening" do
       expect(content).to include("page_prefill_value(")
       expect(content).not_to include('#{system("id")}')
       expect(content).to include('\#{system(\"id\")}')
+    end
+  end
+
+  describe "bridge fields" do
+    it "names a bridge field by its section's bridge entity id" do
+      entity = create(:entity, customer: tenant_a, property_schema: [{ "name_slug" => "name", "type" => "String" }].to_json)
+      page = create(:page, customer: tenant_a, entity: entity)
+      field = { "id" => "f_score", "field_type" => "text", "html_type" => "text", "property_slug" => "score",
+                "source" => "bridge", "source_section" => "42", "label" => "Score" }
+
+      expect(described_class.new(page).send(:generate_form_field, field)).to include('field_name: "assoc[42][score]"')
     end
   end
 

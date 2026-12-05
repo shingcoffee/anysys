@@ -14,17 +14,20 @@ module AiAssistant
       def self.call(...) = new(...).call
 
       # +definitions+: { need key => stored definition hash }.
-      def initialize(needs:, definitions:, customer_id:, logins:)
+      # +handles+: { need key => { "entity_id" => id } or { "entity_ref" => ref } },
+      # how a reference to each object of the build names its entity.
+      def initialize(needs:, definitions:, customer_id:, logins:, handles:)
         @needs = needs
         @definitions = definitions
         @customer_id = customer_id
         @logins = logins
+        @handles = handles
       end
 
       def call
         @needs.flat_map do |need|
           definition = @definitions[need.key]
-          next ["Entity #{need.name} is missing."] unless definition
+          next [missing(need)] unless definition
 
           problems(need, definition).map { |problem| "#{need.name}: #{problem}" }
         end
@@ -85,21 +88,26 @@ module AiAssistant
         end
       end
 
+      def missing(need)
+        ref = @handles.dig(need.key, "entity_ref")
+        ref ? "Entity #{need.name} is missing; create it with ref \"#{ref}\"." : "Entity #{need.name} is missing."
+      end
+
       def find(attributes, name) = Flows.attribute(attributes, name)
 
-      def reference?(attributes, entity)
-        attributes.any? { |attribute| Flows.same?(attribute.dig("config", "options_entity_name"), entity) || references_id?(attribute, entity) }
+      def reference?(attributes, name)
+        handle = @handles[name.to_s.squish.downcase] or return false
+        attributes.any? { |attribute| attribute["config"].is_a?(Hash) && references?(attribute["config"], handle) }
+      end
+
+      def references?(config, handle)
+        return config["options_entity_ref"].to_s == handle["entity_ref"] if handle["entity_ref"]
+
+        config["entity_id"].present? && config["entity_id"].to_s == handle["entity_id"].to_s
       end
 
       def owner?(attributes)
         attributes.any? { |attribute| attribute["owner"] == true && (person_name.nil? || reference?([attribute], person_name)) }
-      end
-
-      # Stored definitions of existing entities name the referenced entity by id.
-      def references_id?(attribute, entity)
-        id = attribute.dig("config", "entity_id").presence or return false
-        found = Entity.where(customer_id: [@customer_id, nil]).find_by(id: id)
-        found && [found.name, found.display_label].any? { |label| Flows.same?(label, entity) }
       end
 
       def option_value(options, state)

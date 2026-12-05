@@ -200,11 +200,8 @@ module Pages
       @bridges ||= {}
       return @bridges[key] if @bridges.key?(key)
 
-      slug = SectionSlug.for(key)
       association = Array(@entity.associations_json).grep(Hash).find do |item|
-        item["bridge_entity_id"].to_s == key ||
-          item["bridge_entity_name"].to_s == key ||
-          SectionSlug.for(item["bridge_entity_name"].to_s) == slug
+        item["bridge_entity_id"].present? && item["bridge_entity_id"].to_s == key
       end
       @bridges[key] = association && Entity.where(customer_id: [@customer_id, nil]).find_by(id: association["bridge_entity_id"])
     end

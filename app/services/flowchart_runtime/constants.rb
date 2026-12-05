@@ -27,14 +27,9 @@ module FlowchartRuntime
       raise Error, "constant is required" if id.blank?
 
       key = id.to_s.strip
-      row = if key.match?(/\A\d+\z/)
-        Constant.where(id: key).pick(:id, :customer_id, :options)
-      else
-        Constant.where(name: key)
-                .where("customer_id = ? OR customer_id IS NULL", ctx[:customer_id])
-                .order(Arel.sql("customer_id IS NULL"))
-                .pick(:id, :customer_id, :options)
-      end
+      raise Error, "constant is not accessible" unless key.match?(/\A\d+\z/)
+
+      row = Constant.where(id: key).pick(:id, :customer_id, :options)
       raise Error, "constant is not accessible" unless row
 
       constant_id, owner_id, stored = row

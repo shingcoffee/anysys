@@ -58,6 +58,12 @@ RSpec.describe AiAssistant::Subsystems::Build do
   end
 
   def flows_json(flows = venue_flows) = flows.to_json
+
+  def flows_matching(**ids)
+    venue_flows.tap do |flows|
+      ids.each { |name, id| flows["objects"].find { |object| object["name"] == name.to_s }["entity_id"] = id }
+    end
+  end
   def entities_json(input = venue_entities) = input.to_json
   def processing_name = "Record a booking: Booking details"
   def journey(key) = Journey.for_customer(customer.id).find_by!(key: key)
@@ -163,22 +169,52 @@ RSpec.describe AiAssistant::Subsystems::Build do
     expect(entity("Booking").property_schema_json.map { |attribute| attribute["name_slug"] }).to include("booking_date")
   end
 
-  it "reuses an existing entity that covers the flows and reports it" do
+  it "reuses the existing entity the flows matched by id and reports it" do
     venue = create(:entity, customer: customer, name: "Venue", display_label: "Venue",
                             property_schema: [{ "name" => "Venue name", "name_slug" => "venue_name", "html_type" => "text", "type" => "String" }].to_json)
     input = venue_entities.deep_dup
     input["entities"].shift
+    input["entities"].first["attributes"].first["options"] = { "source" => "entity_entries", "entity_id" => venue.id, "label_field" => "venue_name" }
 
-    run(start, flows_json, entities_json(input), apply(log_step))
+    calls = run(start, flows_json(flows_matching(Venue: venue.id)), entities_json(input), apply(log_step))
 
+    expect(calls.second.last[:content]).to include("reference it with entity_id #{venue.id}")
     expect(Entity.where(customer_id: customer.id, name: "Venue").sole).to eq(venue)
+    booking_venue = entity("Booking").property_schema_json.find { |attribute| attribute["name_slug"] == "venue" }
+    expect(booking_venue.dig("config", "entity_id")).to eq(venue.id.to_s)
     expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.report.entity_reused", name: "Venue"))
   end
 
-  it "gives the customer its own entity when a shared one of that name lacks what the flows need" do
-    shared = create(:entity, :shared, name: "Booking", display_label: "Booking", property_schema: [].to_json)
+  it "counts only the objects the flows did not match to an entity id against the entity quota" do
+    venue = create(:entity, customer: customer, name: "Venue")
+    plans = []
+    allow(AiAssistant::Subsystems::Preflight).to receive(:call).and_wrap_original do |original, **kwargs|
+      plans << kwargs[:plan]
+      original.call(**kwargs)
+    end
+    build = start
+    build.update!(stage: "entities", results: build.results_json.merge("flows" => flows_matching(Venue: venue.id, Guest: 999_999)))
+
+    run(build, "not json", "not json", "not json")
+
+    expect(plans.last.entities).to eq(2)
+  end
+
+  it "creates a new entity beside one that only shares its name" do
+    other = create(:entity, customer: customer, name: "Venue", display_label: "Venue",
+                            property_schema: [{ "name" => "Venue name", "name_slug" => "venue_name", "html_type" => "text", "type" => "String" }].to_json)
 
     run(start, flows_json, entities_json, apply(log_step))
+
+    expect(Entity.where(customer_id: customer.id, name: "Venue").count).to eq(2)
+    booking_venue = entity("Booking").property_schema_json.find { |attribute| attribute["name_slug"] == "venue" }
+    expect(booking_venue.dig("config", "entity_id")).not_to eq(other.id.to_s)
+  end
+
+  it "gives the customer its own entity when the shared one the flows matched lacks what they need" do
+    shared = create(:entity, :shared, name: "Booking", display_label: "Booking", property_schema: [].to_json)
+
+    run(start, flows_json(flows_matching(Booking: shared.id)), entities_json, apply(log_step))
 
     expect(entity("Booking").property_schema_json.map { |attribute| attribute["name_slug"] }).to include("booking_status")
     expect(shared.reload.property_schema_json).to eq([])
@@ -196,10 +232,10 @@ RSpec.describe AiAssistant::Subsystems::Build do
   end
 
   it "stops when an existing entity lacks what the flows need" do
-    create(:entity, customer: customer, name: "Booking", display_label: "Booking", property_schema: [].to_json)
+    booking = create(:entity, customer: customer, name: "Booking", display_label: "Booking", property_schema: [].to_json)
     build = start
 
-    run(build, flows_json)
+    run(build, flows_json(flows_matching(Booking: booking.id)))
 
     expect(build.reload).to have_attributes(status: "failed", stage: "entities")
     expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.build.entity_gaps", name: "Booking"))
@@ -285,7 +321,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
     clear_enqueued_jobs
 
     expect { run(build, { outcome: :unreachable }) }
-      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(1.minute.from_now))
+      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(15.seconds.from_now))
 
     expect(build.reload).to have_attributes(status: "running", stage: "journeys")
     expect(build.results["provider_retries"]).to eq(1)
@@ -295,6 +331,16 @@ RSpec.describe AiAssistant::Subsystems::Build do
 
     expect(build.reload.status).to eq("finished")
     expect(build.results).not_to include("provider_retries")
+  end
+
+  it "waits longer before each later retry" do
+    build = start
+    build.update!(stage: "journeys", results: { "provider_retries" => 2 })
+    clear_enqueued_jobs
+
+    expect { run(build, { outcome: :unreachable }) }
+      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(3.minutes.from_now))
+    expect(build.reload.results["provider_retries"]).to eq(3)
   end
 
   it "stops after the provider retries run out" do
@@ -312,15 +358,70 @@ RSpec.describe AiAssistant::Subsystems::Build do
     clear_enqueued_jobs
 
     expect { run(build, { outcome: :unreachable }) }
-      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(1.minute.from_now))
+      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(15.seconds.from_now))
     expect(build.reload.results["provider_retries"]).to eq(1)
 
     clear_enqueued_jobs
     expect { run(build, flows_json, { outcome: :unreachable }) }
-      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(1.minute.from_now))
+      .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id).at(be_within(2.seconds).of(15.seconds.from_now))
 
     expect(build.reload).to have_attributes(status: "running", stage: "entities")
     expect(build.results["provider_retries"]).to eq(1)
+  end
+
+  describe "with two form pages to process" do
+    let(:decision_name) { "Review a booking: Approve or decline" }
+    let(:flows) do
+      venue_flows.deep_dup.tap { |raw| raw["journeys"].second["steps"].first["processing"] = "Note who made the decision." }
+    end
+
+    def clarify(prompt) = { intent: "clarify", reply: "One thing first.", questions: [{ "prompt" => prompt, "type" => "text" }] }.to_json
+
+    def processing_for?(messages, name) = messages.last[:content].include?(%(named "#{name}"))
+
+    def wait_until(seconds = 5)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+      sleep(0.02) until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+    end
+
+    it "writes both at the same time" do
+      build = start
+      together = Concurrent::CyclicBarrier.new(2)
+      met = Queue.new
+      replies = [flows_json(flows), entities_json]
+      chat = lambda do |_messages, **|
+        text = replies.shift
+        unless text
+          met << together.wait(5)
+          text = apply(log_step)
+        end
+        { outcome: :success, text: text, raw: {} }
+      end
+
+      described_class.call(build: build.reload, chat: chat)
+
+      expect(Array.new(met.size) { met.pop }).to eq([true, true])
+      expect(build.reload.status).to eq("finished")
+      expect(build.results["processing"].values.pluck("status", "bound")).to eq([["created", true], ["created", true]])
+    end
+
+    it "asks their questions in the pages' order, whichever asks first" do
+      build = start
+      replies = [flows_json(flows), entities_json]
+      chat = lambda do |messages, **|
+        text = replies.shift
+        if text.nil? && processing_for?(messages, processing_name)
+          wait_until { AiAssistant::SubsystemBuild.find(build.id).results.dig("processing", decision_name, "status") == "asking" }
+          text = clarify("Who hears about new bookings?")
+        end
+        { outcome: :success, text: text || clarify("Who makes the decision?"), raw: {} }
+      end
+
+      described_class.call(build: build.reload, chat: chat)
+
+      expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "processing")
+      expect(build.questions.pluck("prompt")).to match([include("Who hears about new bookings?"), include("Who makes the decision?")])
+    end
   end
 
   it "asks the questions it already has instead of retrying when a later processing step can't reach the AI service" do
@@ -405,14 +506,15 @@ RSpec.describe AiAssistant::Subsystems::Build do
     expect(Page.where(customer_id: customer.id).count).to eq(3)
   end
 
-  it "rewrites the processing a worker died writing, rather than refusing its name, when the build runs again" do
+  it "rewrites the processing a worker died writing by its recorded id when the build runs again" do
     build = start
     allow(FlowchartDefinitions::Assistant::Processor).to receive(:call).and_wrap_original do |original, **args|
       original.call(**args).tap { raise "worker died" }
     end
     run(build, flows_json, entities_json, apply(log_step))
-    expect(build.reload.results.dig("processing", processing_name)).to eq("writing" => true)
     written = Flowchart.find_by!(customer_id: customer.id, name: processing_name)
+    expect(build.reload.results.dig("processing", processing_name)).to eq("flowchart_id" => written.id)
+    twin = create(:flowchart, customer: customer, name: processing_name)
 
     allow(FlowchartDefinitions::Assistant::Processor).to receive(:call).and_call_original
     build.update!(status: "running", results: build.results.except("error"))
@@ -420,7 +522,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
 
     expect(build.reload.status).to eq("finished")
     expect(build.results.dig("processing", processing_name)).to include("status" => "created", "flowchart_id" => written.id, "bound" => true)
-    expect(Flowchart.where(customer_id: customer.id, name: processing_name).sole).to eq(written)
+    expect(Flowchart.where(customer_id: customer.id, name: processing_name).pluck(:id)).to contain_exactly(written.id, twin.id)
   end
 
   it "stops a build whose user may no longer build here" do

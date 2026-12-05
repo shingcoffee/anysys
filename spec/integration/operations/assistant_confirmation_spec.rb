@@ -41,7 +41,7 @@ RSpec.describe "Operations API assistant confirmation" do
       "tool" => "update_entity",
       "arguments" => {
         "updates" => [{
-          "entity" => name,
+          "entity_id" => Entity.find_by!(customer_id: customer.id, name: name).id,
           "changes" => [{ "op" => "add_attribute", "attribute" => { "name" => "Notes", "html_type" => "textarea" } }]
         }]
       }
@@ -184,9 +184,8 @@ RSpec.describe "Operations API assistant confirmation" do
 
     proposal_message = conversation.messages.where(role: "assistant").last
     invocation_id = proposal_message.metadata_json.dig("pending_confirmation", "invocation_id")
-    EntityDefinitions::Persist.call(
-      { customer: customer, entities: [{ "name" => "Student", "description" => "Changed outside" }], replace: false }
-    )
+    student = Entity.find_by!(customer_id: customer.id, name: "Student")
+    EntityDefinitions::Persist.call(customer: customer, entities: [{ "id" => student.id, "name" => "Student", "description" => "Changed outside" }])
     original_slugs = student_slugs
 
     confirm!

@@ -16,8 +16,9 @@ module AiAssistant
             return "This workspace has no flowcharts yet. Anything you define is a create." if catalog.empty?
 
             <<~TEXT
-              Live customer-owned flowcharts in this tenant (name, status, description).
-              A name that matches one of these is an update of that flowchart.
+              Live customer-owned flowcharts in this tenant (id, name, status, description).
+              To update one, put its id on the flowchart; leave id out to create a new flowchart.
+              Names are labels and may repeat, so never pick a flowchart by its name.
 
               ```json
               #{json(catalog)}

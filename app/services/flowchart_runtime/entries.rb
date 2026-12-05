@@ -37,7 +37,7 @@ module FlowchartRuntime
     end
 
     # Bound entity when +entity+ is blank, otherwise a tenant-reachable entity
-    # looked up by name or id. +record_scope+ "own" keeps only the signed-in
+    # looked up by id. +record_scope+ "own" keeps only the signed-in
     # member's rows (People::Ownership); "all" keeps every tenant row.
     def scoped(ctx, entity: nil, record_scope: "all")
       if entity.blank?
@@ -160,17 +160,17 @@ module FlowchartRuntime
     def referenced(ctx, record, slug)
       raise Error, "record is required" unless record.is_a?(EntityEntry)
 
-      target = reference_target(record.entity, slug)
+      target = reference_target(record.entity, slug, customer_id: ctx[:customer_id])
       raise Error, "#{slug} is not a reference field" unless target
 
       id = Array(record.respond_to?(slug) ? record.public_send(slug) : record.data_json[slug.to_s]).first
       scope_for(ctx, target).find_by(id: id.to_s) if id.present?
     end
 
-    def reference_target(entity, slug)
+    def reference_target(entity, slug, customer_id: entity.try(:customer_id) || Current.customer&.id)
       attribute = Array(entity.try(:property_schema_json)).find { |row| row.is_a?(Hash) && row["name_slug"].to_s == slug.to_s }
       target_id = reference_target_id(attribute)
-      Entity.find_by(id: target_id) if target_id
+      Entity.where(customer_id: [customer_id, nil].uniq).find_by(id: target_id) if target_id
     end
 
     # A reference is stored either as an EntityReference (bridge participants)
@@ -483,7 +483,7 @@ module FlowchartRuntime
       return entity if entity.is_a?(Entity)
       return ctx && ctx[:bound_entity] if entity.blank?
 
-      EntityResolver.named(entity, customer_id: ctx[:customer_id])
+      EntityResolver.find(entity, customer_id: ctx[:customer_id])
     rescue EntityResolver::Error => error
       raise Error, error.message
     end

@@ -2023,6 +2023,41 @@ describe("ai-assistant controller", () => {
       expect(fetchMock.mock.calls.every(([url]) => url === "/messages/mentions")).toBe(true)
     })
 
+    // Names repeat, so the row the admin picked travels by id with the message.
+    it("sends the ids of the rows picked for the message", async () => {
+      const fetchMock = mockMentions([
+        { kind: "entity", id: 7, name: "Invoice", label: "Invoice" },
+        { kind: "entity", id: 9, name: "Invoice", label: "Invoice (archive)" }
+      ])
+      const { element } = await mountController("ai-assistant", Controller, panelHtml())
+
+      await type(element, "Fix @")
+      pressKey(element, "ArrowDown")
+      pressKey(element, "Enter")
+      await flush()
+      pressKey(element, "Enter")
+      await flush()
+
+      const post = fetchMock.mock.calls.find(([url]) => url === "/messages")
+      expect(post[1].body.get("body")).toBe("Fix @Invoice")
+      expect(JSON.parse(post[1].body.get("mentions"))).toEqual([{ kind: "entity", id: 9 }])
+    })
+
+    it("sends no mentions when no picked row carries an id", async () => {
+      const fetchMock = mockMentions()
+      const { element } = await mountController("ai-assistant", Controller, panelHtml())
+
+      await type(element, "Fix @inv")
+      pressKey(element, "Enter")
+      await flush()
+      pressKey(element, "Enter")
+      await flush()
+
+      const post = fetchMock.mock.calls.find(([url]) => url === "/messages")
+      expect(post[1].body.get("body")).toBe("Fix @Invoice")
+      expect(post[1].body.has("mentions")).toBe(false)
+    })
+
     // Enter at an IME candidate list commits the candidate. Treating it as a
     // completion or a send would post half-typed pinyin.
     it("leaves Enter to the IME while a candidate is being composed", async () => {

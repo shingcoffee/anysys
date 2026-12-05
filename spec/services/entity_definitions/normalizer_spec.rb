@@ -3,19 +3,20 @@
 require "rails_helper"
 
 RSpec.describe EntityDefinitions::Normalizer do
-  it "strips serializer identity keys so a catalog echo can update by name" do
+  it "keeps the id and ref that identify an entity, and strips the other serializer keys" do
     result = described_class.call([{
       "id" => 99,
       "shared" => false,
       "status" => "active",
       "category" => "plain",
       "current_version" => { "id" => 1 },
+      "ref" => "student",
       "name" => "Student"
     }])
 
     expect(result).to be_ok
-    expect(result.definitions.first.keys).to include("name")
-    expect(result.definitions.first).not_to have_key("id")
+    expect(result.definitions.first).to include("id" => 99, "ref" => "student", "name" => "Student")
+    expect(result.definitions.first).not_to have_key("current_version")
     expect(result.definitions.first).not_to have_key("shared")
     expect(result.definitions.first).not_to have_key("status")
     expect(result.definitions.first).not_to have_key("category")
@@ -109,23 +110,21 @@ RSpec.describe EntityDefinitions::Normalizer do
     expect(result.definitions.first["property_schema"].map { |field| field["name_slug"] }).to eq(["email", "notes.bad", ""])
   end
 
-  it "maps stored association keys to associated_entity_name" do
+  it "keeps an association's target id or ref and drops stored-only keys" do
     result = described_class.call([{
       "name" => "Student",
-      "associations" => [{
-        "target_entity_id" => 8,
-        "target_entity_name" => "Course",
-        "bridge_entity_id" => 9,
-        "display_field" => "name",
-        "display_field_label" => "Name"
-      }]
+      "associations" => [
+        { "associated_entity_id" => 8, "target_entity_name" => "Course", "bridge_entity_id" => 9,
+          "display_field" => "name", "display_field_label" => "Name" },
+        { "associated_entity_ref" => "program", "display_field" => "name", "display_field_label" => "Name" }
+      ]
     }])
 
     expect(result).to be_ok
-    assoc = result.definitions.first["associations"].first
-    expect(assoc["associated_entity_name"]).to eq("Course")
-    expect(assoc).not_to have_key("target_entity_id")
-    expect(assoc).not_to have_key("bridge_entity_id")
+    by_id, by_ref = result.definitions.first["associations"]
+    expect(by_id).to eq("associated_entity_id" => 8, "display_field" => "name", "display_field_label" => "Name",
+                        "additional_attributes" => [])
+    expect(by_ref).to include("associated_entity_ref" => "program")
   end
 
   it "rejects customer_id on a definition" do
@@ -143,17 +142,14 @@ RSpec.describe EntityDefinitions::Normalizer do
     expect(result.errors.join).to include("javascript")
   end
 
-  it "rejects a document that names the same entity twice rather than picking one" do
+  it "keeps two definitions that share a name, because names are not identities" do
     result = described_class.call([
       { "name" => "Student", "description" => "First" },
       { "name" => "Student", "description" => "Second" }
     ])
 
-    expect(result.ok?).to be false
-    expect(result.definitions).to eq([])
-    expect(result.errors).to eq([
-      I18n.t("ai_assistant.assistant.apply_errors.duplicate_entity_name", names: "Student")
-    ])
+    expect(result).to be_ok
+    expect(result.definitions.map { |definition| definition["description"] }).to eq(%w[First Second])
   end
 
   it "accepts every html type the app currently registers" do
@@ -201,23 +197,22 @@ RSpec.describe EntityDefinitions::Normalizer do
         )
     end
 
-    it "keeps a list bound to another entity's entries, by name" do
-      config = normalize_config(
-        "options_source" => "entity_entries",
-        "options_entity_name" => "Course",
-        "label_field" => "title"
-      )
+    # Persist resolves the id within the tenant, so another tenant's id
+    # binds nothing.
+    it "keeps a list bound to an existing entity's entries by id" do
+      config = normalize_config("options_source" => "entity_entries", "entity_id" => "42", "label_field" => "title")
 
-      expect(config).to eq(
-        "options_source" => "entity_entries",
-        "options_entity_name" => "Course",
-        "label_field" => "title"
-      )
+      expect(config).to eq("options_source" => "entity_entries", "entity_id" => "42", "label_field" => "title")
     end
 
-    it "never lets a record id through the config" do
-      expect(normalize_config("options_source" => "entity_entries", "entity_id" => "42"))
-        .to eq("options_source" => "entity_entries")
+    it "keeps a list bound to a sibling by ref, leaving the source for Persist to declare once it resolves" do
+      config = normalize_config("options_source" => "entity_entries", "options_entity_ref" => "course", "label_field" => "title")
+
+      expect(config).to eq("options_entity_ref" => "course", "label_field" => "title")
+    end
+
+    it "drops a name-based binding key" do
+      expect(normalize_config("options_entity_name" => "Course", "label_field" => "title")).to eq("label_field" => "title")
     end
 
     it "keeps editor source, constant, file, and option default keys" do
@@ -246,6 +241,8 @@ RSpec.describe EntityDefinitions::Normalizer do
           "html_type" => "number",
           "type" => "Computed",
           "config" => {
+            "target_entity_id" => 3,
+            "target_entity_ref" => "student",
             "target_entity_name" => "Student",
             "function" => "count",
             "options" => %w[nope],
@@ -255,7 +252,7 @@ RSpec.describe EntityDefinitions::Normalizer do
       }])
 
       config = result.definitions.first["property_schema"].first["config"]
-      expect(config).to eq("target_entity_name" => "Student", "function" => "count")
+      expect(config).to eq("target_entity_id" => 3, "target_entity_ref" => "student", "function" => "count")
     end
 
     it "keeps the mapper's filter and bridge_role" do
@@ -266,7 +263,7 @@ RSpec.describe EntityDefinitions::Normalizer do
           "html_type" => "number",
           "type" => "Computed",
           "config" => {
-            "target_entity_name" => "Student",
+            "target_entity_ref" => "student",
             "function" => "avg",
             "source_slug" => "score",
             "precision" => 2,
@@ -277,7 +274,7 @@ RSpec.describe EntityDefinitions::Normalizer do
       }])
 
       expect(result.definitions.first["property_schema"].first["config"]).to eq(
-        "target_entity_name" => "Student",
+        "target_entity_ref" => "student",
         "function" => "avg",
         "source_slug" => "score",
         "precision" => 2,

@@ -6,6 +6,7 @@ RSpec.describe Operations::CreateEntity do
   let_it_be(:customer) { create(:customer) }
   let_it_be(:other) { create(:customer) }
   let_it_be(:admin) { create(:user, :admin, customer: customer) }
+  let_it_be(:member) { create(:user, :member, customer: customer) }
   let_it_be(:foreign_admin) { create(:user, :admin, customer: other) }
   let_it_be(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
   let(:context) { Operations::Context.new(customer: customer, actor: admin, channel: "assistant") }
@@ -25,6 +26,7 @@ RSpec.describe Operations::CreateEntity do
       "domain" => domain.name,
       "entities" => [
         {
+          "ref" => "course",
           "name" => "Course",
           "attribute_groups" => [{ "key" => "basics", "name" => "Basics", "icon" => "folder", "color" => "indigo" }],
           "attributes" => [
@@ -38,11 +40,12 @@ RSpec.describe Operations::CreateEntity do
             {
               "name" => "Enrollment count",
               "kind" => "computed",
-              "aggregate" => { "related_entity" => "Student", "function" => "count", "direction" => "target" }
+              "aggregate" => { "related_entity_ref" => "student", "function" => "count", "direction" => "target" }
             }
           ]
         },
         {
+          "ref" => "student",
           "name" => "Student",
           "display_label" => "Learner",
           "description" => "Enrolled people",
@@ -60,23 +63,23 @@ RSpec.describe Operations::CreateEntity do
               "name" => "Status",
               "html_type" => "select",
               "group" => "contact",
-              "options" => { "source" => "constant", "constant" => constant.name }
+              "options" => { "source" => "constant", "constant_id" => constant.id }
             },
             {
               "name" => "Favorite course",
               "html_type" => "select",
-              "options" => { "source" => "entity_entries", "entity" => "Course", "label_field" => "title" }
+              "options" => { "source" => "entity_entries", "entity_ref" => "course", "label_field" => "title" }
             },
             { "name" => "Resume", "html_type" => "file", "file" => { "accept" => ".pdf", "multiple" => false } },
             { "name" => "Hours", "html_type" => "number" },
             { "name" => "Rate", "html_type" => "number" },
             { "name" => "Total", "kind" => "calculated", "html_type" => "number", "formula" => "hours * rate" },
-            { "name" => "Course count", "kind" => "computed", "aggregate" => { "related_entity" => "Course", "function" => "count", "direction" => "source" } },
+            { "name" => "Course count", "kind" => "computed", "aggregate" => { "related_entity_ref" => "course", "function" => "count", "direction" => "source" } },
             {
               "name" => "Average score",
               "kind" => "computed",
               "aggregate" => {
-                "related_entity" => "Course",
+                "related_entity_ref" => "course",
                 "function" => "avg",
                 "source_attribute" => "score",
                 "precision" => 1,
@@ -85,7 +88,7 @@ RSpec.describe Operations::CreateEntity do
             }
           ],
           "associations" => [{
-            "related_entity" => "Course",
+            "related_entity_ref" => "course",
             "display_field" => "title",
             "bridge_attributes" => [
               { "name" => "Enrolled On", "html_type" => "date" },
@@ -101,12 +104,16 @@ RSpec.describe Operations::CreateEntity do
     outcome = run(full_payload)
 
     expect(outcome.status).to eq("succeeded"), Array(outcome.violations).map(&:as_json).inspect
-    expect(outcome.data["created"].map { |row| row["name"] }).to match_array(%w[Course Student])
+    student = Entity.find_by!(customer_id: customer.id, name: "Student")
+    course = Entity.find_by!(customer_id: customer.id, name: "Course")
+    expect(outcome.data["created"].map { |row| row.slice("id", "name", "ref") }).to eq([
+      { "id" => course.id, "name" => "Course", "ref" => "course" },
+      { "id" => student.id, "name" => "Student", "ref" => "student" }
+    ])
     expect(outcome.data["domain"]).to eq(domain.name)
     expect(outcome.data["bridges"]).to include("assoc_student_course")
-    expect(outcome.effects).to include(hash_including("kind" => "entity", "action" => "created", "name" => "Student"))
+    expect(outcome.effects).to include(hash_including("kind" => "entity", "action" => "created", "id" => student.id, "name" => "Student"))
 
-    student = Entity.find_by!(customer_id: customer.id, name: "Student")
     row = outcome.data["created"].find { |item| item["name"] == "Student" }
     expect(row).not_to have_key("slug")
     expect(row["version"]).to eq(student.display_current_version.version_number)
@@ -115,8 +122,7 @@ RSpec.describe Operations::CreateEntity do
     by_slug = student.property_schema_json.index_by { |attr| attr["name_slug"] }
     expect(by_slug["email"]["html_type"]).to eq("email")
     expect(by_slug["email"]["visibility"]).to include("public" => false)
-    expect(by_slug["status"]["config"]).to include("source" => "constant", "constant_name" => constant.name)
-    course = Entity.find_by!(customer_id: customer.id, name: "Course")
+    expect(by_slug["status"]["config"]).to include("source" => "constant", "constant_id" => constant.id)
     expect(by_slug["favorite_course"]["config"]).to eq("options_source" => "entity_entries", "entity_id" => course.id.to_s, "label_field" => "title")
     expect(by_slug["resume"]["config"]).to eq("accept" => ".pdf", "multiple" => false)
     expect(by_slug["total"]).to include("type" => "Calculated", "formula" => "hours * rate")
@@ -147,13 +153,13 @@ RSpec.describe Operations::CreateEntity do
     outcome = run({
       "domain" => domain.name,
       "entities" => [
-        { "name" => "Learner", "extends" => person_model,
+        { "ref" => "learner", "name" => "Learner", "extends" => person_model,
           "attributes" => [{ "name" => "Learner ID", "slug" => "learner_id", "html_type" => "text" }] },
         { "name" => "Assignment",
           "attributes" => [
             { "name" => "Title", "slug" => "title" },
             { "name" => "Learner", "slug" => "learner", "html_type" => "select", "owner" => true,
-              "options" => { "source" => "entity_entries", "entity" => "Learner", "label_field" => "learner_id" } }
+              "options" => { "source" => "entity_entries", "entity_ref" => "learner", "label_field" => "learner_id" } }
           ] }
       ]
     })
@@ -163,50 +169,122 @@ RSpec.describe Operations::CreateEntity do
     expect(People::Ownership.owner_reference(assignment)).to have_attributes(slug: "learner")
   end
 
-  it "forbids an admin of another customer and does not write" do
-    ctx = Operations::Context.new(customer: customer, actor: foreign_admin, channel: "assistant")
-    outcome = run({ "domain" => domain.name, "entities" => [{ "name" => "X" }] }, ctx: ctx)
+  it "forbids a member and an admin of another customer and does not write" do
+    [member, foreign_admin].each do |actor|
+      ctx = Operations::Context.new(customer: customer, actor: actor, channel: "assistant")
+      expect(run({ "domain" => domain.name, "entities" => [{ "name" => "X" }] }, ctx: ctx).status).to eq("forbidden")
+    end
 
-    expect(outcome.status).to eq("forbidden")
     expect(Entity.find_by(customer_id: customer.id, name: "X")).to be_nil
   end
 
-  it "returns pointed semantic violations without writing" do
-    create(:entity, customer: customer, name: "Course")
-    outcome = run({ "domain" => domain.name, "entities" => [{ "name" => "Course" }, { "name" => "assoc_nope" }] })
+  it "always creates, so two entities may share a name within one call and across calls" do
+    existing = create(:entity, customer: customer, name: "Course", description: "Original")
 
-    expect(outcome.status).to eq("invalid")
-    expect(outcome.violations.map(&:code)).to include("entity.already_exists", "entity.name_reserved")
-    expect(outcome.violations.map(&:pointer)).to include("/entities/0/name", "/entities/1/name")
-    expect(Entity.find_by(customer_id: customer.id, name: "assoc_nope")).to be_nil
+    first = run({ "domain" => domain.name, "entities" => [{ "name" => "Course" }, { "name" => "Course" }] })
+    second = run({ "domain" => domain.name, "entities" => [{ "name" => "Course", "description" => "Again" }] })
+
+    expect([first.status, second.status]).to eq(%w[succeeded succeeded])
+    ids = (first.data["created"] + second.data["created"]).map { |row| row["id"] }
+    expect(ids.uniq.size).to eq(3)
+    expect(ids).not_to include(existing.id)
+    expect(Entity.where(customer_id: customer.id, name: "Course").count).to eq(4)
+    expect(existing.reload.description).to eq("Original")
   end
 
-  # Validation runs before the customer lock. A name another writer takes in
-  # between must be refused under the lock, never merged into.
-  it "refuses, rather than merges into, an entity created after validation" do
-    existing = create(:entity, customer: customer, name: "Course",
-                               property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
-    allow(EntityDefinitions::Api::SemanticValidator).to receive(:for_create).and_return([])
+  it "links each same-named entity in a call to the one its ref names" do
+    outcome = run({
+      "domain" => domain.name,
+      "entities" => [
+        { "ref" => "course_a", "name" => "Course", "attributes" => [{ "name" => "Title" }] },
+        { "ref" => "course_b", "name" => "Course", "attributes" => [{ "name" => "Code" }] },
+        { "name" => "Student", "associations" => [{ "related_entity_ref" => "course_b", "display_field" => "code" }],
+          "attributes" => [{ "name" => "Pick", "html_type" => "select",
+                             "options" => { "source" => "entity_entries", "entity_ref" => "course_a", "label_field" => "title" } }] }
+      ]
+    })
+
+    expect(outcome.status).to eq("succeeded"), Array(outcome.violations).map(&:as_json).inspect
+    course_a, course_b, student_id = outcome.data["created"].map { |row| row["id"] }
+    student = Entity.find(student_id)
+    expect(student.associations_list.map { |assoc| assoc["target_entity_id"].to_i }).to eq([course_b])
+    expect(student.property_schema_json.find { |attr| attr["name_slug"] == "pick" }["config"]).to include("entity_id" => course_a.to_s)
+  end
+
+  it "references existing entities and constants by id" do
+    course = create(:entity, customer: customer, name: "Course",
+                    property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
+    create(:entity, customer: customer, name: "Course")
 
     outcome = run({
       "domain" => domain.name,
-      "entities" => [{ "name" => "Course", "attributes" => [{ "name" => "Phone", "html_type" => "tel" }] }]
+      "entities" => [{
+        "name" => "Student",
+        "attributes" => [
+          { "name" => "Status", "html_type" => "select", "options" => { "source" => "constant", "constant_id" => constant.id } },
+          { "name" => "Pick", "html_type" => "select",
+            "options" => { "source" => "entity_entries", "entity_id" => course.id, "label_field" => "title" } },
+          { "name" => "Course count", "kind" => "computed", "aggregate" => { "related_entity_id" => course.id, "function" => "count" } }
+        ],
+        "associations" => [{ "related_entity_id" => course.id, "display_field" => "title" }]
+      }]
+    })
+
+    expect(outcome.status).to eq("succeeded"), Array(outcome.violations).map(&:as_json).inspect
+    student = Entity.find(outcome.data["created"].first["id"])
+    by_slug = student.property_schema_json.index_by { |attr| attr["name_slug"] }
+    expect(student.associations_list.map { |assoc| assoc["target_entity_id"].to_i }).to eq([course.id])
+    expect(by_slug["status"]["config"]).to include("constant_id" => constant.id)
+    expect(by_slug["pick"]["config"]).to include("entity_id" => course.id.to_s)
+    expect(EntityDefinitions::Api::Mapper.new(customer: customer).from_entity(student)["associations"].first)
+      .to include("related_entity_id" => course.id, "related_entity_name" => "Course")
+  end
+
+  it "rejects a repeated ref, an unknown ref, and another tenant's ids without writing" do
+    foreign = create(:entity, customer: other, name: "Course")
+    foreign_constant = create(:constant, :with_status, :customer_specific, customer: other)
+
+    outcome = run({
+      "domain" => domain.name,
+      "entities" => [
+        { "ref" => "course", "name" => "Course" },
+        { "ref" => "course", "name" => "Program" },
+        { "name" => "Student",
+          "attributes" => [{ "name" => "Status", "html_type" => "select",
+                             "options" => { "source" => "constant", "constant_id" => foreign_constant.id } }],
+          "associations" => [{ "related_entity_ref" => "ghost", "display_field" => "title" },
+                             { "related_entity_id" => foreign.id, "display_field" => "title" }] }
+      ]
     })
 
     expect(outcome.status).to eq("invalid")
-    expect(outcome.violations.map { |violation| [violation.code, violation.pointer] })
-      .to eq([["entity.already_exists", "/entities/0/name"]])
-    expect(existing.reload.property_schema_json.map { |attr| attr["name_slug"] }).to eq(["title"])
+    expect(outcome.violations.map { |row| [row.code, row.pointer] }).to include(
+      ["entity.duplicate_ref", "/entities/1/ref"],
+      ["entity.ref_not_found", "/entities/2/associations/0/related_entity_ref"],
+      ["entity.id_not_found", "/entities/2/associations/1/related_entity_id"],
+      ["options.constant_id_not_found", "/entities/2/attributes/0/options/constant_id"]
+    )
+    expect(outcome.violations.map(&:message)).to all(be_present)
+    expect(Entity.where(customer_id: customer.id)).to be_empty
   end
 
-  it "never lets Persist update an existing entity in create-only mode" do
-    create(:entity, customer: customer, name: "Course")
-    _signal, (ctx, *) = EntityDefinitions::Persist.call(
-      { customer: customer, entities: [{ "name" => "Course", "description" => "X" }], create_only: true }
-    )
+  it "requires exactly one of the id or the ref on every entity reference" do
+    neither = { "display_field" => "title" }
+    both = { "related_entity_id" => 1, "related_entity_ref" => "course", "display_field" => "title" }
+    pick = { "name" => "Pick", "html_type" => "select", "options" => { "source" => "entity_entries", "label_field" => "title" } }
+    count = { "name" => "Count", "kind" => "computed", "aggregate" => { "function" => "count" } }
 
-    expect(ctx[:errors]).to include(I18n.t("operations.violations.entity.already_exists", name: "Course"))
-    expect(Entity.find_by!(customer_id: customer.id, name: "Course").description).not_to eq("X")
+    [
+      [{ "associations" => [neither] }, ["schema.required", "/entities/1/associations/0/related_entity_ref"]],
+      [{ "associations" => [both] }, ["schema.invalid", "/entities/1/associations/0"]],
+      [{ "attributes" => [pick] }, ["schema.required", "/entities/1/attributes/0/options/entity_ref"]],
+      [{ "attributes" => [count] }, ["schema.required", "/entities/1/attributes/0/aggregate/related_entity_ref"]]
+    ].each do |student, expected|
+      outcome = run({ "domain" => domain.name, "entities" => [{ "ref" => "course", "name" => "Course" }, student.merge("name" => "Student")] })
+
+      expect(outcome.violations.map { |row| [row.code, row.pointer] }).to include(expected)
+    end
+    expect(Entity.where(customer_id: customer.id)).to be_empty
   end
 
   it "caps the length of a format_custom pattern" do
@@ -221,13 +299,13 @@ RSpec.describe Operations::CreateEntity do
     outcome = run({
       "domain" => domain.name,
       "entities" => [
-        { "name" => "Course" },
+        { "ref" => "course", "name" => "Course" },
         {
           "name" => "Application",
           "attributes" => [{
             "name" => "Course",
             "html_type" => "select",
-            "options" => { "source" => "entity_entries", "entity" => "Course" }
+            "options" => { "source" => "entity_entries", "entity_ref" => "course" }
           }]
         }
       ]
@@ -240,13 +318,13 @@ RSpec.describe Operations::CreateEntity do
     outcome = run({
       "domain" => domain.name,
       "entities" => [
-        { "name" => "Course" },
+        { "ref" => "course", "name" => "Course" },
         {
           "name" => "Application",
           "attributes" => [{
             "name" => "Course",
             "html_type" => "select",
-            "options" => { "source" => "entity_entries", "entity" => "Course", "label_field" => "title", "value_field" => "code" }
+            "options" => { "source" => "entity_entries", "entity_ref" => "course", "label_field" => "title", "value_field" => "code" }
           }]
         }
       ]

@@ -32,7 +32,9 @@ Design rules:
 - Cover every scenario in the brief, including what staff do in between. Leave out anything the
   platform can't do, and list it under `not_covered`.
 - Objects are real things with their own records. A fixed list of labels is a choice field, not an
-  object. Reuse the name of an entity the workspace already has when it is the same thing.
+  object. When an object is the same thing as an entity the workspace already has, set its
+  `entity_id` to that entity's id from the list given; leave it out for a new object. Entity names
+  may repeat, so match by meaning, never by name alone.
 - Name fields the way people say them. A field naming another object (Venue on a Booking) means
   picking one of its records. Leave out who a member's record belongs to and which record an add
   step's rows belong to: the platform fills those in.

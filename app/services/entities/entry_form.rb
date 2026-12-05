@@ -114,7 +114,7 @@ module Entities
       return CHOICE_TYPES.include?(field.html_type) && reference_source(attribute).usable? if field.reference
 
       config = attribute["config"] || {}
-      return false if config["entity_id"].present? || config["options_entity_name"].present?
+      return false if config["entity_id"].present?
       return false if config["options_source"].present? && !%w[static manual].include?(config["options_source"])
       return false if config["source"].present? && !%w[static manual constant].include?(config["source"])
       return false if attribute["dynamic_options"].present?

@@ -13,6 +13,7 @@ export class DragDropManager extends BaseManager {
       htmlType: element.dataset.propertyHtmlType,
       source: element.dataset.source || null,
       sourceSection: element.dataset.sourceSection || null,
+      sourceSectionLabel: element.dataset.sourceSectionLabel || null,
       options: element.dataset.fieldOptions ? JSON.parse(element.dataset.fieldOptions) : null,
       dynamicOptions: element.dataset.dynamicOptions ? JSON.parse(element.dataset.dynamicOptions) : null
     }

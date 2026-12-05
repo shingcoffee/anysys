@@ -49,10 +49,10 @@ RSpec.describe Pages::RulesEngine do
   it "maps field ids recursively and keeps same-named namespace fields distinct" do
     engine = described_class.new("pages" => [{ "fields" => [{ "field_type" => "columns", "columns" => [{ "fields" => [
       { "id" => "primary", "property_slug" => "score" },
-      { "id" => "bridge", "property_slug" => "score", "source" => "bridge", "source_section" => "Enrollment" },
+      { "id" => "bridge", "property_slug" => "score", "source" => "bridge", "source_section" => "42" },
       { "id" => "total", "property_slug" => "total" }
     ] }] }] }], "calculations" => [calculation("total", "{primary} + {bridge}")])
-    expect(engine.evaluate_calculations({ "score" => "2", "assoc.enrollment.score" => "3" })).to eq("total" => 5.0)
+    expect(engine.evaluate_calculations({ "score" => "2", "assoc.42.score" => "3" })).to eq("total" => 5.0)
   end
 
   it "drops forged targets under both their field id and property slug" do

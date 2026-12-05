@@ -6,7 +6,7 @@
   "required": [
     "page",
     "audience",
-    "processing"
+    "processing_id"
   ],
   "properties": {
     "page": {
@@ -24,18 +24,17 @@
         "public": "The page anonymous visitors fill in."
       }
     },
-    "processing": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 255,
-      "description": "Name of form processing this workspace has (list_catalog lists them under processing), or of the shared \"Save page record\"."
+    "processing_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Id of form processing this workspace has, or of the shared \"Save page record\", as list_catalog lists it under processing. Processing names may repeat, so always use the id."
     }
   },
   "examples": [
     {
       "page": "student_new",
       "audience": "admin",
-      "processing": "Save student and notify registrar"
+      "processing_id": 42
     }
   ]
 }

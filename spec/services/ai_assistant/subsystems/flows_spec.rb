@@ -159,6 +159,19 @@ RSpec.describe AiAssistant::Subsystems::Flows do
     end
   end
 
+  describe AiAssistant::Subsystems::ProcessingBrief do
+    it "numbers needs whose names read the same within the name limit" do
+      raw = venue_flows.deep_dup
+      long = "A" * 90
+      raw["journeys"].each { |journey| journey["name"] = long }
+      raw["journeys"].second["steps"].first["processing"] = "Note who made the decision."
+
+      needs = described_class.needs(flows: AiAssistant::Subsystems::Flows.new(raw), brief: brief, entities: {})
+
+      expect(needs.pluck("name")).to eq([long.first(80), "#{long.first(76)} (2)"])
+    end
+  end
+
   describe AiAssistant::Subsystems::Lifecycles do
     it "lets whoever walks a journey make its status moves, and a payment move it on its own" do
       flows = venue_flows.deep_dup
@@ -194,7 +207,11 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       input["entities"].to_h { |spec| [spec["name"].downcase, mapper.to_definition(spec)] }
     end
 
-    def coverage(input = venue_entities) = described_class.call(needs: needs, definitions: definitions(input), customer_id: customer.id, logins: false)
+    def handles = needs.to_h { |need| [need.key, { "entity_ref" => need.ref }] }
+
+    def coverage(input = venue_entities)
+      described_class.call(needs: needs, definitions: definitions(input), customer_id: customer.id, logins: false, handles: handles)
+    end
 
     it "accepts entities that give the flows every field, reference and status move" do
       expect(coverage).to eq([])
@@ -209,11 +226,24 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       input["entities"].shift
 
       expect(coverage(input)).to eq([
-        "Entity Venue is missing.",
+        "Entity Venue is missing; create it with ref \"venue\".",
         "Booking: add the field Booking date.",
         "Booking: let admin move Booking status from Requested to Declined in its lifecycle.",
         "Guest: add a reference to Booking."
       ])
+    end
+
+    it "matches a reference to an existing entity by its id, never by its name" do
+      input = venue_entities.deep_dup
+      guest_booking = input["entities"].third["attributes"].last
+      guest_booking["options"] = { "source" => "entity_entries", "entity_id" => 42, "label_field" => "booking_date" }
+      by_id = handles.merge("booking" => { "entity_id" => 42 })
+      other_id = handles.merge("booking" => { "entity_id" => 43 })
+
+      run = ->(with) { described_class.call(needs: needs, definitions: definitions(input), customer_id: customer.id, logins: false, handles: with) }
+
+      expect(run.call(by_id)).to eq([])
+      expect(run.call(other_id)).to eq(["Guest: add a reference to Booking."])
     end
 
     it "wants the status as a select with its states and the initial state as default" do

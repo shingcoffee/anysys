@@ -5,7 +5,7 @@ require "rails_helper"
 RSpec.describe FlowchartDefinitions::Persist do
   let_it_be(:customer) { create(:customer) }
 
-  def fill(name: "Create Student", action: "new_model")
+  def fill(name: "Create Student", action: "new_model", id: nil)
     last_action = action == "new_model" ? "save_model" : action
     actions = [
       ["p1", "new_model", { "resultVar" => "model" }],
@@ -20,6 +20,7 @@ RSpec.describe FlowchartDefinitions::Persist do
     end
     ids = %w[start_1] + actions.map(&:first) + %w[end_1]
     {
+      "id" => id,
       "name" => name,
       "description" => "Create a student",
       "elements" => [
@@ -42,7 +43,8 @@ RSpec.describe FlowchartDefinitions::Persist do
     result = persist!
     expect(result).to be_ok
     expect(result.created).to eq("Create Student")
-    record = Flowchart.find_by(customer_id: customer.id, name: "Create Student")
+    record = Flowchart.find(result.created_id)
+    expect(result.updated_id).to be_nil
     expect(record).to be_launched
     expect(record.customer_id).to eq(customer.id)
     expect(record.elements.map { |el| el["type"] }).to include("start", "process", "end")
@@ -51,11 +53,12 @@ RSpec.describe FlowchartDefinitions::Persist do
 
   it "writes a new version of an existing draft" do
     record = create(:flowchart, :draft, customer: customer, name: "Create Student", configuration: FlowchartDefinitions::Normalizer.call(fill).configuration.to_json)
-    raw = fill
+    raw = fill(id: record.id)
     raw["description"] = "Updated create student"
     raw["elements"][1]["steps"] << { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } }
     result = persist!(raw)
     expect(result.updated).to eq("Create Student")
+    expect(result.updated_id).to eq(record.id)
     expect(result.created).to be_nil
     record.reload
     expect(record).to be_draft
@@ -64,10 +67,9 @@ RSpec.describe FlowchartDefinitions::Persist do
   end
 
   it "writes a new version of a launched flowchart without changing status" do
-    persist!
-    record = Flowchart.find_by!(customer_id: customer.id, name: "Create Student")
+    record = Flowchart.find(persist!.created_id)
     expect(record).to be_launched
-    raw = fill
+    raw = fill(id: record.id)
     raw["description"] = "Launched update"
     raw["elements"][1]["steps"] << { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } }
     result = persist!(raw)
@@ -78,30 +80,62 @@ RSpec.describe FlowchartDefinitions::Persist do
     expect(record.flowchart_versions.count).to eq(2)
   end
 
-  it "does not write another tenant's flowchart" do
+  it "updates the flowchart whose id it is given when another has the same name" do
+    first = Flowchart.find(persist!.created_id)
+    second = Flowchart.find(persist!.created_id)
+    expect([first.name, second.name]).to eq(["Create Student", "Create Student"])
+    raw = fill(id: second.id)
+    raw["description"] = "The second one"
+
+    result = persist!(raw)
+
+    expect(result.updated_id).to eq(second.id)
+    expect(second.reload.description).to eq("The second one")
+    expect(first.reload.description).to eq("Create a student")
+    expect(first.flowchart_versions.count).to eq(1)
+  end
+
+  it "creates a new flowchart without an id even when one has the same name" do
+    existing = Flowchart.find(persist!.created_id)
+
+    result = persist!
+
+    expect(result.created_id).not_to eq(existing.id)
+    expect(Flowchart.where(customer_id: customer.id, name: "Create Student").count).to eq(2)
+    expect(existing.reload.flowchart_versions.count).to eq(1)
+  end
+
+  it "does not write another tenant's flowchart, even by its id" do
     other = create(:customer)
     foreign = create(:flowchart, :draft, customer: other, name: "Create Student")
     original_head = foreign.current_version_id
-    persist!
+
+    normalized = FlowchartDefinitions::Normalizer.call(fill(id: foreign.id))
+    expect(FlowchartDefinitions::GraphValidator.call(normalized: normalized, customer: customer).errors)
+      .to include(I18n.t("ai_assistant.assistant.apply_errors.flowchart_not_found", id: foreign.id))
+    result = described_class.call(normalized: normalized, customer: customer)
+
+    expect(result).not_to be_ok
     expect(foreign.reload).to be_draft
     expect(foreign.current_version_id).to eq(original_head)
     expect(Flowchart.where(customer_id: other.id)).to contain_exactly(foreign)
   end
 
-  it "does not update a shared flowchart with the same name" do
+  it "does not update a shared flowchart by its id" do
     shared = create(:flowchart, :shared_type, name: "Create Student")
     expect(shared.customer_id).to be_nil
-    persist!
-    owned = Flowchart.find_by(customer_id: customer.id, name: "Create Student")
-    expect(owned).to be_present
-    expect(owned.id).not_to eq(shared.id)
+
+    result = described_class.call(normalized: FlowchartDefinitions::Normalizer.call(fill(id: shared.id)), customer: customer)
+
+    expect(result).not_to be_ok
     expect(Flowchart.unscoped.find(shared.id).customer_id).to be_nil
+    expect(Flowchart.where(customer_id: customer.id)).to be_empty
   end
 
-  it "rejects a deleted flowchart with the same name" do
-    persist!
-    Flowchart.find_by!(customer_id: customer.id, name: "Create Student").soft_delete
-    normalized = FlowchartDefinitions::Normalizer.call(fill)
+  it "rejects a deleted flowchart named by its id" do
+    record = Flowchart.find(persist!.created_id)
+    record.soft_delete
+    normalized = FlowchartDefinitions::Normalizer.call(fill(id: record.id))
     graph = FlowchartDefinitions::GraphValidator.call(normalized: normalized, customer: customer)
     expect(graph).not_to be_ok
     expect(graph.errors.join).to include("Create Student")

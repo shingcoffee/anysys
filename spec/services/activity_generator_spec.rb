@@ -37,12 +37,13 @@ RSpec.describe ActivityGenerator do
         expect(code).to include('Trailblazer::Activity::Railway')
       end
 
-      it 'includes the flowchart name in the class name' do
+      it 'names the class after the flowchart uuid, not its name' do
         default_flowchart.update!(name: 'My Test Flow')
         generator = described_class.new(default_flowchart.reload)
         code = generator.generate
 
-        expect(code).to include('class MyTestFlowActivity')
+        expect(code).to include("class Flowchart#{default_flowchart.uuid.delete('-')}Activity")
+        expect(code).not_to include('MyTestFlowActivity')
       end
     end
 
@@ -165,12 +166,11 @@ RSpec.describe ActivityGenerator do
   describe 'class name derivation' do
     let(:default_flowchart) { create(:flowchart) }
 
-    it 'converts flowchart name with spaces to PascalCase' do
-      default_flowchart.update!(name: 'user registration flow')
-      generator = described_class.new(default_flowchart.reload)
-      code = generator.generate
+    it 'gives two flowcharts with the same name different classes' do
+      twin = create(:flowchart, customer: default_flowchart.customer, name: default_flowchart.name)
 
-      expect(code).to include('class UserRegistrationFlowActivity')
+      expect(described_class.new(twin).generate).not_to include("class #{described_class.activity_class_name(default_flowchart)} ")
+      expect(described_class.activity_class_name(twin)).not_to eq(described_class.activity_class_name(default_flowchart))
     end
 
     it 'handles names with special characters' do
@@ -895,7 +895,7 @@ RSpec.describe ActivityGenerator do
         code = flowchart.activity
         namespace = Module.new
         namespace.module_eval(code)
-        signal, (ctx, _) = namespace.const_get(:DoWhileTestActivity).call([{ status: "done" }, {}])
+        signal, (ctx, _) = namespace.const_get(described_class.activity_class_name(flowchart)).call([{ status: "done" }, {}])
         expect(signal.to_h[:semantic]).to eq(:success)
         expect(ctx[:_loop_iteration_count]).to eq(1)
       end
@@ -1069,6 +1069,7 @@ RSpec.describe ActivityGenerator do
     let(:subflow_flowchart) do
       create(:flowchart, name: 'Validate User', customer: entity.customer)
     end
+    let(:subflow_class) { described_class.activity_class_name(subflow_flowchart) }
 
     let(:flowchart_with_subprocess) do
       create(:flowchart, customer: entity.customer, configuration: {
@@ -1134,7 +1135,7 @@ RSpec.describe ActivityGenerator do
       generator = described_class.new(flowchart_with_subprocess)
       code = generator.generate
 
-      expect(code).to include('step Subprocess(ValidateUserActivity)')
+      expect(code).to include("step Subprocess(#{subflow_class})")
       expect(code).not_to include('In()')
     end
 
@@ -1143,14 +1144,14 @@ RSpec.describe ActivityGenerator do
       code = generator.generate
 
       expect(code).to include('# Subflows:')
-      expect(code).to include('ValidateUserActivity')
+      expect(code).to include(subflow_class)
     end
 
     it 'declares a wired Subprocess without a hand-written circuit method' do
       generator = described_class.new(flowchart_with_subprocess)
       code = generator.generate
 
-      expect(code).to include('step Subprocess(ValidateUserActivity), id: :sub_flow_validate_user')
+      expect(code).to include("step Subprocess(#{subflow_class}), id: :sub_flow_validate_user")
       expect(code).not_to include('def sub_flow_validate_user')
     end
 
@@ -1192,11 +1193,11 @@ RSpec.describe ActivityGenerator do
           expect(code).not_to include("class InjectedHeader")
           expect(code).not_to include("__END__")
           expect(code).not_to include("Kernel.exit")
-          expect(code).to include("# Subflows: ValidateUserActivity (##{subflow_flowchart.id} \"Validate User\")")
+          expect(code).to include("# Subflows: #{subflow_class} (##{subflow_flowchart.id} \"Validate User\")")
           expect(code.scan(/^class /).size).to eq(1)
 
           namespace = Module.new
-          namespace.const_set("ValidateUserActivity", Class.new(Trailblazer::Activity::Railway))
+          namespace.const_set(subflow_class, Class.new(Trailblazer::Activity::Railway))
           expect { namespace.module_eval(code) }.not_to raise_error
         end
       end
@@ -1259,7 +1260,7 @@ RSpec.describe ActivityGenerator do
         generator = described_class.new(flowchart_with_var_mappings)
         code = generator.generate
 
-        expect(code).to include('step Subprocess(ValidateUserActivity)')
+        expect(code).to include("step Subprocess(#{subflow_class})")
         expect(code).to include('In() => ->(ctx, **) do')
       end
 
@@ -1289,7 +1290,7 @@ RSpec.describe ActivityGenerator do
         generator = described_class.new(flowchart_with_subprocess)
         code = generator.generate
 
-        expect(code).to include('step Subprocess(ValidateUserActivity)')
+        expect(code).to include("step Subprocess(#{subflow_class})")
         expect(code).not_to include('In()')
       end
     end

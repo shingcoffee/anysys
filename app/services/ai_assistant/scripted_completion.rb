@@ -90,7 +90,7 @@ module AiAssistant
         "arguments" => {
           "updates" => [
             {
-              "entity" => entity_name,
+              "entity_id" => entity_id,
               "changes" => [
                 {
                   "op" => "add_attribute",
@@ -131,6 +131,13 @@ module AiAssistant
 
     def entity_name
       user_texts.join("\n").scan(/\bCreate an? ([A-Za-z][\w]*)\b/i).flatten.last.presence || "E2eEntity"
+    end
+
+    # The id the entity catalog or an earlier create_entity result lists
+    # for the entity, the last mention winning.
+    def entity_id
+      pattern = /"id":\s*(\d+),\s*"name":\s*#{Regexp.escape(entity_name.to_json)}/
+      @messages.flat_map { |msg| (msg[:content] || msg["content"]).to_s.scan(pattern) }.flatten.last&.to_i
     end
 
     def user_texts

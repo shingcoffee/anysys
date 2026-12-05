@@ -11,14 +11,15 @@ RSpec.describe AiAssistant::Activities::ListMentions do
 
   it "returns what the tenant can mention" do
     enable!
-    create(:entity, customer: customer, name: "Invoice", display_label: "Invoices")
+    invoice = create(:entity, customer: customer, name: "Invoice", display_label: "Invoices")
     create(:entity, customer: create(:customer), name: "Foreign")
 
     result = described_class.call(customer: customer)
 
     expect(result.success?).to be(true)
     expect(result.http_status).to eq(200)
-    expect(result.mentions.map(&:as_json)).to eq([{ "kind" => "entity", "name" => "Invoice", "label" => "Invoices" }])
+    expect(result.mentions.map(&:as_json))
+      .to eq([{ "kind" => "entity", "id" => invoice.id, "name" => "Invoice", "label" => "Invoices" }])
   end
 
   it "includes flowcharts for the platform owner" do

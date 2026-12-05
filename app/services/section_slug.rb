@@ -2,10 +2,10 @@
 
 # SectionSlug
 #
-# Canonical slug for form-section / bridge-entity param keys. This mapping is
-# shared by the generator (PageContentGenerator::FormFields), the param router
-# (FormParamsRouter), and the activity step (ActivitySteps::DetectAndRouteParams)
-# so generated field names and submitted params always agree.
+# Canonical slug for form-section param keys. This mapping is shared by the
+# generator (PageContentGenerator::FormFields) and Pages::RulesEngine so
+# generated field names and submitted params always agree. Bridge sections are
+# keyed by bridge entity id, which this mapping leaves unchanged.
 #
 # NOTE: intentionally NOT String#parameterize — parameterize transliterates
 # accented characters (café → cafe) whereas this mapping strips them (café →

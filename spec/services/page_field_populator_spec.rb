@@ -91,7 +91,7 @@ RSpec.describe PageFieldPopulator do
       end
 
       let!(:bridge_entity) do
-        create(:entity, name: "Enrollment", customer: customer, property_schema: [
+        create(:entity, name: "Enrollment", customer: customer, category: :bridge, property_schema: [
           { 'name' => 'Student', 'name_slug' => 'student', 'type' => 'EntityReference', 'entity_id' => entity.id },
           { 'name' => 'Course', 'name_slug' => 'course', 'type' => 'EntityReference', 'entity_id' => target_entity.id },
           { 'name' => 'Grade', 'name_slug' => 'grade', 'html_type' => 'text' }
@@ -135,7 +135,7 @@ RSpec.describe PageFieldPopulator do
       end
 
       let!(:bridge_entity) do
-        create(:entity, name: "StudentCourse", customer: customer, property_schema: [
+        create(:entity, name: "StudentCourse", customer: customer, category: :bridge, property_schema: [
           { 'name' => 'Student', 'name_slug' => 'student', 'type' => 'EntityReference', 'entity_id' => entity.id },
           { 'name' => 'Course', 'name_slug' => 'course', 'type' => 'EntityReference', 'entity_id' => course_entity.id },
           { 'name' => 'Score', 'name_slug' => 'score', 'html_type' => 'number' }

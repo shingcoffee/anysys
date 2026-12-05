@@ -6,7 +6,7 @@ module ActivitySteps
   #
   # Multi-source params (from page forms):
   #   { "entity" => { "grade" => "A" },
-  #     "assoc" => { "assoc_student_course" => { "course" => "12" } } }
+  #     "assoc" => { "<bridge entity id>" => { "course" => "12" } } }
   #
   # Single-source params (flat params from simple forms):
   #   { "field1" => "value1", "field2" => "value2" }
@@ -74,15 +74,8 @@ module ActivitySteps
     def find_association(associations_meta, section_key)
       associations_meta.find do |a|
         bridge_id = a["bridge_entity_id"] || a[:bridge_entity_id]
-        next true if bridge_id.present? && bridge_id.to_s == section_key.to_s
-
-        bridge_name = a["bridge_entity_name"] || a[:bridge_entity_name] || ""
-        slugify(bridge_name) == section_key
+        bridge_id.present? && bridge_id.to_s == section_key.to_s
       end
-    end
-
-    def slugify(name)
-      SectionSlug.for(name)
     end
 
     def extract_hash(value)

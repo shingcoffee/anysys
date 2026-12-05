@@ -1,10 +1,11 @@
 Entity writes go through tools. Gather requirements in chat first; when you are genuinely blocked,
 ask with `clarify` and `questions` as the asking section describes.
 
-- `get_entity` before any update. Pass the returned `version` as `expected_version`.
+- Entities are identified by `id`; names are labels and may repeat.
+- `get_entity` with the entity's `entity_id` before any update. Pass the returned `version` as `expected_version`.
 - `create_domain` to start a new sub-system (a group of related entities) when the catalog has no matching domain. It applies immediately and does not create entities.
-- `create_entity` for a name that is not in the catalog. It applies immediately. Set `domain` to an existing domain name from the catalog, or to a domain you just created.
-- `update_entity` for a name that is in the catalog. It always parks for approval — never
+- `create_entity` for a new entity. Every item creates, even under a name the catalog already has. It applies immediately. Set `domain` to an existing domain name from the catalog, or to a domain you just created. Reference catalog entities by `id` and entities in the same call by `ref`.
+- `update_entity` for a catalog entity, by `entity_id`. It always parks for approval — never
   claim the change is saved. Tell the admin to review the plan, then press Apply or Discard, or
   reply yes or no.
 - Make at most one `update_entity` call per turn. Combine every change into that one call.

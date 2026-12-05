@@ -309,12 +309,12 @@
       "action": "aggregate_query",
       "label": "Aggregate Query",
       "category": "model",
-      "description": "Computes sum, average, min, max, or count over tenant-scoped rows of the bound entity, or of another entity named in entity (for example invoice totals). Use count_records for a plain count and query_models to list rows. Writes a scalar or keyed hash to resultVar. groupByFields groups by attribute slugs; having is an allowlisted aggregate comparison such as SUM(amount) > 100. Fails when entity is not reachable or having is unsafe.",
+      "description": "Computes sum, average, min, max, or count over tenant-scoped rows of the bound entity, or of another entity whose id is in entity (for example invoice totals). Use count_records for a plain count and query_models to list rows. Writes a scalar or keyed hash to resultVar. groupByFields groups by attribute slugs; having is an allowlisted aggregate comparison such as SUM(amount) > 100. Fails when entity is not reachable or having is unsafe.",
       "config_fields": [
         {
           "name": "entity",
           "role": "reference",
-          "description": "Entity to aggregate, by name or id (Invoice). Leave blank to use the page's bound entity. Must be reachable from this customer."
+          "description": "Id of the entity to aggregate (the Invoice entity's id, such as 12), never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
         },
         {
           "name": "aggregations",
@@ -418,7 +418,7 @@
         {
           "name": "entity",
           "role": "reference",
-          "description": "Entity whose rows are batched, by name or id. Leave blank to use the page's bound entity. Must be reachable from this customer."
+          "description": "Id of the entity whose rows are batched, never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
         },
         {
           "name": "operationType",
@@ -537,7 +537,7 @@
         {
           "name": "entity",
           "role": "reference",
-          "description": "Entity to import into, by name or id. Leave blank to use the page's bound entity. Must be reachable from this customer."
+          "description": "Id of the entity to import into, never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
         },
         {
           "name": "onDuplicateKey",
@@ -622,7 +622,7 @@
         {
           "name": "entity",
           "role": "reference",
-          "description": "Name of the child entity whose rows point at the source, such as Order line. A numeric entity id is also accepted.",
+          "description": "Id of the child entity whose rows point at the source, such as the Order line entity's id 12. Never the entity's name.",
           "required": true
         },
         {
@@ -802,12 +802,12 @@
       "action": "count_records",
       "label": "Count Records",
       "category": "model",
-      "description": "Counts tenant-scoped rows of the page's bound entity, or of another entity named in entity (for example this member's Bookings). Use query_models to list rows and aggregate_query to sum or average a field. Writes a count, true/false existence, or grouped counts to resultVar. recordScope own keeps only the signed-in member's rows. Fails when onZero is fail and the count is 0, or when entity is not reachable from this customer.",
+      "description": "Counts tenant-scoped rows of the page's bound entity, or of another entity whose id is in entity (for example this member's Bookings). Use query_models to list rows and aggregate_query to sum or average a field. Writes a count, true/false existence, or grouped counts to resultVar. recordScope own keeps only the signed-in member's rows. Fails when onZero is fail and the count is 0, or when entity is not reachable from this customer.",
       "config_fields": [
         {
           "name": "entity",
           "role": "reference",
-          "description": "Entity to count, by name or id (Bookings). Leave blank to use the page's bound entity. Must be reachable from this customer."
+          "description": "Id of the entity to count (the Bookings entity's id, such as 12), never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
         },
         {
           "name": "conditions",
@@ -1189,12 +1189,12 @@
       "action": "query_models",
       "label": "Query Models",
       "category": "model",
-      "description": "Lists tenant-scoped rows of the page's bound entity, or of another entity named in entity (for example Bookings). Use find_model for a single row, count_records for a count, and aggregate_query for sum/avg/min/max. Conditions filter by attribute slug on the left and a literal or ctx path on the right. Writes matching records or plucked values to resultVar and optional page metadata to paginationVar. Fails when onEmpty is fail and nothing matches, or when entity is not reachable from this customer.",
+      "description": "Lists tenant-scoped rows of the page's bound entity, or of another entity whose id is in entity (for example Bookings). Use find_model for a single row, count_records for a count, and aggregate_query for sum/avg/min/max. Conditions filter by attribute slug on the left and a literal or ctx path on the right. Writes matching records or plucked values to resultVar and optional page metadata to paginationVar. Fails when onEmpty is fail and nothing matches, or when entity is not reachable from this customer.",
       "config_fields": [
         {
           "name": "entity",
           "role": "reference",
-          "description": "Entity to query, by name or id (Bookings). Leave blank to use the page's bound entity. Must be reachable from this customer."
+          "description": "Id of the entity to query (the Bookings entity's id, such as 12), never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
         },
         {
           "name": "conditions",
@@ -1394,12 +1394,12 @@
       "action": "related_record",
       "label": "Related record",
       "category": "model",
-      "description": "Finds, lists, counts, creates, or updates EntityEntry rows linked through a declared association on the source record (the other end of a Student-Course link, never the bridge rows). association is that target entity's name; a numeric id is also accepted. Use child_records to read or write the link rows and their own fields, and referenced_record to follow a reference field on the source. Reads association, operation, and modelVariable. Writes the related row(s) or count to resultVar. Create writes the target and a tenant-scoped bridge row. Fails as related_record.failed on resolver errors, or related_record.not_found when find/update onNotFound is fail and nothing matches.",
+      "description": "Finds, lists, counts, creates, or updates EntityEntry rows linked through a declared association on the source record (the other end of a Student-Course link, never the bridge rows). association is that target entity's id. Use child_records to read or write the link rows and their own fields, and referenced_record to follow a reference field on the source. Reads association, operation, and modelVariable. Writes the related row(s) or count to resultVar. Create writes the target and a tenant-scoped bridge row. Fails as related_record.failed on resolver errors, or related_record.not_found when find/update onNotFound is fail and nothing matches.",
       "config_fields": [
         {
           "name": "association",
           "role": "reference",
-          "description": "Name of the entity at the other end of the source record's declared association, such as Course. A numeric entity id is also accepted. Not the bridge/link entity.",
+          "description": "Id of the entity at the other end of the source record's declared association, such as the Course entity's id 7. Never the entity's name, and not the bridge/link entity.",
           "required": true
         },
         {
@@ -3809,12 +3809,12 @@
       "action": "read_setting",
       "label": "Read a Constant",
       "category": "data",
-      "description": "Reads a Constant's option list, or the label for one value, using this customer's override when the constant is shared. Use this to show or branch on configured labels (order status, ticket type); do not use it for entity records (query_models / find_model) or for the signed-in user (load_current_user). constant is the Constant's id or name. returns options writes the array to resultVar; returns label looks up value and writes that option's label, or defaultValue (nil when omitted) when the value is not in the list. Fails as read_setting.failed when the constant is missing or belongs to another tenant.",
+      "description": "Reads a Constant's option list, or the label for one value, using this customer's override when the constant is shared. Use this to show or branch on configured labels (order status, ticket type); do not use it for entity records (query_models / find_model) or for the signed-in user (load_current_user). constant is the Constant's id. returns options writes the array to resultVar; returns label looks up value and writes that option's label, or defaultValue (nil when omitted) when the value is not in the list. Fails as read_setting.failed when the constant is missing or belongs to another tenant.",
       "config_fields": [
         {
           "name": "constant",
           "role": "reference",
-          "description": "Constant to read: its numeric id, or its name such as OrderStatus. Shared constants use this customer's override options when present.",
+          "description": "Id of the Constant to read, such as 12. Shared constants use this customer's override options when present.",
           "required": true
         },
         {

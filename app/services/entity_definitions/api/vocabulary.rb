@@ -97,7 +97,7 @@ module EntityDefinitions
 
       OPTION_SOURCE_DESCRIPTIONS = {
         "static" => "A fixed list of values authored on the attribute.",
-        "constant" => "A named customer or shared constant whose options fill the list.",
+        "constant" => "A customer or shared constant, given by constant_id, whose options fill the list.",
         "entity_entries" => "A live list drawn from another entity's entries."
       }.freeze
 

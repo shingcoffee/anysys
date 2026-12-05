@@ -9,8 +9,7 @@ RSpec.describe EntityDefinitions::Persist do
 
   def apply(entities, replace: false)
     Current.with_customer(customer) do
-      signal, (ctx, *) = described_class.call({ entities: entities, replace: replace, domain: domain })
-      [signal.to_h[:semantic], ctx]
+      described_class.call(entities: entities, replace: replace, domain: domain)
     end
   end
 
@@ -23,607 +22,490 @@ RSpec.describe EntityDefinitions::Persist do
     [plan, subscription]
   end
 
-  it "creates a customer-owned entity from a definition" do
-    semantic, ctx = apply([{ "name" => "Student", "display_label" => "Student",
-                             "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }] }])
-
-    expect(semantic).to eq(:success)
-    expect(ctx[:created]).to eq(["Student"])
-    entity = Entity.find_by(customer_id: customer.id, name: "Student")
-    expect(entity).to be_present
-    expect(entity.customer_id).to eq(customer.id)
-    expect(entity.property_schema_json.first["name_slug"]).to eq("email")
+  def course_link(**overrides)
+    { "associated_entity_ref" => "course", "display_field" => "name", "display_field_label" => "Name" }.merge(overrides)
   end
 
-  it "persists valid partial generator fields with derived slugs" do
-    accept_entity_limit(1)
-    semantic, ctx = apply([{
-      "name" => "Student",
-      "property_schema" => [{ "name" => "Email address", "html_type" => "email" }]
-    }])
-    expect(semantic).to eq(:success), ctx[:errors].inspect
-    entity = Entity.find_by!(customer_id: customer.id, name: "Student")
-    expect(entity.property_schema_json.first).to include("name" => "Email address", "name_slug" => "email_address")
-    expect(entity).to be_valid
+  def course_definition(**overrides)
+    { "ref" => "course", "name" => "Course",
+      "property_schema" => [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }] }.merge(overrides)
   end
 
-  it "rejects explicit invalid slugs and rolls back the complete generated set" do
-    accept_entity_limit(2)
-    semantic, ctx = apply([
-      { "name" => "ValidFirst", "property_schema" => [{ "name" => "Email", "html_type" => "email" }] },
-      { "name" => "InvalidSecond", "property_schema" => [{ "name" => "Notes", "name_slug" => "notes.bad", "html_type" => "textarea" }] }
-    ])
-    expect(semantic).to eq(:failure)
-    expect(ctx[:errors].join).to include(I18n.t("maint_core.errors.validations.property_schema_invalid_slugs", slugs: "notes.bad"))
-    expect(Entity.where(customer_id: customer.id, name: %w[ValidFirst InvalidSecond])).not_to exist
+  def bridge_of(entity)
+    Entity.unscope(where: :status).find(entity.reload.associations_list.first["bridge_entity_id"])
   end
 
-  it "enforces the accepted quota when the current catalog limit is increased" do
-    plan, subscription = accept_entity_limit(1)
-    Billing::AssignPlanLimits.call(plan: plan, limits: { "entity" => 10 })
+  describe "creating" do
+    it "creates a customer-owned entity in the domain and returns its id" do
+      result = apply([{ "name" => "Student", "display_label" => "Student",
+                        "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }] }])
 
-    expect(apply([{ "name" => "First" }]).first).to eq(:success)
-    semantic, ctx = apply([{ "name" => "Second" }])
-    expect(semantic).to eq(:failure)
-    expect(subscription.reload.plan_snapshot.dig("limits", "entity")).to eq(1)
-    expect(ctx[:errors]).to eq([Billing::Quota::Guard.check(customer: customer, item_key: "entity").message])
-    expect(Entity.where(customer_id: customer.id, name: "Second")).not_to exist
-  end
+      expect(result).to be_ok
+      entity = Entity.find(result.created.sole)
+      expect(entity.customer_id).to eq(customer.id)
+      expect(entity.name).to eq("Student")
+      expect(entity.property_schema_json.first["name_slug"]).to eq("email")
+      expect(EntityDomainMembership.where(entity_id: entity.id, entity_domain_id: domain.id)).to exist
+      expect(result.updated).to eq([])
+    end
 
-  it "keeps accepted capacity when the current catalog limit is decreased" do
-    plan, subscription = accept_entity_limit(2)
-    Billing::AssignPlanLimits.call(plan: plan, limits: { "entity" => 0 })
+    it "creates two entities that share a name in one call, and another under that name later" do
+      first = apply([{ "name" => "Student" }, { "name" => "Student" }])
+      later = apply([{ "name" => "Student" }])
 
-    semantic, ctx = apply([{ "name" => "First" }, { "name" => "Second" }])
-    expect(semantic).to eq(:success), ctx[:errors].inspect
-    expect(subscription.reload.plan_snapshot.dig("limits", "entity")).to eq(2)
-    expect(Entity.where(customer_id: customer.id, name: %w[First Second]).count).to eq(2)
-    expect(apply([{ "name" => "Third" }]).first).to eq(:failure)
-  end
+      expect(first).to be_ok
+      expect(later).to be_ok
+      ids = first.created + later.created
+      expect(ids.uniq.size).to eq(3)
+      expect(Entity.where(id: ids).pluck(:name)).to all(eq("Student"))
+    end
 
-  it "rolls back an entire set when a later identity fails inside an outer transaction" do
-    create(:entity, customer: customer, name: "Inactive").soft_delete
-    customer.with_lock do
-      signal, (ctx, *) = described_class.call({
-        entities: [{ "name" => "CreatedFirst" }, { "name" => "Inactive" }], customer: customer, domain: domain
-      })
-      expect(signal.to_h[:semantic]).to eq(:failure)
-      expect(ctx[:created]).to be_empty
-      expect(Entity.where(customer_id: customer.id, name: "CreatedFirst")).not_to exist
+    it "creates under the name of a shared entity rather than touching it" do
+      shared = create(:entity, :shared, name: "Catalog")
+
+      result = apply([{ "name" => "Catalog" }])
+
+      expect(result).to be_ok
+      owned = Entity.find(result.created.sole)
+      expect(owned).not_to eq(shared)
+      expect(owned.shared?).to be false
+    end
+
+    it "refuses a create without a domain of this customer" do
+      result = Current.with_customer(customer) { described_class.call(entities: [{ "name" => "Loose" }]) }
+
+      expect(result).not_to be_ok
+      expect(result.errors).to eq([I18n.t("ai_assistant.assistant.apply_errors.domain_required", name: "Loose")])
+    end
+
+    it "persists valid partial generator fields with derived slugs" do
+      accept_entity_limit(1)
+      result = apply([{ "name" => "Student", "property_schema" => [{ "name" => "Email address", "html_type" => "email" }] }])
+
+      expect(result).to be_ok, result.errors.inspect
+      entity = Entity.find(result.created.sole)
+      expect(entity.property_schema_json.first).to include("name" => "Email address", "name_slug" => "email_address")
+      expect(entity).to be_valid
+    end
+
+    it "rejects explicit invalid slugs and rolls back the complete generated set" do
+      accept_entity_limit(2)
+      result = apply([
+        { "name" => "ValidFirst", "property_schema" => [{ "name" => "Email", "html_type" => "email" }] },
+        { "name" => "InvalidSecond", "property_schema" => [{ "name" => "Notes", "name_slug" => "notes.bad", "html_type" => "textarea" }] }
+      ])
+
+      expect(result).not_to be_ok
+      expect(result.errors.join).to include(I18n.t("maint_core.errors.validations.property_schema_invalid_slugs", slugs: "notes.bad"))
+      expect(Entity.where(customer_id: customer.id, name: %w[ValidFirst InvalidSecond])).not_to exist
+    end
+
+    it "enforces the accepted quota when the current catalog limit is increased" do
+      plan, subscription = accept_entity_limit(1)
+      Billing::AssignPlanLimits.call(plan: plan, limits: { "entity" => 10 })
+
+      expect(apply([{ "name" => "First" }])).to be_ok
+      result = apply([{ "name" => "Second" }])
+      expect(result).not_to be_ok
+      expect(subscription.reload.plan_snapshot.dig("limits", "entity")).to eq(1)
+      expect(result.errors).to eq([Billing::Quota::Guard.check(customer: customer, item_key: "entity").message])
+      expect(Entity.where(customer_id: customer.id, name: "Second")).not_to exist
+    end
+
+    it "keeps accepted capacity when the current catalog limit is decreased" do
+      plan, subscription = accept_entity_limit(2)
+      Billing::AssignPlanLimits.call(plan: plan, limits: { "entity" => 0 })
+
+      result = apply([{ "name" => "First" }, { "name" => "Second" }])
+      expect(result).to be_ok, result.errors.inspect
+      expect(subscription.reload.plan_snapshot.dig("limits", "entity")).to eq(2)
+      expect(result.created.size).to eq(2)
+      expect(apply([{ "name" => "Third" }])).not_to be_ok
+    end
+
+    it "persists LLM-supplied attribute groups on create" do
+      result = apply([{
+        "name" => "Student",
+        "attribute_groups" => [
+          { "id" => "g_identity", "name" => "Identity", "icon" => "user", "color" => "indigo" },
+          { "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" }
+        ],
+        "property_schema" => [
+          { "name" => "First name", "name_slug" => "first_name", "html_type" => "text", "group_id" => "g_identity" },
+          { "name" => "Email", "name_slug" => "email", "html_type" => "email", "group_id" => "g_contact" }
+        ]
+      }])
+
+      expect(result).to be_ok
+      entity = Entity.find(result.created.sole)
+      expect(entity.attribute_groups_json.map { |row| row["id"] }).to eq(%w[g_identity g_contact])
+      by_slug = entity.property_schema_json.index_by { |row| row["name_slug"] }
+      expect(by_slug["first_name"]["group_id"]).to eq("g_identity")
+      expect(by_slug["email"]["group_id"]).to eq("g_contact")
+    end
+
+    it "does not invent groups when the definition omitted them" do
+      result = apply([{ "name" => "Student", "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }] }])
+
+      expect(Entity.find(result.created.sole).attribute_groups_json).to eq([])
     end
   end
 
-  it "creates a related set and a bridge with EntityReference participant fields" do
-    semantic, ctx = apply([
-      { "name" => "Student",
-        "associations" => [{
-          "associated_entity_name" => "Course",
-          "display_field" => "title",
-          "display_field_label" => "Title",
-          "additional_attributes" => [{ "name" => "Score", "name_slug" => "score", "html_type" => "number" }]
+  describe "references within one call" do
+    it "creates a related set and a bridge with EntityReference participant fields" do
+      result = apply([
+        { "name" => "Student",
+          "associations" => [course_link(
+            "display_field" => "title", "display_field_label" => "Title",
+            "additional_attributes" => [{ "name" => "Score", "name_slug" => "score", "html_type" => "number" }]
+          )] },
+        course_definition("property_schema" => [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }])
+      ])
+
+      expect(result).to be_ok, result.errors.inspect
+      student, course = Entity.find(result.created)
+      bridge = bridge_of(student)
+      expect(bridge.bridge_entity?).to be true
+      expect(bridge.property_schema_json.first(2).map { |attr| attr["type"] })
+        .to eq([Entity::ENTITY_REFERENCE_TYPE, Entity::ENTITY_REFERENCE_TYPE])
+      expect(bridge.property_schema_json.map { |attr| attr["name_slug"] }).to include("score")
+      expect(student.associations_list.first["target_entity_id"]).to eq(course.id)
+      expect(result.bridges).to eq([bridge.name])
+    end
+
+    it "binds a choice list to a sibling by ref and stores the sibling's id" do
+      result = apply([
+        { "name" => "Enrolment", "property_schema" => [{
+          "name" => "Course", "name_slug" => "course", "html_type" => "select",
+          "config" => { "options_source" => "entity_entries", "options_entity_ref" => "course", "label_field" => "name" }
         }] },
-      { "name" => "Course", "property_schema" => [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }] }
-    ])
+        course_definition
+      ])
 
-    expect(semantic).to eq(:success)
-    student = Entity.find_by!(customer_id: customer.id, name: "Student")
-    course = Entity.find_by!(customer_id: customer.id, name: "Course")
-    bridge = Entity.find_by!(customer_id: customer.id, name: "assoc_student_course")
-    expect(bridge.bridge_entity?).to be true
-    types = bridge.property_schema_json.map { |attr| attr["type"] }
-    expect(types.first(2)).to eq([Entity::ENTITY_REFERENCE_TYPE, Entity::ENTITY_REFERENCE_TYPE])
-    expect(bridge.property_schema_json.map { |attr| attr["name_slug"] }).to include("score")
-    expect(student.associations_list.first["target_entity_id"]).to eq(course.id)
-    expect(ctx[:bridges]).to include("assoc_student_course")
+      expect(result).to be_ok, result.errors.inspect
+      enrolment, course = Entity.find(result.created)
+      config = enrolment.property_schema_json.first["config"]
+      expect(config).to include("entity_id" => course.id.to_s, "label_field" => "name")
+      expect(config).not_to have_key("options_entity_ref")
+    end
+
+    it "keeps two same-named targets apart by ref" do
+      result = apply([
+        { "name" => "Student", "associations" => [course_link("associated_entity_ref" => "second")] },
+        course_definition("ref" => "first"),
+        course_definition("ref" => "second")
+      ])
+
+      expect(result).to be_ok, result.errors.inspect
+      student, _first, second = Entity.find(result.created)
+      expect(student.associations_list.first["target_entity_id"]).to eq(second.id)
+    end
+
+    it "references an existing entity by id" do
+      course = create(:entity, customer: customer, name: "Course",
+                               property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+
+      result = apply([{ "name" => "Student", "associations" => [course_link("associated_entity_ref" => nil, "associated_entity_id" => course.id)] }])
+
+      expect(result).to be_ok, result.errors.inspect
+      expect(Entity.find(result.created.sole).associations_list.first["target_entity_id"]).to eq(course.id)
+    end
+
+    it "rejects a ref given to two entities, writing nothing" do
+      result = apply([course_definition, course_definition])
+
+      expect(result).not_to be_ok
+      expect(result.errors).to eq([I18n.t("operations.violations.entity.duplicate_ref", ref: "course")])
+      expect(Entity.where(customer_id: customer.id, name: "Course")).not_to exist
+    end
+
+    it "rolls back when an association's ref names no entity in the call" do
+      result = apply([{ "name" => "Student", "associations" => [course_link("associated_entity_ref" => "missing_course")] }])
+
+      expect(result).not_to be_ok
+      expect(result.errors.join).to include("missing_course")
+      expect(Entity.where(customer_id: customer.id, name: "Student")).not_to exist
+    end
+
+    it "does not resolve another tenant's entity by id" do
+      foreign = create(:entity, customer: other, name: "Course",
+                                property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+
+      result = apply([{ "name" => "Student", "associations" => [course_link("associated_entity_ref" => nil, "associated_entity_id" => foreign.id)] }])
+
+      expect(result).not_to be_ok
+      expect(Entity.where(customer_id: customer.id, name: "Student")).not_to exist
+    end
+
+    it "resolves a computed onto the auto-created bridge in the same call" do
+      result = apply([
+        {
+          "name" => "Student",
+          "property_schema" => [{
+            "name" => "Course count", "name_slug" => "course_count", "type" => Entity::COMPUTED_TYPE, "html_type" => "number",
+            "config" => { "target_entity_ref" => "course", "function" => "count", "bridge_role" => "source" }
+          }],
+          "associations" => [course_link]
+        },
+        course_definition
+      ])
+
+      expect(result).to be_ok, result.errors.inspect
+      student = Entity.find(result.created.first)
+      computed = student.computed_fields.first
+      expect(computed["config"]["bridge_entity_id"]).to eq(student.associations_list.first["bridge_entity_id"])
+    end
+
+    it "resolves a computed in the target direction through the related entity's association" do
+      result = apply([
+        { "ref" => "student", "name" => "Student", "associations" => [course_link] },
+        course_definition("property_schema" => [
+          { "name" => "Name", "name_slug" => "name", "html_type" => "text" },
+          { "name" => "Enrollment count", "name_slug" => "enrollment_count", "type" => Entity::COMPUTED_TYPE, "html_type" => "number",
+            "config" => { "target_entity_ref" => "student", "function" => "count", "bridge_role" => "target" } }
+        ])
+      ])
+
+      expect(result).to be_ok, result.errors.inspect
+      student, course = Entity.find(result.created)
+      computed = course.computed_fields.first
+      expect(computed.dig("config", "bridge_entity_id")).to eq(student.associations_list.first["bridge_entity_id"])
+      expect(computed.dig("config", "bridge_role")).to eq("target")
+    end
   end
 
-  it "updates a live customer-owned entity when the name matches" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      property_schema: [{ "name" => "Old", "name_slug" => "old", "html_type" => "text" }].to_json)
+  describe "updating by id" do
+    let!(:existing) do
+      create(:entity, customer: customer, name: "Student",
+                      property_schema: [{ "name" => "Email", "name_slug" => "email", "html_type" => "email",
+                                          "validators" => [{ "type" => "format_email" }] }].to_json)
+    end
 
-    semantic, ctx = apply([{ "name" => "Student",
-                             "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }] }])
+    it "updates the entity the id names and reports its id" do
+      head = existing.current_version
 
-    expect(semantic).to eq(:success)
-    expect(ctx[:updated]).to eq(["Student"])
-    expect(ctx[:created]).to eq([])
-    existing.reload
-    expect(existing.property_schema_json.map { |attr| attr["name_slug"] }).to eq(["old", "email"])
-  end
+      result = apply([{ "id" => existing.id, "property_schema" => [{ "name" => "Notes", "name_slug" => "notes", "html_type" => "textarea" }] }])
 
-  it "bases an update on the latest version instead of replacing the schema" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      property_schema: [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }].to_json)
-    head = existing.current_version
+      expect(result).to be_ok
+      expect(result.updated).to eq([existing.id])
+      expect(result.created).to eq([])
+      existing.reload
+      expect(existing.property_schema_json.map { |attr| attr["name_slug"] }).to eq(%w[email notes])
+      expect(existing.current_version.based_on_version_id).to eq(head.id)
+    end
 
-    semantic, ctx = apply([{ "name" => "Student",
-                             "property_schema" => [{ "name" => "Notes", "name_slug" => "notes", "html_type" => "textarea" }] }])
+    it "renames the entity when the definition carries a new name, and keeps the name otherwise" do
+      expect(apply([{ "id" => existing.id, "description" => "Kept" }])).to be_ok
+      expect(existing.reload.name).to eq("Student")
 
-    expect(semantic).to eq(:success)
-    expect(ctx[:updated]).to eq(["Student"])
-    existing.reload
-    expect(existing.property_schema_json.map { |attr| attr["name_slug"] }).to eq(["email", "notes"])
-    expect(existing.current_version.id).not_to eq(head.id)
-    expect(existing.current_version.based_on_version_id).to eq(head.id)
-  end
+      expect(apply([{ "id" => existing.id, "name" => "Learner" }])).to be_ok
+      expect(existing.reload.name).to eq("Learner")
+    end
 
-  it "persists LLM-supplied attribute groups on create" do
-    semantic, ctx = apply([{
-      "name" => "Student",
-      "attribute_groups" => [
+    it "updates one of two same-named entities and leaves the other alone" do
+      twin = create(:entity, customer: customer, name: "Student", description: "Twin")
+
+      expect(apply([{ "id" => existing.id, "description" => "Changed" }])).to be_ok
+      expect(existing.reload.description).to eq("Changed")
+      expect(twin.reload.description).to eq("Twin")
+    end
+
+    it "overlays a changed attribute onto the matching field of the latest version" do
+      expect(apply([{ "id" => existing.id, "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "text" }] }])).to be_ok
+
+      email = existing.reload.property_schema_json.find { |attr| attr["name_slug"] == "email" }
+      expect(email["html_type"]).to eq("text")
+      expect(email["validators"]).to eq([{ "type" => "format_email" }])
+    end
+
+    it "keeps catalog groups and applies a new attribute's group_id" do
+      existing.update!(attribute_groups: [{ "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" }])
+
+      result = apply([{ "id" => existing.id,
+                        "property_schema" => [{ "name" => "Phone", "name_slug" => "phone", "html_type" => "tel", "group_id" => "g_contact" }] }])
+
+      expect(result).to be_ok
+      existing.reload
+      expect(existing.attribute_groups_json.map { |row| row["id"] }).to eq(["g_contact"])
+      expect(existing.property_schema_json.last).to include("name_slug" => "phone", "group_id" => "g_contact")
+    end
+
+    it "uses the LLM attribute_groups array as page order when an update restates groups" do
+      groups = [
         { "id" => "g_identity", "name" => "Identity", "icon" => "user", "color" => "indigo" },
         { "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" }
-      ],
-      "property_schema" => [
-        { "name" => "First name", "name_slug" => "first_name", "html_type" => "text", "group_id" => "g_identity" },
-        { "name" => "Last name", "name_slug" => "last_name", "html_type" => "text", "group_id" => "g_identity" },
-        { "name" => "Email", "name_slug" => "email", "html_type" => "email", "group_id" => "g_contact" },
-        { "name" => "Phone", "name_slug" => "phone", "html_type" => "tel", "group_id" => "g_contact" }
       ]
-    }])
+      existing.update!(attribute_groups: groups.reverse)
 
-    expect(semantic).to eq(:success)
-    expect(ctx[:created]).to eq(["Student"])
-    entity = Entity.find_by!(customer_id: customer.id, name: "Student")
-    expect(entity.attribute_groups_json.map { |row| row["id"] }).to eq(%w[g_identity g_contact])
-    by_slug = entity.property_schema_json.index_by { |row| row["name_slug"] }
-    expect(by_slug["first_name"]["group_id"]).to eq("g_identity")
-    expect(by_slug["email"]["group_id"]).to eq("g_contact")
-  end
-
-  it "does not invent groups when the definition omitted them" do
-    semantic, = apply([{
-      "name" => "Student",
-      "property_schema" => [
-        { "name" => "First name", "name_slug" => "first_name", "html_type" => "text" },
-        { "name" => "Email", "name_slug" => "email", "html_type" => "email" }
-      ]
-    }])
-
-    expect(semantic).to eq(:success)
-    entity = Entity.find_by!(customer_id: customer.id, name: "Student")
-    expect(entity.attribute_groups_json).to eq([])
-  end
-
-  it "does not invent groups when an update only adds fields" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      property_schema: [
-                        { "name" => "First name", "name_slug" => "first_name", "html_type" => "text" },
-                        { "name" => "Last name", "name_slug" => "last_name", "html_type" => "text" },
-                        { "name" => "Email", "name_slug" => "email", "html_type" => "email" },
-                        { "name" => "Phone", "name_slug" => "phone", "html_type" => "tel" }
-                      ].to_json)
-
-    semantic, = apply([{
-      "name" => "Student",
-      "property_schema" => [
-        { "name" => "Street", "name_slug" => "street", "html_type" => "text" },
-        { "name" => "City", "name_slug" => "city", "html_type" => "text" }
-      ]
-    }])
-
-    expect(semantic).to eq(:success)
-    existing.reload
-    expect(existing.attribute_groups_json).to eq([])
-    expect(existing.property_schema_json.map { |row| row["name_slug"] }).to eq(
-      %w[first_name last_name email phone street city]
-    )
-    expect(existing.property_schema_json).to all(satisfy { |row| row["group_id"].blank? })
-  end
-
-  it "persists LLM grouping and group order from the full collected schema on update" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      property_schema: [
-                        { "name" => "First name", "name_slug" => "first_name", "html_type" => "text" },
-                        { "name" => "Last name", "name_slug" => "last_name", "html_type" => "text" },
-                        { "name" => "Email", "name_slug" => "email", "html_type" => "email" },
-                        { "name" => "Phone", "name_slug" => "phone", "html_type" => "tel" }
-                      ].to_json)
-
-    semantic, = apply([{
-      "name" => "Student",
-      "attribute_groups" => [
-        { "id" => "g_identity", "name" => "Identity", "icon" => "user", "color" => "indigo" },
-        { "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" },
-        { "id" => "g_address", "name" => "Address", "icon" => "map-pin", "color" => "teal" }
-      ],
-      "property_schema" => [
-        { "name" => "First name", "name_slug" => "first_name", "html_type" => "text", "group_id" => "g_identity" },
-        { "name" => "Last name", "name_slug" => "last_name", "html_type" => "text", "group_id" => "g_identity" },
-        { "name" => "Email", "name_slug" => "email", "html_type" => "email", "group_id" => "g_contact" },
-        { "name" => "Phone", "name_slug" => "phone", "html_type" => "tel", "group_id" => "g_contact" },
-        { "name" => "Street", "name_slug" => "street", "html_type" => "text", "group_id" => "g_address" },
-        { "name" => "City", "name_slug" => "city", "html_type" => "text", "group_id" => "g_address" }
-      ]
-    }])
-
-    expect(semantic).to eq(:success)
-    existing.reload
-    expect(existing.attribute_groups_json.map { |row| row["id"] }).to eq(%w[g_identity g_contact g_address])
-    by_slug = existing.property_schema_json.index_by { |row| row["name_slug"] }
-    expect(by_slug["first_name"]["group_id"]).to eq("g_identity")
-    expect(by_slug["email"]["group_id"]).to eq("g_contact")
-    expect(by_slug["street"]["group_id"]).to eq("g_address")
-  end
-
-  it "keeps catalog groups and applies a new attribute's group_id on update" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      attribute_groups: [{ "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" }],
-                      property_schema: [{
-                        "name" => "Email", "name_slug" => "email", "html_type" => "email", "group_id" => "g_contact"
-                      }].to_json)
-
-    semantic, ctx = apply([{
-      "name" => "Student",
-      "property_schema" => [{ "name" => "Phone", "name_slug" => "phone", "html_type" => "tel", "group_id" => "g_contact" }]
-    }])
-
-    expect(semantic).to eq(:success)
-    expect(ctx[:updated]).to eq(["Student"])
-    existing.reload
-    expect(existing.attribute_groups_json.map { |row| row["id"] }).to eq(["g_contact"])
-    expect(existing.property_schema_json.map { |row| [row["name_slug"], row["group_id"]] }).to eq(
-      [["email", "g_contact"], ["phone", "g_contact"]]
-    )
-  end
-
-  it "merges a new LLM group onto existing groups instead of replacing them" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      attribute_groups: [{ "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" }],
-                      property_schema: [{
-                        "name" => "Email", "name_slug" => "email", "html_type" => "email", "group_id" => "g_contact"
-                      }].to_json)
-
-    semantic, = apply([{
-      "name" => "Student",
-      "attribute_groups" => [{ "id" => "g_address", "name" => "Address", "icon" => "map-pin", "color" => "teal" }],
-      "property_schema" => [{ "name" => "Street", "name_slug" => "street", "html_type" => "text", "group_id" => "g_address" }]
-    }])
-
-    expect(semantic).to eq(:success)
-    existing.reload
-    expect(existing.attribute_groups_json.map { |row| row["id"] }).to eq(%w[g_contact g_address])
-    expect(existing.property_schema_json.find { |row| row["name_slug"] == "email" }["group_id"]).to eq("g_contact")
-    expect(existing.property_schema_json.find { |row| row["name_slug"] == "street" }["group_id"]).to eq("g_address")
-  end
-
-  it "uses the LLM attribute_groups array as page order when an update restates groups" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      attribute_groups: [
-                        { "id" => "g_dates", "name" => "Dates", "icon" => "calendar", "color" => "amber" },
-                        { "id" => "g_identity", "name" => "Identity", "icon" => "user", "color" => "indigo" }
-                      ],
-                      property_schema: [
-                        { "name" => "Hire date", "name_slug" => "hire_date", "html_type" => "date", "group_id" => "g_dates" },
-                        { "name" => "Full name", "name_slug" => "full_name", "html_type" => "text", "group_id" => "g_identity" }
-                      ].to_json)
-
-    semantic, = apply([{
-      "name" => "Student",
-      "attribute_groups" => [
-        { "id" => "g_identity", "name" => "Identity", "icon" => "user", "color" => "indigo" },
-        { "id" => "g_dates", "name" => "Dates", "icon" => "calendar", "color" => "amber" }
-      ],
-      "property_schema" => [
-        { "name" => "Full name", "name_slug" => "full_name", "html_type" => "text", "group_id" => "g_identity" },
-        { "name" => "Hire date", "name_slug" => "hire_date", "html_type" => "date", "group_id" => "g_dates" }
-      ]
-    }])
-
-    expect(semantic).to eq(:success)
-    existing.reload
-    expect(existing.attribute_groups_json.map { |row| row["id"] }).to eq(%w[g_identity g_dates])
-  end
-
-  it "overlays a changed attribute onto the matching field of the latest version" do
-    existing = create(:entity, customer: customer, name: "Student",
-                      property_schema: [{
-                        "name" => "Email",
-                        "name_slug" => "email",
-                        "html_type" => "email",
-                        "validators" => [{ "type" => "format_email" }]
-                      }].to_json)
-
-    semantic, = apply([{ "name" => "Student",
-                         "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "text" }] }])
-
-    expect(semantic).to eq(:success)
-    email = existing.reload.property_schema_json.find { |attr| attr["name_slug"] == "email" }
-    expect(email["html_type"]).to eq("text")
-    expect(email["validators"]).to eq([{ "type" => "format_email" }])
-  end
-
-  it "rolls back when an associated entity is missing" do
-    semantic, ctx = apply([{
-      "name" => "Student",
-      "associations" => [{
-        "associated_entity_name" => "MissingCourse",
-        "display_field" => "name",
-        "display_field_label" => "Name"
-      }]
-    }])
-
-    expect(semantic).to eq(:failure)
-    expect(ctx[:errors].join).to include("MissingCourse")
-    expect(Entity.find_by(customer_id: customer.id, name: "Student")).to be_nil
-  end
-
-  it "rejects EntityReference attributes in a definition" do
-    semantic, ctx = apply([{
-      "name" => "Student",
-      "property_schema" => [{ "name" => "Course", "type" => Entity::ENTITY_REFERENCE_TYPE, "html_type" => "number" }]
-    }])
-
-    expect(semantic).to eq(:failure)
-    expect(ctx[:errors]).to eq([I18n.t("ai_assistant.assistant.apply_errors.forbidden_reference")])
-    expect(Entity.find_by(customer_id: customer.id, name: "Student")).to be_nil
-  end
-
-  it "rejects a document that names the same entity twice, writing nothing" do
-    create(:entity, customer: customer, name: "Student", description: "Before")
-
-    semantic, ctx = apply([
-      { "name" => "Student", "description" => "First" },
-      { "name" => "Student", "description" => "Second" }
-    ])
-
-    expect(semantic).to eq(:failure)
-    expect(ctx[:errors]).to eq([
-      I18n.t("ai_assistant.assistant.apply_errors.duplicate_entity_name", names: "Student")
-    ])
-    expect(Entity.find_by(customer_id: customer.id, name: "Student").description).to eq("Before")
-  end
-
-  it "rejects smuggled entity_id on a data attribute" do
-    semantic, = apply([{
-      "name" => "Student",
-      "property_schema" => [{ "name" => "Course", "html_type" => "number", "entity_id" => "1" }]
-    }])
-
-    expect(semantic).to eq(:failure)
-    expect(Entity.find_by(customer_id: customer.id, name: "Student")).to be_nil
-  end
-
-  it "strips id from a definition and updates the live name match" do
-    existing = create(:entity, customer: customer, name: "Student")
-
-    semantic, ctx = apply([{ "id" => existing.id + 50, "name" => "Student", "description" => "From catalog echo" }])
-
-    expect(semantic).to eq(:success)
-    expect(ctx[:updated]).to eq(["Student"])
-    expect(existing.reload.description).to eq("From catalog echo")
-  end
-
-  it "rejects customer_id on a definition" do
-    semantic, ctx = apply([{ "name" => "Student", "customer_id" => other.id }])
-
-    expect(semantic).to eq(:failure)
-    expect(Entity.find_by(customer_id: customer.id, name: "Student")).to be_nil
-    expect(Entity.find_by(customer_id: other.id, name: "Student")).to be_nil
-  end
-
-  it "rejects an extended_model that is not in the customer allowlist" do
-    semantic, ctx = apply([{ "name" => "Account", "extended_model" => "User" }])
-
-    expect(semantic).to eq(:failure)
-    expect(ctx[:errors].join).to include("User")
-    expect(Entity.find_by(customer_id: customer.id, name: "Account")).to be_nil
-  end
-
-  it "writes to the passed customer even when Current.customer is another tenant" do
-    semantic, ctx = Current.with_customer(other) do
-      signal, (inner, *) = described_class.call({ entities: [{ "name" => "Pinned" }], customer: customer, domain: domain })
-      [signal.to_h[:semantic], inner]
+      expect(apply([{ "id" => existing.id, "attribute_groups" => groups }])).to be_ok
+      expect(existing.reload.attribute_groups_json.map { |row| row["id"] }).to eq(%w[g_identity g_contact])
     end
 
-    expect(semantic).to eq(:success)
-    expect(ctx[:created]).to eq(["Pinned"])
-    expect(Entity.find_by(customer_id: customer.id, name: "Pinned")).to be_present
-    expect(Entity.find_by(customer_id: other.id, name: "Pinned")).to be_nil
+    it "rejects one entity listed twice, writing nothing" do
+      result = apply([{ "id" => existing.id, "description" => "First" }, { "id" => existing.id, "description" => "Second" }])
+
+      expect(result).not_to be_ok
+      expect(result.errors).to eq([I18n.t("operations.violations.entity.duplicate_update", name: "Student")])
+      expect(existing.reload.description).not_to eq("First")
+    end
+
+    it "does not overwrite an inactive entity" do
+      existing.soft_delete
+
+      result = apply([{ "id" => existing.id, "description" => "Revived" }])
+
+      expect(result).not_to be_ok
+      expect(result.errors.join).to include("inactive")
+      expect(Entity.unscope(where: :status).find(existing.id)).to be_inactive
+    end
+
+    it "rolls back an entire set when a later identity fails inside an outer transaction" do
+      existing.soft_delete
+      customer.with_lock do
+        result = described_class.call(entities: [{ "name" => "CreatedFirst" }, { "id" => existing.id }], customer: customer, domain: domain)
+
+        expect(result).not_to be_ok
+        expect(result.created).to be_empty
+        expect(Entity.where(customer_id: customer.id, name: "CreatedFirst")).not_to exist
+      end
+    end
+
+    it "does not update another tenant's entity or a shared one" do
+      foreign = create(:entity, customer: other, name: "Student")
+      shared = create(:entity, :shared, name: "Catalog")
+
+      [foreign, shared].each do |target|
+        result = apply([{ "id" => target.id, "description" => "Hijacked" }])
+
+        expect(result).not_to be_ok
+        expect(target.reload.description).not_to eq("Hijacked")
+      end
+    end
+
+    it "does not update a bridge entity" do
+      result = apply([{ "name" => "Student", "associations" => [course_link] }, course_definition])
+      bridge = bridge_of(Entity.find(result.created.first))
+
+      update = apply([{ "id" => bridge.id, "description" => "Edited" }])
+
+      expect(update).not_to be_ok
+      expect(update.errors).to eq([I18n.t("ai_assistant.assistant.apply_errors.bridge_not_authorable")])
+    end
   end
 
-  it "does not overwrite an inactive entity" do
-    create(:entity, customer: customer, name: "Student").tap(&:soft_delete)
+  describe "guards" do
+    it "rejects EntityReference attributes in a definition" do
+      result = apply([{ "name" => "Student",
+                        "property_schema" => [{ "name" => "Course", "type" => Entity::ENTITY_REFERENCE_TYPE, "html_type" => "number" }] }])
 
-    semantic, ctx = apply([{ "name" => "Student" }])
+      expect(result).not_to be_ok
+      expect(result.errors).to eq([I18n.t("ai_assistant.assistant.apply_errors.forbidden_reference")])
+    end
 
-    expect(semantic).to eq(:failure)
-    expect(ctx[:errors].join).to include("inactive")
-    expect(Entity.unscope(where: :status).find_by(customer_id: customer.id, name: "Student")).to be_inactive
-  end
+    it "rejects smuggled entity_id on a data attribute" do
+      result = apply([{ "name" => "Student", "property_schema" => [{ "name" => "Course", "html_type" => "number", "entity_id" => "1" }] }])
 
-  it "creates when a trashed entity only collides on slug, not exact name" do
-    create(:entity, customer: customer, name: "student").tap(&:soft_delete)
+      expect(result).not_to be_ok
+      expect(Entity.where(customer_id: customer.id, name: "Student")).not_to exist
+    end
 
-    semantic, ctx = apply([{ "name" => "Student",
-                             "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }] }])
+    it "rejects customer_id on a definition" do
+      result = apply([{ "name" => "Student", "customer_id" => other.id }])
 
-    expect(semantic).to eq(:success)
-    expect(ctx[:created]).to eq(["Student"])
-    expect(Entity.find_by(customer_id: customer.id, name: "Student")).to be_active
-    expect(Entity.unscope(where: :status).find_by(customer_id: customer.id, name: "student")).to be_inactive
-  end
+      expect(result).not_to be_ok
+      expect(Entity.where(name: "Student")).not_to exist
+    end
 
-  it "does not write another tenant's entities" do
-    apply([{ "name" => "Student" }])
-    expect(Entity.find_by(customer_id: other.id, name: "Student")).to be_nil
-    expect(Entity.find_by(customer_id: customer.id, name: "Student")).to be_present
-  end
+    it "rejects an extended_model that is not in the customer allowlist" do
+      result = apply([{ "name" => "Account", "extended_model" => "User" }])
 
-  it "resolves a computed onto the auto-created bridge in the same turn" do
-    semantic, ctx = apply([
-      {
-        "name" => "Student",
-        "property_schema" => [{
-          "name" => "Course count",
-          "name_slug" => "course_count",
-          "type" => Entity::COMPUTED_TYPE,
-          "html_type" => "number",
-          "config" => { "target_entity_name" => "Course", "function" => "count", "bridge_role" => "source" }
-        }],
-        "associations" => [{
-          "associated_entity_name" => "Course",
-          "display_field" => "name",
-          "display_field_label" => "Name"
-        }]
-      },
-      { "name" => "Course", "property_schema" => [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }] }
-    ])
+      expect(result).not_to be_ok
+      expect(result.errors.join).to include("User")
+    end
 
-    expect(semantic).to eq(:success)
-    student = Entity.find_by!(customer_id: customer.id, name: "Student")
-    computed = student.computed_fields.first
-    expect(computed).to be_present
-    expect(computed["config"]["bridge_entity_id"]).to eq(student.associations_list.first["bridge_entity_id"])
-    expect(ctx[:bridges]).to include("assoc_student_course")
-  end
+    it "writes to the passed customer even when Current.customer is another tenant" do
+      result = Current.with_customer(other) do
+        described_class.call(entities: [{ "name" => "Pinned" }], customer: customer, domain: domain)
+      end
 
-  it "does not treat a shared entity as a name match" do
-    create(:entity, :shared, name: "Catalog")
-
-    semantic, ctx = apply([{ "name" => "Catalog" }])
-
-    expect(semantic).to eq(:success)
-    expect(ctx[:created]).to eq(["Catalog"])
-    owned = Entity.find_by(customer_id: customer.id, name: "Catalog")
-    expect(owned).to be_present
-    expect(owned.shared?).to be false
+      expect(result).to be_ok
+      expect(Entity.find(result.created.sole).customer_id).to eq(customer.id)
+      expect(Entity.where(customer_id: other.id, name: "Pinned")).not_to exist
+    end
   end
 
   describe "replace mode" do
+    let!(:existing) do
+      create(:entity, customer: customer, name: "Student",
+                      attribute_groups: [{ "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" }],
+                      property_schema: [
+                        { "name" => "Email", "name_slug" => "email", "html_type" => "email", "group_id" => "g_contact" },
+                        { "name" => "Notes", "name_slug" => "notes", "html_type" => "textarea" }
+                      ].to_json)
+    end
+
     it "removes attributes that the incoming schema leaves out" do
-      existing = create(:entity, customer: customer, name: "Student",
-                        property_schema: [
-                          { "name" => "Email", "name_slug" => "email", "html_type" => "email" },
-                          { "name" => "Fax", "name_slug" => "fax", "html_type" => "tel" }
-                        ].to_json)
+      result = apply([{ "id" => existing.id, "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }] }],
+                     replace: true)
 
-      semantic, = apply([{
-        "name" => "Student",
-        "property_schema" => [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }]
-      }], replace: true)
-
-      expect(semantic).to eq(:success)
+      expect(result).to be_ok
       expect(existing.reload.property_schema_json.map { |attr| attr["name_slug"] }).to eq(["email"])
     end
 
     it "rewrites attributes in the incoming order" do
-      existing = create(:entity, customer: customer, name: "Student",
-                        property_schema: [
-                          { "name" => "Email", "name_slug" => "email", "html_type" => "email" },
-                          { "name" => "Notes", "name_slug" => "notes", "html_type" => "textarea" }
-                        ].to_json)
+      result = apply([{ "id" => existing.id, "property_schema" => [
+        { "name" => "Notes", "name_slug" => "notes", "html_type" => "textarea" },
+        { "name" => "Email", "name_slug" => "email", "html_type" => "email" }
+      ] }], replace: true)
 
-      semantic, = apply([{
-        "name" => "Student",
-        "property_schema" => [
-          { "name" => "Notes", "name_slug" => "notes", "html_type" => "textarea" },
-          { "name" => "Email", "name_slug" => "email", "html_type" => "email" }
-        ]
-      }], replace: true)
-
-      expect(semantic).to eq(:success)
+      expect(result).to be_ok
       expect(existing.reload.property_schema_json.map { |attr| attr["name_slug"] }).to eq(%w[notes email])
     end
 
     it "replaces groups wholesale instead of merging leftovers" do
-      existing = create(:entity, customer: customer, name: "Student",
-                        attribute_groups: [{ "id" => "g_contact", "name" => "Contact", "icon" => "mail", "color" => "sky" }],
-                        property_schema: [{
-                          "name" => "Email", "name_slug" => "email", "html_type" => "email", "group_id" => "g_contact"
-                        }].to_json)
-
-      semantic, = apply([{
-        "name" => "Student",
+      result = apply([{
+        "id" => existing.id,
         "attribute_groups" => [{ "id" => "g_identity", "name" => "Identity", "icon" => "user", "color" => "indigo" }],
-        "property_schema" => [{
-          "name" => "Full name", "name_slug" => "full_name", "html_type" => "text", "group_id" => "g_identity"
-        }]
+        "property_schema" => [{ "name" => "Full name", "name_slug" => "full_name", "html_type" => "text", "group_id" => "g_identity" }]
       }], replace: true)
 
-      expect(semantic).to eq(:success)
+      expect(result).to be_ok
       existing.reload
       expect(existing.attribute_groups_json.map { |row| row["id"] }).to eq(["g_identity"])
       expect(existing.property_schema_json.map { |row| row["name_slug"] }).to eq(["full_name"])
     end
 
     it "re-inserts a computed attribute at the authored index" do
-      semantic, = apply([
+      result = apply([
         {
-          "name" => "Student",
+          "name" => "Learner",
           "property_schema" => [
             { "name" => "Email", "name_slug" => "email", "html_type" => "email" },
-            {
-              "name" => "Course count",
-              "name_slug" => "course_count",
-              "type" => Entity::COMPUTED_TYPE,
-              "html_type" => "number",
-              "config" => { "target_entity_name" => "Course", "function" => "count", "bridge_role" => "source" }
-            },
+            { "name" => "Course count", "name_slug" => "course_count", "type" => Entity::COMPUTED_TYPE, "html_type" => "number",
+              "config" => { "target_entity_ref" => "course", "function" => "count", "bridge_role" => "source" } },
             { "name" => "Notes", "name_slug" => "notes", "html_type" => "textarea" }
           ],
-          "associations" => [{
-            "associated_entity_name" => "Course",
-            "display_field" => "name",
-            "display_field_label" => "Name"
-          }]
+          "associations" => [course_link]
         },
-        { "name" => "Course", "property_schema" => [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }] }
+        course_definition
       ], replace: true)
 
-      expect(semantic).to eq(:success)
-      student = Entity.find_by!(customer_id: customer.id, name: "Student")
-      expect(student.property_schema_json.map { |attr| attr["name_slug"] }).to eq(%w[email course_count notes])
+      expect(result).to be_ok, result.errors.inspect
+      learner = Entity.find(result.created.first)
+      expect(learner.property_schema_json.map { |attr| attr["name_slug"] }).to eq(%w[email course_count notes])
     end
 
     it "drops a removed association and its bridge" do
-      apply([
-        { "name" => "Student", "associations" => [{
-          "associated_entity_name" => "Course", "display_field" => "name", "display_field_label" => "Name"
-        }] },
-        { "name" => "Course", "property_schema" => [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }] }
-      ])
-      expect(Entity.find_by(customer_id: customer.id, name: "assoc_student_course")).to be_present
+      course = create(:entity, customer: customer, name: "Course",
+                               property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+      expect(apply([{ "id" => existing.id, "associations" => [course_link("associated_entity_ref" => nil, "associated_entity_id" => course.id)] }])).to be_ok
+      bridge = bridge_of(existing)
 
-      semantic, = apply([{ "name" => "Student", "associations" => [] }], replace: true)
+      result = apply([{ "id" => existing.id, "associations" => [] }], replace: true)
 
-      expect(semantic).to eq(:success)
-      student = Entity.find_by!(customer_id: customer.id, name: "Student")
-      expect(student.associations_list).to eq([])
-      expect(Entity.unscope(where: :status).find_by(customer_id: customer.id, name: "assoc_student_course"))
-        .to be_inactive
+      expect(result).to be_ok
+      expect(existing.reload.associations_list).to eq([])
+      expect(bridge.reload).to be_inactive
     end
-  end
-
-  it "resolves a computed in the target direction through the related entity's association" do
-    semantic, = apply([
-      {
-        "name" => "Student",
-        "associations" => [{
-          "associated_entity_name" => "Course",
-          "display_field" => "name",
-          "display_field_label" => "Name"
-        }]
-      },
-      {
-        "name" => "Course",
-        "property_schema" => [{
-          "name" => "Name", "name_slug" => "name", "html_type" => "text"
-        }, {
-          "name" => "Enrollment count",
-          "name_slug" => "enrollment_count",
-          "type" => Entity::COMPUTED_TYPE,
-          "html_type" => "number",
-          "config" => { "target_entity_name" => "Student", "function" => "count", "bridge_role" => "target" }
-        }]
-      }
-    ])
-
-    expect(semantic).to eq(:success)
-    student = Entity.find_by!(customer_id: customer.id, name: "Student")
-    course = Entity.find_by!(customer_id: customer.id, name: "Course")
-    computed = course.computed_fields.first
-    expect(computed.dig("config", "bridge_entity_id")).to eq(student.associations_list.first["bridge_entity_id"])
-    expect(computed.dig("config", "bridge_role")).to eq("target")
   end
 end

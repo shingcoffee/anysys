@@ -13,7 +13,7 @@
 #
 # @example
 #   ActivityGenerator.new(flowchart).generate
-#   # => "# frozen_string_literal: true\n...class CreateUserActivity < Trailblazer::Activity::Railway\n  ..."
+#   # => "# frozen_string_literal: true\n...class Flowchart<uuid hex>Activity < Trailblazer::Activity::Railway\n  ..."
 #
 class ActivityGenerator
   include Loggable
@@ -51,6 +51,11 @@ class ActivityGenerator
   # instead of a step.
   def self.stepless_end?(element)
     element["type"] == "end" && (element.dig("properties", "responseType").presence || "none") == "none"
+  end
+
+  # The class a flowchart compiles to, and the one a parent's Subprocess names.
+  def self.activity_class_name(flowchart)
+    NameDeriver.new.derive_activity_class_name(flowchart.uuid)
   end
 
   attr_reader :flowchart, :elements, :connections, :bound_entity
@@ -99,9 +104,7 @@ class ActivityGenerator
     StructureValidator.new(
       elements,
       connections,
-      topological_order_provider: method(:build_topological_order),
-      flowchart: flowchart,
-      subflow_lookup: subflow_resolver.method(:find)
+      topological_order_provider: method(:build_topological_order)
     ).call + loop_topology.errors.map { |error| format_loop_topology_error(error) }
   end
 
@@ -158,7 +161,7 @@ class ActivityGenerator
   end
 
   def activity_class_name
-    @name_deriver.derive_activity_class_name(flowchart.name)
+    self.class.activity_class_name(flowchart)
   end
 
   def header(steps)

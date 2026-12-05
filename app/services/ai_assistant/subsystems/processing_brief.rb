@@ -23,6 +23,7 @@ module AiAssistant
       end
 
       def needs
+        taken = Set.new
         @flows.journeys.reject { |journey| @flows.public?(journey) }.flat_map do |journey|
           steps = @flows.steps(journey)
           steps.each_with_index.filter_map do |step, index|
@@ -30,7 +31,7 @@ module AiAssistant
 
             entity = @entities.find { |object, _row| Flows.same?(object, step["object"]) }&.last.to_h
             {
-              "name" => "#{journey['name']}: #{step['label']}".squish.first(NAME_LIMIT), "journey" => journey["key"], "step" => step["key"],
+              "name" => distinct("#{journey['name']}: #{step['label']}".squish, taken), "journey" => journey["key"], "step" => step["key"],
               "audience" => @flows.audience(journey), "entity_id" => entity["id"], "entity" => entity["name"].to_s,
               "purpose" => purpose(journey, steps, index), "values" => Array(step["values"]).grep(Hash)
             }
@@ -39,6 +40,20 @@ module AiAssistant
       end
 
       private
+
+      # A need's name keys its state in the build's results, so two that read
+      # the same within NAME_LIMIT get a number.
+      def distinct(name, taken)
+        candidate = name.first(NAME_LIMIT)
+        (2..).each do |number|
+          break unless taken.include?(candidate)
+
+          suffix = " (#{number})"
+          candidate = "#{name.first(NAME_LIMIT - suffix.size)}#{suffix}"
+        end
+        taken << candidate
+        candidate
+      end
 
       def purpose(journey, steps, index)
         step = steps[index]
@@ -51,6 +66,7 @@ module AiAssistant
           skip_line(journey, step),
           "Journey steps:\n#{steps.each_with_index.map { |row, at| "#{at + 1}. #{row['label']}: #{phrase(row)}#{' (this page)' if at == index}" }.join("\n")}",
           next_line(steps[index + 1]),
+          list("Record types (entity ids)", @entities.to_h.values.grep(Hash).map { |row| "#{row['name']}: entity id #{row['id']}" }),
           list("Business rules", Array(@brief.to_h["rules"])),
           list("What can go wrong", Array(@brief.to_h["scenarios"]).grep(Hash).flat_map { |scenario| Array(scenario["exceptions"]) })
         ].compact.join("\n")

@@ -53,10 +53,14 @@ RSpec.describe Flowcharts::CustomerCopy do
       expect(copy.reload).to be_draft
     end
 
-    it "is nil when the customer has another flowchart by that name" do
-      create(:flowchart, :simple, customer: customer, name: name)
+    it "copies beside a customer flowchart that has the same name" do
+      namesake = create(:flowchart, :simple, customer: customer, name: name)
 
-      expect(Flowcharts::DefaultPageFlowchart.for_customer(customer)).to be_nil
+      copy = Flowcharts::DefaultPageFlowchart.for_customer(customer)
+
+      expect(copy).to have_attributes(customer_id: customer.id, name: name, status: "launched")
+      expect(copy).not_to eq(namesake)
+      expect(Flowcharts::DefaultPageFlowchart.for_customer(customer)).to eq(copy)
     end
   end
 

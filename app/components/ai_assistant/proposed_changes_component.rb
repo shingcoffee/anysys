@@ -44,9 +44,9 @@ module AiAssistant
     # `plan.config_fields`, and anything else words itself with
     # `plan.config_field_other`.
     CONFIG_FIELDS = %w[
-      options options_source options_entity_name label_field
+      options options_source entity_id options_entity_ref label_field
       source constant_id constant_name accept multiple
-      target_entity_name function source_slug precision filter bridge_role
+      target_entity_id target_entity_ref function source_slug precision filter bridge_role
       slug op value default
     ].freeze
 

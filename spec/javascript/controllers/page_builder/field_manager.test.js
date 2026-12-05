@@ -418,6 +418,16 @@ describe("FieldManager._organizeFieldsBySource", () => {
     expect(headers.length).toBeGreaterThanOrEqual(2)
   })
 
+  it("keeps same-labelled bridge sections apart by bridge id and labels their headers", () => {
+    fm.c.metadata = { entity_name: "Contact" }
+    const result = fm._organizeFieldsBySource([
+      field({ id: "b1", source: "bridge", source_section: "42", source_section_label: "Orders", property_slug: "b1" }),
+      field({ id: "b2", source: "bridge", source_section: "43", source_section_label: "Orders", property_slug: "b2" }),
+    ])
+    const headers = result.filter((f) => f.field_type === "section" && f.source === "bridge")
+    expect(headers.map((h) => [h.source_section, h.label])).toEqual([["42", "Orders"], ["43", "Orders"]])
+  })
+
   it("treats a source-less section header as an entity field and defaults entity_name to null", () => {
     const fm2 = new FieldManager(makeCtrl())
     fm2.c.metadata = {} // no entity_name → `|| null`
@@ -463,6 +473,12 @@ describe("FieldManager._ensureSectionHeader", () => {
     const noName = [data("c")]
     fm._ensureSectionHeader(noName, "bridge", null)
     expect(noName[0].label).toBe("Fields") // sectionName null → "Fields"
+  })
+
+  it("labels a bridge header with the section label while keeping the id as its key", () => {
+    const g = [data("b")]
+    fm._ensureSectionHeader(g, "bridge", "42", "Orders")
+    expect(g[0]).toMatchObject({ label: "Orders", source_section: "42", source_section_label: "Orders" })
   })
 })
 

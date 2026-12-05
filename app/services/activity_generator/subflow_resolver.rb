@@ -64,7 +64,7 @@ class ActivityGenerator
 
       {
         flowchart_id: target.id,
-        activity_class_name: NameDeriver.new.derive_activity_class_name(target.name),
+        activity_class_name: ActivityGenerator.activity_class_name(target),
         subflow_name: target.name
       }
     end

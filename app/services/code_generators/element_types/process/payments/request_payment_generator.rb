@@ -113,8 +113,7 @@ module CodeGenerators
             settings = row["config"].is_a?(Hash) ? row["config"] : {}
             return unless settings["source"].to_s.in?(["manual", ""]) &&
                           settings["options_source"].to_s.in?(["", "manual"]) &&
-                          settings["options_entity_name"].blank? && settings["entity_id"].blank? &&
-                          settings["constant_id"].blank? && settings["constant_name"].blank?
+                          settings["entity_id"].blank? && settings["constant_id"].blank?
 
             values = Array(settings["options"]).grep(Hash).filter_map do |option|
               option["value"].to_s.strip.presence || option["label"].to_s.strip.presence
@@ -181,8 +180,8 @@ module CodeGenerators
             return unless record.empty? || record == "ctx[:model]"
 
             entity = if context.respond_to?(:bound_entity) then context.bound_entity
-                     elsif context.is_a?(Hash) then context[:bound_entity] || context["bound_entity"]
-                     end
+            elsif context.is_a?(Hash) then context[:bound_entity] || context["bound_entity"]
+            end
             entity if entity.respond_to?(:property_schema_json)
           end
 

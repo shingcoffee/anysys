@@ -47,7 +47,7 @@ RSpec.describe ActivityGenerator, "loop validation and execution" do
     expect(io.errors).to eq([])
     namespace = Module.new
     namespace.module_eval(described_class.new(record).generate)
-    signal, (result, _) = namespace.const_get(:LoopReviewActivity).call([ctx, {}])
+    signal, (result, _) = namespace.const_get(described_class.activity_class_name(record)).call([ctx, {}])
     expect(signal.to_h[:semantic]).to eq(:success)
     result
   end

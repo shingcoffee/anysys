@@ -156,7 +156,6 @@ en:
           label: Save result as
           help: Name of the variable later steps read.
       errors:
-        unknown_entity: "There is no entity named %{entity}"
         not_a_reference: "%{attribute} is not a reference field of %{entity}"
         not_pointing_at: "%{entity} has no reference field pointing at %{target}, or has several and none is named"
         unsafe_column: "%{column} is not a safe column name"

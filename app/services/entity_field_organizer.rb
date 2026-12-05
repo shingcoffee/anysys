@@ -91,7 +91,7 @@ class EntityFieldOrganizer
   def resolve_entity(id)
     return nil if id.blank?
 
-    Entity.find_by(id: id)
+    Entity.where(customer_id: [@entity.customer_id, nil].uniq).find_by(id: id)
   end
 
   def build_merged_association(assoc)
@@ -110,7 +110,6 @@ class EntityFieldOrganizer
       base_fields: [],
       fields: [],
       bridge_entity_id: bridge_entity&.id,
-      bridge_entity_name: bridge_entity&.name,
       bridge_entity_display_label: bridge_entity&.display_label,
       bridge_fields: bridge_fields
     }

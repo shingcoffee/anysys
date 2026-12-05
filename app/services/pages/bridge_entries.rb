@@ -49,8 +49,7 @@ module Pages
 
     def bridge_entity(section_key)
       association = @entity.associations_list.find do |item|
-        bridge_id = item["bridge_entity_id"].to_s
-        bridge_id == section_key.to_s || SectionSlug.for(item["bridge_entity_name"].to_s) == section_key.to_s
+        item["bridge_entity_id"].present? && item["bridge_entity_id"].to_s == section_key.to_s
       end
       return unless association
 

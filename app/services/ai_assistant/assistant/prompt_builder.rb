@@ -20,12 +20,12 @@ module AiAssistant
       SUPERSEDED_NOTE = "(This proposal was replaced or could no longer apply. Nothing from it was saved.)"
       MODES = Prompt::Composer::MODES
 
-      def self.call(conversation:, mode:)
-        new(conversation: conversation, mode: mode).call
+      def self.call(conversation:, mode:, catalog_entity_ids: nil)
+        new(conversation: conversation, mode: mode, catalog_entity_ids: catalog_entity_ids).call
       end
 
-      def initialize(conversation:, mode:)
-        @context = Prompt::Context.new(conversation: conversation, mode: mode)
+      def initialize(conversation:, mode:, catalog_entity_ids: nil)
+        @context = Prompt::Context.new(conversation: conversation, mode: mode, catalog_entity_ids: catalog_entity_ids)
       end
 
       def call

@@ -42,7 +42,6 @@ en:
         name_taken: "already exists"
       validations:
         flowchart_edit_launched: "Cannot edit a launched flowchart. Take it offline first."
-        flowchart_rename_launched: "Take the flowchart offline to rename it."
         flowchart_delete_used_by_pages:
           one: "%{count} page uses this flowchart to process submissions. Bind it to another flowchart first."
           other: "%{count} pages use this flowchart to process submissions. Bind them to another flowchart first."
@@ -78,12 +77,9 @@ en:
         attribute_group_icon_not_allowed: "%{label}: icon '%{icon}' is not allowed"
         attribute_group_color_not_allowed: "%{label}: color '%{color}' is not allowed"
         attribute_group_ordinal: "group #%{n}"
-        in_trash_suffix: " (in trash)"
         attribute_groups_duplicate_ids: "has duplicate ids: %{ids}"
         attribute_groups_duplicate_names: "has duplicate names: %{names}"
         attribute_unknown_group_id: "attribute '%{name}' has unknown group_id '%{group_id}'"
-        bridge_entity_conflict: "Bridge entity '%{bridge_name}' for association with '%{target_name}' conflicts with existing entity '%{conflicting_name}'%{status_info}"
-        bridge_entity_conflicts_summary: "%{conflicts}. Please rename this entity or the conflicting entity before saving."
         associations_duplicate_target_display_field: "has duplicate target+display_field combinations: %{dupes}"
         association_self_reference: "association cannot reference its own entity"
         association_missing_display_field: "association missing display field for target %{target_name}"
@@ -342,6 +338,7 @@ en:
         empty_action: "Create First Entity"
       copy_name: "Copy of %{name}"
       bridge_description: "Bridge entity linking %{source} and %{target}"
+      bridge_second_participant: "%{name} (2)"
       new:
         title: "Create Entity"
         subtitle: "Define a custom data object — its fields, validation, grouping, and relationships to other entities."
@@ -649,7 +646,6 @@ en:
 
     flowcharts:
       structure_errors:
-        class_name_collision: "Flowchart class name %{name} collides with a sub-flow. Rename this flowchart or the sub-flow."
         process_multiple_actions: "Process \"%{label}\" can hold only one action. Split it into one process per action."
         multiple_outgoing: "Element \"%{label}\" must have at most one outgoing connection"
       config_problems:

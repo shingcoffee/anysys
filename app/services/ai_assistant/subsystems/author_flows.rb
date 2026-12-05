@@ -59,7 +59,7 @@ module AiAssistant
         [
           "## Brief\n```json\n#{JSON.pretty_generate(brief.to_h)}\n```",
           section("Answers the admin gave", AnswerHistory.text(@build)),
-          section("Entities this workspace already has", existing_entities.join(", ")),
+          section("Entities this workspace already has (id: name)", existing_entities.join("\n")),
           section("Your earlier flows", @previous && "```json\n#{JSON.pretty_generate(@previous)}\n```"),
           section("Change these flows as the platform owner asks", @feedback),
           @may_ask ? nil : NO_MORE_QUESTIONS
@@ -69,7 +69,8 @@ module AiAssistant
       def section(title, body) = body.to_s.strip.present? ? "## #{title}\n#{body.to_s.strip}" : nil
 
       def existing_entities
-        Entity.where(customer_id: [@build.customer_id, nil]).order(:name).limit(ENTITY_LIMIT).map { |entity| entity.display_label.presence || entity.name }
+        Entity.where(customer_id: [@build.customer_id, nil]).non_bridge.order(:name, :id).limit(ENTITY_LIMIT)
+              .map { |entity| "- #{entity.id}: #{entity.display_label.presence || entity.name}" }
       end
 
       def repair(problems)

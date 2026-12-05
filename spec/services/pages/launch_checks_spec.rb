@@ -162,7 +162,7 @@ RSpec.describe Pages::LaunchChecks do
         Entity.find(course.id)
       end
 
-      def link(slug, section: bridge.name, **extra)
+      def link(slug, section: bridge.id.to_s, **extra)
         input(slug, source: "bridge", source_section: section, **extra)
       end
 
@@ -177,10 +177,13 @@ RSpec.describe Pages::LaunchChecks do
       end
 
       it "matches a link section by the link entity's id" do
-        section = bridge.id.to_s
-        page = form(linked_course, [link("student", section: section), link("status", section: section), link("grade", section: section)])
+        page = form(linked_course, [link("student"), link("status"), link("grade")])
 
         expect(checks(page).required_field_errors).to eq([])
+      end
+
+      it "does not treat a section named after the link entity as that link" do
+        expect(checks(form(linked_course, [input("title"), link("student", section: bridge.name)])).required_field_errors).to eq([])
       end
 
       it "skips a link with no field on the form" do
@@ -270,7 +273,7 @@ RSpec.describe Pages::LaunchChecks do
       linked = Entity.find(course.id)
       page = form(linked, [
         input("title"),
-        input("student", source: "bridge", source_section: enrollment.name, label: "Student")
+        input("student", source: "bridge", source_section: enrollment.id.to_s, label: "Student")
       ], audiences: %w[admin member public])
 
       expect(checks(page).audience_errors).to include(

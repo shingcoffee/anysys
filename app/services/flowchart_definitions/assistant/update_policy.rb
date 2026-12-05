@@ -2,13 +2,14 @@
 
 module FlowchartDefinitions
   module Assistant
-    # Name-match updates of live (non-deleted) customer-owned flowcharts
-    # require an explicit confirmation from the first persistable document,
-    # unless the caller already approved replacing that one flowchart.
+    # Updates of live (non-deleted) customer-owned flowcharts, named by the
+    # document's flowchart id, require an explicit confirmation from the first
+    # persistable document, unless the caller already approved replacing that
+    # one flowchart (`replaceable`, its id).
     class UpdatePolicy
-      Decision = Struct.new(:existing_names, :confirmed, keyword_init: true) do
+      Decision = Struct.new(:existing_ids, :confirmed, keyword_init: true) do
         def permitted?
-          existing_names.empty? || confirmed
+          existing_ids.empty? || confirmed
         end
       end
 
@@ -20,28 +21,27 @@ module FlowchartDefinitions
         @flowchart = flowchart
         @customer = customer
         @confirmed = Extraction.boolean(confirmed)
-        @replaceable = replaceable.to_s
+        @replaceable = replaceable
       end
 
       def call
-        names = existing_names
-        Decision.new(existing_names: names, confirmed: @confirmed || (@replaceable.present? && names == [@replaceable]))
+        ids = existing_ids
+        Decision.new(existing_ids: ids, confirmed: @confirmed || (@replaceable.present? && ids == [@replaceable]))
       end
 
       private
 
-      def proposed_name
-        return "" unless @flowchart.is_a?(Hash)
+      def proposed_id
+        return unless @flowchart.is_a?(Hash)
 
-        @flowchart.stringify_keys["name"].to_s.strip
+        @flowchart.stringify_keys["id"]
       end
 
-      def existing_names
-        name = proposed_name
-        return [] if name.blank? || @customer.blank?
+      def existing_ids
+        id = proposed_id
+        return [] unless id.is_a?(Integer) && @customer.present?
 
-        match = Flowchart.where(customer_id: @customer.id, name: name).first
-        match ? [match.name] : []
+        Flowchart.where(customer_id: @customer.id, id: id).pluck(:id)
       end
     end
   end

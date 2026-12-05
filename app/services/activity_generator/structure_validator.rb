@@ -14,15 +14,10 @@ class ActivityGenerator
     # @param connections [Array<Hash>]
     # @param topological_order_provider [#call] callable that returns the
     #   Kahn topological order array (injected to avoid duplicating that logic)
-    # @param flowchart [Flowchart, nil] parent flowchart (class-name collision check)
-    # @param subflow_lookup [#call, nil] `(id) -> flowchart` for subflow targets.
-    #   Collision check runs only when both flowchart and subflow_lookup are given.
-    def initialize(elements, connections, topological_order_provider:, flowchart: nil, subflow_lookup: nil)
+    def initialize(elements, connections, topological_order_provider:)
       @elements = elements
       @connections = connections
       @topological_order_provider = topological_order_provider
-      @flowchart = flowchart
-      @subflow_lookup = subflow_lookup
     end
 
     # @return [Array<String>] validation error messages (empty when valid)
@@ -86,8 +81,6 @@ class ActivityGenerator
         errors << I18n.t("maint_core.flowcharts.structure_errors.cycle", ids: cyclic.sort.join(", "))
       end
 
-      errors.concat(class_name_collision_errors)
-
       errors
     end
 
@@ -102,37 +95,6 @@ class ActivityGenerator
       else
         []
       end
-    end
-
-    def class_name_collision_errors
-      return [] unless @flowchart && @subflow_lookup
-
-      names = NameDeriver.new
-      parent_class = names.derive_activity_class_name(@flowchart.name)
-      seen = {}
-      reported = {}
-
-      @elements.each_with_object([]) do |element, errors|
-        next unless element["type"] == "subflow"
-
-        target = resolve_subflow(element.dig("properties", "flowchartId"))
-        next unless target
-
-        child_class = names.derive_activity_class_name(target.name)
-        parent_collision = child_class == parent_class
-        sibling_collision = seen.key?(child_class) && seen[child_class] != target.id
-        if (parent_collision || sibling_collision) && !reported[child_class]
-          reported[child_class] = true
-          errors << I18n.t("maint_core.flowcharts.structure_errors.class_name_collision", name: child_class)
-        end
-        seen[child_class] ||= target.id
-      end
-    end
-
-    def resolve_subflow(flowchart_id)
-      return if flowchart_id.blank?
-
-      @subflow_lookup.call(flowchart_id)
     end
 
     # Forward BFS from root_id to find all reachable element ids.

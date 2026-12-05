@@ -6,19 +6,8 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::ChildReco
   let(:element) { { "config" => {} } }
   let(:context) { {} }
 
-  it_behaves_like "a code generator"
-
-  let(:customer) { create(:customer) }
-  let(:product_entity) do
-    create(:entity, customer: customer, name: "Product", property_schema: [
-      { "name" => "Name", "name_slug" => "name", "html_type" => "text" }
-    ].to_json)
-  end
-  let(:order_entity) do
-    create(:entity, customer: customer, name: "Order", property_schema: [
-      { "name" => "Number", "name_slug" => "number", "html_type" => "text" }
-    ].to_json)
-  end
+  let(:chair) { EntityEntry.build_for(product_entity).create!(customer: customer, entity: product_entity, data: { name: "Chair" }.to_json) }
+  let(:order) { EntityEntry.build_for(order_entity).create!(customer: customer, entity: order_entity, data: { number: "1" }.to_json) }
   let(:line_entity) do
     create(:entity, customer: customer, name: "Order line", property_schema: [
       { "name" => "Order", "name_slug" => "order", "html_type" => "select", "type" => "EntityReference",
@@ -28,8 +17,22 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::ChildReco
       { "name" => "Quantity", "name_slug" => "quantity", "html_type" => "number" }
     ].to_json)
   end
-  let(:order) { EntityEntry.build_for(order_entity).create!(customer: customer, entity: order_entity, data: { number: "1" }.to_json) }
-  let(:chair) { EntityEntry.build_for(product_entity).create!(customer: customer, entity: product_entity, data: { name: "Chair" }.to_json) }
+  let(:order_entity) do
+    create(:entity, customer: customer, name: "Order", property_schema: [
+      { "name" => "Number", "name_slug" => "number", "html_type" => "text" }
+    ].to_json)
+  end
+  let(:product_entity) do
+    create(:entity, customer: customer, name: "Product", property_schema: [
+      { "name" => "Name", "name_slug" => "name", "html_type" => "text" }
+    ].to_json)
+  end
+  let(:customer) { create(:customer) }
+
+  before { line_entity }
+
+  it_behaves_like "a code generator"
+
 
   def line(order_id, quantity, product: chair)
     EntityEntry.build_for(line_entity).create!(customer: customer, entity: line_entity,
@@ -37,7 +40,7 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::ChildReco
   end
 
   def config(overrides = {})
-    { "entity" => "Order line", "field" => "order", "modelVariable" => "model", "operation" => "list", "resultVar" => "lines" }.merge(overrides)
+    { "entity" => line_entity.id.to_s, "field" => "order", "modelVariable" => "model", "operation" => "list", "resultVar" => "lines" }.merge(overrides)
   end
 
   def errors(cfg, bound_entity: order_entity)
@@ -51,7 +54,6 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::ChildReco
     [CodeGenerators::TestRunner.execute(described_class, config: cfg, ctx: ctx)[:outcome], ctx]
   end
 
-  before { line_entity }
 
   it "accepts sample_input and compiles" do
     expect(described_class.new({ "config" => described_class.sample_input }, {}).validate_config(described_class.sample_input)).to eq([])
@@ -59,14 +61,16 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::ChildReco
   end
 
   describe "configuration checks" do
-    it "accepts the child entity by name, with or without the reference named" do
+    it "accepts the child entity by id, with or without the reference named" do
       expect(errors(config)).to eq([])
       expect(errors(config("field" => ""))).to eq([])
-      expect(errors(config("entity" => line_entity.id.to_s))).to eq([])
+      expect(errors(config("entity" => line_entity.id))).to eq([])
     end
 
-    it "names an entity the tenant does not have" do
-      expect(errors(config("entity" => "Invoice line"))).to include(:unknown_entity)
+    it "rejects the child entity by name, and an id the tenant cannot reach" do
+      expect(errors(config("entity" => "Order line"))).to eq([:invalid_integer])
+      foreign = create(:entity, customer: create(:customer), name: "Order line")
+      expect(errors(config("entity" => foreign.id.to_s))).to eq([:entity_not_accessible])
     end
 
     it "requires the field to be a reference that points at the page's record" do
@@ -164,6 +168,30 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::ChildReco
     expect(ctx[:line].reload.data_json.slice("order", "product")).to eq("order" => order.id.to_s, "product" => chair.id.to_s)
     expect(ctx[:line].quantity.to_i).to eq(4)
     expect(order).to have_received(:reset_derived_values!)
+  end
+
+  it "reads the child entity it is given when another entity of the tenant has the same name" do
+    twin = create(:entity, customer: customer, name: "Order line", property_schema: line_entity.property_schema)
+    EntityEntry.build_for(twin).create!(customer: customer, entity: twin, data: { order: order.id.to_s, quantity: 8 }.to_json)
+    mine = line(order.id.to_s, 1)
+
+    _, ctx = execute(config)
+    expect(ctx[:lines].map(&:id)).to eq([mine.id])
+
+    _, ctx = execute(config("entity" => twin.id.to_s))
+    expect(ctx[:lines].map { |row| row.quantity.to_i }).to eq([8])
+  end
+
+  it "never compiles or runs with the entity given by name" do
+    line(order.id.to_s, 1)
+
+    result = CodeGenerators::TestRunner.execute(described_class, config: config("entity" => "Order line"), ctx: {})
+    expect(result[:validation_errors].map(&:code)).to eq([:invalid_integer])
+
+    ctx = { customer_id: customer.id, bound_entity: order_entity, errors: [] }
+    expect { FlowchartRuntime::ChildRecords.call(ctx, operation: "list", entity: "Order line", source: order, field: "order") }
+      .to raise_error(FlowchartRuntime::ChildRecords::Error,
+                      I18n.t("flowchart_actions.shared.errors.entity_not_accessible", id: "Order line"))
   end
 
   it "never reads another tenant's records or entities" do

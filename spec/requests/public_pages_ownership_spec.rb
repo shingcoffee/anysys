@@ -143,13 +143,13 @@ RSpec.describe "Public page ownership at the submit boundary", type: :request do
       page = build_page(student, :for_member, :for_public, extra_fields: [
         { "id" => "name", "property_slug" => "name", "html_type" => "text" },
         { "id" => "course", "property_slug" => "course", "html_type" => "select",
-          "source" => "bridge", "source_section" => enrollment.name }
+          "source" => "bridge", "source_section" => enrollment.id.to_s }
       ])
 
       expect {
         post page_url(page), params: {
           entity: { name: "Ada" },
-          assoc: { enrollment: { course: own_course.id.to_s } }
+          assoc: { enrollment.id.to_s => { course: own_course.id.to_s } }
         }
       }.not_to change(EntityEntry, :count)
 
@@ -160,18 +160,35 @@ RSpec.describe "Public page ownership at the submit boundary", type: :request do
       page = build_page(student, :for_member, :for_public, extra_fields: [
         { "id" => "name", "property_slug" => "name", "html_type" => "text" },
         { "id" => "course", "property_slug" => "course", "html_type" => "select",
-          "source" => "bridge", "source_section" => enrollment.name }
+          "source" => "bridge", "source_section" => enrollment.id.to_s }
       ])
 
       expect {
         post page_url(page), params: {
           entity: { name: "Ada" },
-          assoc: { enrollment: { course: "" } }
+          assoc: { enrollment.id.to_s => { course: "" } }
         }
       }.to change(EntityEntry, :count).by(1)
 
       saved = EntityEntry.where(customer_id: customer.id, entity_id: student.id).order(:id).last
       expect(saved.data_json).to include("name" => "Ada")
+      expect(EntityEntry.where(customer_id: customer.id, entity_id: enrollment.id)).to be_empty
+    end
+
+    it "ignores an Enrollment section posted under the bridge entity name" do
+      page = build_page(student, :for_member, :for_public, extra_fields: [
+        { "id" => "name", "property_slug" => "name", "html_type" => "text" },
+        { "id" => "course", "property_slug" => "course", "html_type" => "select",
+          "source" => "bridge", "source_section" => enrollment.id.to_s }
+      ])
+
+      expect {
+        post page_url(page), params: {
+          entity: { name: "Ada" },
+          assoc: { enrollment: { course: own_course.id.to_s } }
+        }
+      }.to change(EntityEntry, :count).by(1)
+
       expect(EntityEntry.where(customer_id: customer.id, entity_id: enrollment.id)).to be_empty
     end
 
@@ -240,20 +257,21 @@ RSpec.describe "Public page ownership at the submit boundary", type: :request do
       page = build_page(student, :for_member, extra_fields: [
         { "id" => "name", "property_slug" => "name", "html_type" => "text" },
         { "id" => "course", "property_slug" => "course", "html_type" => "select",
-          "source" => "bridge", "source_section" => enrollment.name }
+          "source" => "bridge", "source_section" => enrollment.id.to_s }
       ])
       with_handoff(page, [{ "key" => "enrolled_student",
-                            "value" => "ctx[:association_params].to_h.dig('enrollment', 'student')" }])
+                            "value" => "ctx[:association_params].to_h.dig('#{enrollment.id}', 'student')" }])
       sign_in member
 
       post page_url(page), params: {
         entity: { name: "Ada" },
-        assoc: { enrollment: { course: own_course.id.to_s, student: peer_student.id.to_s } }
+        assoc: { enrollment.id.to_s => { course: own_course.id.to_s, student: peer_student.id.to_s } }
       }
 
       expect(session[:feature_module_invocation][:input][:enrolled_student]).to be_nil
       saved = EntityEntry.where(customer_id: customer.id, entity_id: enrollment.id).order(:id).last
       expect(saved.data_json["student"]).not_to eq(peer_student.id.to_s)
+      expect(saved.data_json["course"]).to eq(own_course.id.to_s)
     end
   end
 

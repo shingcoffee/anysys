@@ -4,7 +4,9 @@
 #
 # Expects nested params from the form submission:
 #   { "entity" => { "grade" => "A" },
-#     "assoc" => { "assoc_student_course" => { "course" => "12", "score" => "95" } } }
+#     "assoc" => { "200" => { "course" => "12", "score" => "95" } } }
+#
+# Bridge sections are keyed by the bridge entity's id (the fields' source_section).
 #
 # Returns structured result:
 #   { primary: { base_models: {}, entity: {...} },
@@ -73,22 +75,22 @@ class FormParamsRouter
       entity = find_bound_entity
       associations = entity&.associations_json || []
 
-      sections.filter_map do |section_name, _fields|
+      sections.filter_map do |section_key, _fields|
         assoc = associations.find do |a|
-          (a["bridge_entity_id"].present? && a["bridge_entity_id"].to_s == section_name.to_s) ||
-            find_bridge_entity_name(a) == section_name
+          a["bridge_entity_id"].present? && a["bridge_entity_id"].to_s == section_key.to_s
         end
         next unless assoc
 
-        target_entity = Entity.find_by(id: assoc["target_entity_id"])
-        bridge_entity = Entity.find_by(id: assoc["bridge_entity_id"])
+        target_entity = reachable_entities.find_by(id: assoc["target_entity_id"])
+        bridge_entity = Entity.where(customer_id: entity.customer_id, category: :bridge).find_by(id: assoc["bridge_entity_id"])
+        next unless bridge_entity
 
         {
-          section_key: slugify(section_name),
+          section_key: section_key.to_s,
           entity_name: target_entity&.name || assoc["target_entity_name"],
           entity_id: target_entity&.id,
-          bridge_entity_name: bridge_entity&.name || section_name,
-          bridge_entity_id: bridge_entity&.id
+          bridge_entity_name: bridge_entity.name,
+          bridge_entity_id: bridge_entity.id
         }
       end
     end
@@ -96,18 +98,10 @@ class FormParamsRouter
 
   def find_bound_entity
     entity_id = @config.dig("metadata", "entity_id")
-    Entity.find_by(id: entity_id) if entity_id
+    reachable_entities.find_by(id: entity_id) if entity_id
   end
 
-  def find_bridge_entity_name(assoc)
-    if assoc["bridge_entity_id"]
-      Entity.find_by(id: assoc["bridge_entity_id"])&.name
-    else
-      assoc["bridge_entity_name"]
-    end
-  end
-
-  def slugify(name)
-    SectionSlug.for(name)
+  def reachable_entities
+    Entity.where(customer_id: [@page.customer_id, nil].uniq)
   end
 end

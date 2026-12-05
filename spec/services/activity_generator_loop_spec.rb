@@ -33,7 +33,7 @@ RSpec.describe ActivityGenerator, "loop region execution" do
   # Deliberately put the exit edge before the body edge: order is not semantics.
   let(:edges) { [["start", "repeat"], ["repeat", "after"], ["repeat", "work"], ["work", "repeat"], ["after", "end"]] }
   let(:flowchart) do
-    instance_double(Flowchart, id: 901, name: "Loop Execution", customer_id: 1, shared?: false, customer_owned?: true, elements: elements,
+    instance_double(Flowchart, id: 901, uuid: SecureRandom.uuid, name: "Loop Execution", customer_id: 1, shared?: false, customer_owned?: true, elements: elements,
       connections: edges.each_with_index.map { |edge, i| { "id" => i.to_s, "from" => edge[0], "to" => edge[1], "matchValue" => edge[2] } })
   end
   let(:generator) { described_class.new(flowchart) }
@@ -60,7 +60,7 @@ RSpec.describe ActivityGenerator, "loop region execution" do
       ctx[:after_count] = (ctx[:after_count] || 0) + 1
       true
     end
-    signal, (result, _) = namespace.const_get(:LoopExecutionActivity).call([ctx, {}])
+    signal, (result, _) = namespace.const_get(described_class.activity_class_name(flowchart)).call([ctx, {}])
     [signal.to_h[:semantic], result]
   end
 
@@ -189,7 +189,7 @@ RSpec.describe ActivityGenerator, "loop region execution" do
     expect(code).to include("Output(Routes::Repeat::Done, :done)")
     expect(code).to include("Output(:success) => Id(:repeat)")
     namespace.module_eval(code)
-    canvas = namespace.const_get(:LoopExecutionActivity)::CANVAS
+    canvas = namespace.const_get(described_class.activity_class_name(flowchart))::CANVAS
     expect(canvas[:steps].values).to include("repeat", "work", "after")
     expect(canvas[:routes][:repeat][:done]).to be_present
   end
@@ -217,7 +217,7 @@ RSpec.describe ActivityGenerator, "loop region execution" do
     expect(code).not_to include("LoopBody")
     namespace.module_eval(code)
     ctx = {}
-    signal, (result, _) = namespace.const_get(:LoopExecutionActivity).call([ctx, {}])
+    signal, (result, _) = namespace.const_get(described_class.activity_class_name(flowchart)).call([ctx, {}])
     expect(signal.to_h[:semantic]).to eq(:success)
     expect(result[:_loop_iteration_count]).to eq(4)
     expect(result).not_to have_key(:_repeat)
@@ -332,9 +332,9 @@ RSpec.describe ActivityGenerator, "loop region execution" do
   end
 
   it "executes a subflow within the loop body with circuit flow options intact" do
-    child = instance_double(Flowchart, id: 1, name: "Loop Child", shared?: true, elements: [])
+    child = instance_double(Flowchart, id: 1, uuid: SecureRandom.uuid, name: "Loop Child", shared?: true, elements: [])
     allow(Flowchart).to receive(:find_by).with(id: 1).and_return(child)
-    stub_const("LoopChildActivity", Class.new(Trailblazer::Activity::Railway) do
+    stub_const(described_class.activity_class_name(child), Class.new(Trailblazer::Activity::Railway) do
       step task: ->((ctx, options), **) {
         ctx[:child_visits] = (ctx[:child_visits] || 0) + 1
         [Trailblazer::Activity::Right, [ctx, options]]

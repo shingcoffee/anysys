@@ -6,6 +6,7 @@ RSpec.describe ActivityGenerator do
   def build_flowchart(elements, connections, name: "TestFlow")
     instance_double(
       Flowchart,
+      uuid: SecureRandom.uuid,
       name: name,
       elements: elements,
       connections: connections,

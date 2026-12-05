@@ -14,6 +14,24 @@ RSpec.describe FlowchartRuntime::Batch do
     expect(ctx[:errors]).to include(I18n.t("flowchart_runtime.errors.batch_operation.entity_not_accessible"))
   end
 
+  it "batches the entity given by id, never one given by name, when two share a name" do
+    customer = create(:customer)
+    entity = create(:entity, customer: customer)
+    schema = [{ "name_slug" => "email", "type" => "String" }].to_json
+    first = create(:entity, customer: customer, name: "Booking", property_schema: schema)
+    twin = create(:entity, customer: customer, name: "Booking", property_schema: schema)
+    create(:entity_entry, :with_data, entity: first, customer: customer, entry_data: {})
+    2.times { create(:entity_entry, :with_data, entity: twin, customer: customer, entry_data: {}) }
+    ctx = { bound_entity: entity, customer_id: customer.id, errors: [], error_details: [] }
+
+    expect(described_class.run(ctx, source: EntityEntry.all, operation: "destroy_all", batch_size: 10, entity: "Booking"))
+      .to be(false)
+    expect(described_class.run(ctx, source: EntityEntry.all, operation: "destroy_all", batch_size: 10, entity: twin.id.to_s))
+      .to eq(2)
+    expect(EntityEntry.where(entity_id: twin.id).count).to eq(0)
+    expect(EntityEntry.where(entity_id: first.id).count).to eq(1)
+  end
+
   it "raises Error when the source cannot be ANDed with the tenant scope" do
     customer = create(:customer)
     entity = create(:entity, customer: customer)

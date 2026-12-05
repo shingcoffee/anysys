@@ -17,27 +17,16 @@ module FlowchartRuntime
 
     module_function
 
-    # @param id [Integer] entity primary key
+    # @param id [Integer, String] entity primary key; anything else (such as
+    #   an entity name) is never looked up
     # @param customer_id [Integer] the tenant executing the flowchart
     # @return [Entity]
     # @raise [Error] when the entity does not exist or is not reachable
     def find(id, customer_id:)
       raise Error, I18n.t("flowchart_actions.shared.errors.missing_customer_scope") if customer_id.nil?
 
-      entity = scope(customer_id).find_by(id: id)
-      return entity if entity
-
-      raise Error, I18n.t("flowchart_actions.shared.errors.entity_not_accessible", id: id)
-    end
-
-    # Like #find, but also takes the entity's name, which is what the
-    # assistant writes; the tenant's own entity wins over a shared one.
-    def named(value, customer_id:)
-      key = value.to_s.strip
-      return find(key, customer_id: customer_id) if key.match?(/\A\d+\z/)
-      raise Error, I18n.t("flowchart_actions.shared.errors.missing_customer_scope") if customer_id.nil?
-
-      entity = scope(customer_id).where(name: key).order(Arel.sql("customer_id IS NULL")).first
+      key = id.to_s.strip
+      entity = scope(customer_id).find_by(id: key) if key.match?(/\A[1-9]\d*\z/)
       return entity if entity
 
       raise Error, I18n.t("flowchart_actions.shared.errors.entity_not_accessible", id: key)

@@ -26,18 +26,18 @@ RSpec.describe "Operations API authorization and tenant isolation" do
   def seed_student!(customer, actor)
     domain = EntityDomain.find_by_name(customer.id, "Academics") ||
              create(:entity_domain, customer: customer, name: "Academics")
-    execute(
+    created = execute(
       "create_entity",
       { "domain" => domain.name, "entities" => [{ "name" => "Student", "attributes" => [{ "name" => "Title" }] }] },
       context_for(customer, actor)
     )
-    Entity.find_by!(customer_id: customer.id, name: "Student")
+    Entity.find(created.data["created"].first["id"])
   end
 
-  def update_input(name)
+  def update_input(entity)
     {
       "updates" => [{
-        "entity" => name,
+        "entity_id" => entity.id,
         "changes" => [{ "op" => "add_attribute", "attribute" => { "name" => "Notes", "html_type" => "textarea" } }]
       }]
     }
@@ -56,31 +56,29 @@ RSpec.describe "Operations API authorization and tenant isolation" do
   end
 
   it "does not let context customer B read or update customer A's entity" do
-    seed_student!(customer_a, admin_a)
-    create(:entity, customer: customer_b, name: "Other")
+    student = seed_student!(customer_a, admin_a)
+    create(:entity, customer: customer_b, name: "Student")
 
-    missing = execute("get_entity", { "entity" => "Student" }, context_for(customer_b, admin_b))
+    missing = execute("get_entity", { "entity_id" => student.id }, context_for(customer_b, admin_b))
     expect(missing.status).to eq("invalid")
-    expect(missing.violations.first.code).to eq("entity.not_found")
+    expect(missing.violations.first.code).to eq("entity.id_not_found")
 
-    update = execute("update_entity", update_input("Student"), context_for(customer_b, admin_b))
+    update = execute("update_entity", update_input(student), context_for(customer_b, admin_b))
     expect(update.status).to eq("invalid")
-    expect(update.violations.first.code).to eq("entity.not_found")
-    expect(Entity.find_by!(customer_id: customer_a.id, name: "Student").property_schema_json.map { |row| row["name_slug"] })
-      .not_to include("notes")
+    expect(update.violations.first.code).to eq("entity.id_not_found")
+    expect(student.reload.property_schema_json.map { |row| row["name_slug"] }).not_to include("notes")
   end
 
   it "returns proposal.not_pending when confirming another customer's invocation" do
-    seed_student!(customer_a, admin_a)
-    parked = execute("update_entity", update_input("Student"), context_for(customer_a, admin_a))
+    student = seed_student!(customer_a, admin_a)
+    parked = execute("update_entity", update_input(student), context_for(customer_a, admin_a))
     expect(parked.status).to eq("confirmation_required")
 
     outcome = confirm(parked.invocation, context_for(customer_b, admin_b))
     expect(outcome.status).to eq("invalid")
     expect(outcome.violations.first.code).to eq("proposal.not_pending")
     expect(parked.invocation.reload).to be_awaiting_confirmation
-    expect(Entity.find_by!(customer_id: customer_a.id, name: "Student").property_schema_json.map { |row| row["name_slug"] })
-      .not_to include("notes")
+    expect(student.reload.property_schema_json.map { |row| row["name_slug"] }).not_to include("notes")
   end
 
   it "forbids members and inactive actors" do
@@ -93,7 +91,7 @@ RSpec.describe "Operations API authorization and tenant isolation" do
 
     inactive = execute(
       "get_entity",
-      { "entity" => "Student" },
+      { "entity_id" => 1 },
       context_for(customer_a, inactive_a)
     )
     expect(inactive.status).to eq("forbidden")

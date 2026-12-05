@@ -230,7 +230,7 @@ RSpec.describe "Operations API assistant clarification" do
         "tool" => "update_entity",
         "arguments" => {
           "updates" => [{
-            "entity" => "Student",
+            "entity_id" => Entity.find_by!(customer_id: customer.id, name: "Student").id,
             "changes" => [{ "op" => "add_attribute", "attribute" => { "name" => "Notes", "html_type" => "textarea" } }]
           }]
         }

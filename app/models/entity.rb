@@ -209,10 +209,6 @@ class Entity < ApplicationRecord
       errors.copy!(failures)
     end
     restored
-  rescue ActiveRecord::RecordNotUnique
-    reload
-    errors.add(:name, :taken)
-    false
   end
 
   def associations_list

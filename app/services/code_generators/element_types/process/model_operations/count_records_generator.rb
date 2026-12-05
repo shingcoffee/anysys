@@ -8,7 +8,7 @@ module CodeGenerators
           EMPTY_CONDITIONS = { "type" => "group", "joins" => [], "conditions" => [] }.freeze
 
           generator_metadata do
-            description "Counts tenant-scoped rows of the page's bound entity, or of another entity named in entity (for example this member's Bookings). Use query_models to list rows and aggregate_query to sum or average a field. Writes a count, true/false existence, or grouped counts to resultVar. recordScope own keeps only the signed-in member's rows. Fails when onZero is fail and the count is 0, or when entity is not reachable from this customer."
+            description "Counts tenant-scoped rows of the page's bound entity, or of another entity whose id is in entity (for example this member's Bookings). Use query_models to list rows and aggregate_query to sum or average a field. Writes a count, true/false existence, or grouped counts to resultVar. recordScope own keeps only the signed-in member's rows. Fails when onZero is fail and the count is 0, or when entity is not reachable from this customer."
             category :model_operations
             version "3.2.0"
             presentation icon: "M7 20l4-16m2 16l4-16M6 9h14M4 15h14",
@@ -17,7 +17,7 @@ module CodeGenerators
 
           config_schema do
             reference :entity, source: :entities,
-              description: "Entity to count, by name or id (Bookings). Leave blank to use the page's bound entity. Must be reachable from this customer."
+              description: "Id of the entity to count (the Bookings entity's id, such as 12), never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
             conditions :conditions, default: EMPTY_CONDITIONS,
               description: "Filter rows before counting. leftOperand is an attribute slug (status, member) or row column (created_at, id). rightOperand is a literal (active) or a ctx path (ctx.model.status, ctx.current_user_id)."
             enum :resultAs, %w[count exists absent], default: "count",

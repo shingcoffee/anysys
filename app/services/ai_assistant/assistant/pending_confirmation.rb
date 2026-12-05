@@ -94,9 +94,9 @@ module AiAssistant
               operation = -> { valid_proposal?(proposal, conversation) ? yield(proposal) : nil }
               outcome = if proposal.is_a?(Hash) && proposal["kind"] == "operation"
                           conversation.customer.with_lock(&operation)
-                        else
+              else
                           operation.call
-                        end
+              end
               if confirmation_applied?(outcome)
                 consume_proposal!(target, generation)
                 changed_message = target
@@ -394,13 +394,11 @@ module AiAssistant
 
           targets.all? do |target|
             next false unless target.is_a?(Hash)
-            next false if target["id"].blank? || target["name"].blank? ||
-                          target["version_id"].blank?
+            next false if target["id"].blank? || target["version_id"].blank?
 
             record = records[target["id"].to_i]
             record &&
-              record.name == target["name"] &&
-              proposal.dig("document", "flowchart", "name").to_s == target["name"] &&
+              proposal.dig("document", "flowchart", "id") == record.id &&
               current_version_id(record).to_i == target["version_id"].to_i
           end
         end

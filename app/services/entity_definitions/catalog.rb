@@ -1,16 +1,17 @@
 # frozen_string_literal: true
 
 module EntityDefinitions
-  # Snapshot of live customer-owned entity definitions for the assistant
-  # prompt. Omits identity keys the persist path must not accept (id, shared,
-  # status, bridge ids) so a catalog echo can update by name.
+  # Snapshot of live customer-owned entity definitions in stored shape. Each
+  # document carries the entity's `id`, so an echo of it through Persist
+  # updates that entity; other entities are referenced by id. Keys the persist
+  # path must not accept (shared, status, bridge ids) are omitted.
   class Catalog
     def self.for_customer(customer_id)
       new(customer_id).documents
     end
 
-    def self.document_for(customer_id, name)
-      new(customer_id).document_named(name)
+    def self.document_for(customer_id, id)
+      new(customer_id).document_for(id)
     end
 
     def initialize(customer_id)
@@ -21,8 +22,8 @@ module EntityDefinitions
       scope.map { |entity| document(entity) }
     end
 
-    def document_named(name)
-      entity = scope.find_by(name: name)
+    def document_for(id)
+      entity = scope.find_by(id: id)
       entity && document(entity)
     end
 
@@ -37,6 +38,7 @@ module EntityDefinitions
 
     def document(entity)
       {
+        "id" => entity.id,
         "name" => entity.name,
         "display_label" => entity.display_label,
         "extended_model" => entity.extended_model,
@@ -62,8 +64,6 @@ module EntityDefinitions
       end
     end
 
-    # A choice list bound to another entity's entries is echoed by name;
-    # Persist turns the name back into the id, which keeps an echo lossless.
     def option_source_config(config)
       ChoiceList.to_prompt(config, names_by_id: entity_names)
     end
@@ -74,33 +74,29 @@ module EntityDefinitions
 
     def computed_config(entity, config)
       config = (config || {}).stringify_keys
-      if config["target_entity_name"].blank? && config["bridge_entity_id"].present?
-        config["target_entity_name"] = related_entity_name(entity, config["bridge_entity_id"])
+      if config["target_entity_id"].blank? && config["bridge_entity_id"].present?
+        config["target_entity_id"] = related_entity_id(entity, config["bridge_entity_id"])
       end
-      config.except("bridge_entity_id")
+      config.except("bridge_entity_id").compact
     end
 
     # Source direction: this entity owns the association. Target direction:
-    # the related entity owns it, so recover the name from the bridge's
-    # source participant (schema[0]).
-    def related_entity_name(entity, bridge_id)
+    # the related entity owns it, so it is the bridge's source participant
+    # (schema[0]).
+    def related_entity_id(entity, bridge_id)
       assoc = Array(entity.associations_list).find { |row| row["bridge_entity_id"].to_s == bridge_id.to_s }
-      return assoc["target_entity_name"] if assoc
+      return assoc["target_entity_id"] if assoc
 
       bridge = Entity.where(customer_id: @customer_id, category: :bridge).find_by(id: bridge_id.to_i)
-      return unless bridge
-
-      source_ref = Array(bridge.property_schema_json)[0]
-      return unless source_ref.is_a?(Hash)
-
-      Entity.where(customer_id: @customer_id).find_by(id: source_ref["entity_id"].to_i)&.name || source_ref["name"]
+      source_ref = Array(bridge&.property_schema_json)[0]
+      source_ref.is_a?(Hash) ? source_ref["entity_id"]&.to_i : nil
     end
 
     def associations_document(entity)
       Array(entity.associations_list).map do |assoc|
         extras = Array(assoc["additional_attributes"]).reject { |attr| attr["type"].to_s == Entity::ENTITY_REFERENCE_TYPE }
         {
-          "associated_entity_name" => assoc["target_entity_name"],
+          "associated_entity_id" => assoc["target_entity_id"],
           "display_field" => assoc["display_field"],
           "display_field_label" => assoc["display_field_label"],
           "additional_attributes" => extras

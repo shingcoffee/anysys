@@ -13,7 +13,7 @@ module CodeGenerators
           MISSING_OPS = %w[find update].freeze
 
           generator_metadata do
-            description "Finds, lists, counts, creates, or updates EntityEntry rows linked through a declared association on the source record (the other end of a Student-Course link, never the bridge rows). association is that target entity's name; a numeric id is also accepted. Use child_records to read or write the link rows and their own fields, and referenced_record to follow a reference field on the source. Reads association, operation, and modelVariable. Writes the related row(s) or count to resultVar. Create writes the target and a tenant-scoped bridge row. Fails as related_record.failed on resolver errors, or related_record.not_found when find/update onNotFound is fail and nothing matches."
+            description "Finds, lists, counts, creates, or updates EntityEntry rows linked through a declared association on the source record (the other end of a Student-Course link, never the bridge rows). association is that target entity's id. Use child_records to read or write the link rows and their own fields, and referenced_record to follow a reference field on the source. Reads association, operation, and modelVariable. Writes the related row(s) or count to resultVar. Create writes the target and a tenant-scoped bridge row. Fails as related_record.failed on resolver errors, or related_record.not_found when find/update onNotFound is fail and nothing matches."
             category :model_operations
             version "1.2.0"
             presentation icon: "M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1",
@@ -21,8 +21,8 @@ module CodeGenerators
           end
 
           config_schema do
-            reference :association, source: :entity_associations, required: true, example: "Course",
-                      description: "Name of the entity at the other end of the source record's declared association, such as Course. A numeric entity id is also accepted. Not the bridge/link entity."
+            reference :association, source: :entity_associations, required: true, example: 7,
+                      description: "Id of the entity at the other end of the source record's declared association, such as the Course entity's id 7. Never the entity's name, and not the bridge/link entity."
             enum :operation, %w[find create update list count], default: "find",
                  description: "find returns the first related row. list returns rows. count returns an integer. create writes a target and a bridge row. update assigns and saves the first match."
             input :modelVariable, default: "model",
@@ -140,11 +140,11 @@ module CodeGenerators
             context.is_a?(Hash) ? (context[:bound_entity] || context["bound_entity"]) : nil
           end
 
-          # The association's target, given by id or by entity name.
           def association_target(source, association)
             ids = Array(source.try(:associations_list)).map { |row| row["target_entity_id"].to_s }
-            targets = Entity.where(id: ids)
-            association.match?(/\A\d+\z/) ? targets.find_by(id: association) : targets.find_by(name: association)
+            return unless association.match?(/\A[1-9]\d*\z/) && ids.include?(association)
+
+            Entity.where(customer_id: [source.try(:customer_id), nil].uniq).find_by(id: association)
           end
 
           def present_entity(entity)

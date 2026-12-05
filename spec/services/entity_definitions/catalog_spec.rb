@@ -6,7 +6,7 @@ RSpec.describe EntityDefinitions::Catalog do
   let_it_be(:customer) { create(:customer) }
   let_it_be(:other) { create(:customer) }
 
-  it "returns definition-shaped documents without identity or bridge ids" do
+  it "returns definition-shaped documents carrying each entity's id, without bridge ids" do
     target = create(:entity, customer: customer, name: "Course",
                     property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
     source = create(:entity, customer: customer, name: "Student")
@@ -24,17 +24,17 @@ RSpec.describe EntityDefinitions::Catalog do
     names = docs.map { |row| row["name"] }
     expect(names).to contain_exactly("Course", "Student")
     student = docs.find { |row| row["name"] == "Student" }
-    expect(student).not_to have_key("id")
+    expect(student["id"]).to eq(source.id)
     expect(student).not_to have_key("shared")
     assoc = student["associations"].first
-    expect(assoc["associated_entity_name"]).to eq("Course")
+    expect(assoc["associated_entity_id"]).to eq(target.id)
     expect(assoc).not_to have_key("bridge_entity_id")
-    expect(assoc).not_to have_key("target_entity_id")
+    expect(assoc).not_to have_key("target_entity_name")
   end
 
-  # An echo has to be able to round-trip: the model is shown a name and Persist
-  # turns that name back into the id, so an id never has to reach the prompt.
-  it "echoes a dynamic choice list by entity name rather than by id" do
+  # An echo has to be able to round-trip: names repeat, so the binding is
+  # echoed as the id Persist stores.
+  it "echoes a dynamic choice list by entity id" do
     course = create(:entity, customer: customer, name: "Course",
                     property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
     create(
@@ -57,8 +57,7 @@ RSpec.describe EntityDefinitions::Catalog do
                             .find { |row| row["name"] == "Enrollment" }
                             .dig("property_schema", 0, "config")
 
-    expect(config["options_entity_name"]).to eq("Course")
-    expect(config).not_to have_key("entity_id")
+    expect(config).to eq("options_source" => "entity_entries", "entity_id" => course.id.to_s, "label_field" => "title")
   end
 
   it "drops a dangling entity_id instead of leaking it" do
@@ -82,7 +81,7 @@ RSpec.describe EntityDefinitions::Catalog do
     expect(config).to eq("options_source" => "entity_entries")
   end
 
-  it "echoes target_entity_name for a computed attribute in the source direction" do
+  it "echoes target_entity_id for a computed attribute in the source direction" do
     target = create(:entity, customer: customer, name: "Course",
                     property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
     source = create(:entity, customer: customer, name: "Student")
@@ -109,11 +108,11 @@ RSpec.describe EntityDefinitions::Catalog do
                             .find { |row| row["name"] == "Student" }
                             .dig("property_schema", 0, "config")
 
-    expect(config["target_entity_name"]).to eq("Course")
+    expect(config["target_entity_id"]).to eq(target.id)
     expect(config).not_to have_key("bridge_entity_id")
   end
 
-  it "echoes target_entity_name for a computed attribute in the target direction" do
+  it "echoes target_entity_id for a computed attribute in the target direction" do
     target = create(:entity, customer: customer, name: "Course",
                     property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
     source = create(:entity, customer: customer, name: "Student")
@@ -143,8 +142,16 @@ RSpec.describe EntityDefinitions::Catalog do
                             .find { |row| row["name"] == "Course" }
                             .dig("property_schema", 1, "config")
 
-    expect(config["target_entity_name"]).to eq("Student")
+    expect(config["target_entity_id"]).to eq(source.id)
     expect(config).not_to have_key("bridge_entity_id")
+  end
+
+  it "finds one document by id, and none for another tenant's entity" do
+    mine = create(:entity, customer: customer, name: "Student")
+    foreign = create(:entity, customer: other, name: "Student")
+
+    expect(described_class.document_for(customer.id, mine.id)["id"]).to eq(mine.id)
+    expect(described_class.document_for(customer.id, foreign.id)).to be_nil
   end
 
   it "leaves an attribute without config alone rather than adding an empty one" do

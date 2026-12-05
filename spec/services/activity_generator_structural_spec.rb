@@ -7,6 +7,7 @@ RSpec.describe ActivityGenerator, "retained structural semantics" do
     instance_double(
       Flowchart,
       id: 999_999,
+      uuid: SecureRandom.uuid,
       name: name,
       elements: elements,
       connections: connections,
@@ -155,14 +156,14 @@ RSpec.describe ActivityGenerator, "retained structural semantics" do
     ])
 
     code = described_class.new(parent).generate
-    expect(code).to include("step Subprocess(MappedChildActivity)")
+    expect(code).to include("step Subprocess(#{described_class.activity_class_name(target)})")
     expect(code).not_to include("In()")
     expect(code).not_to include("Out()")
     expect { RubyVM::InstructionSequence.compile(code) }.not_to raise_error
 
-    Object.send(:remove_const, :MappedChildActivity) if Object.const_defined?(:MappedChildActivity)
-    Object.const_set(
-      :MappedChildActivity,
+    namespace = Module.new
+    namespace.const_set(
+      described_class.activity_class_name(target),
       Class.new(Trailblazer::Activity::Railway) do
         step :copy_result
 
@@ -172,14 +173,10 @@ RSpec.describe ActivityGenerator, "retained structural semantics" do
         end
       end
     )
-    Object.send(:remove_const, :MappedParentActivity) if Object.const_defined?(:MappedParentActivity)
-    eval(code) # rubocop:disable Security/Eval
+    namespace.module_eval(code)
 
-    _signal, (ctx, _) = MappedParentActivity.call([{ order_id: "42" }, {}])
+    _signal, (ctx, _) = namespace.const_get(described_class.activity_class_name(parent)).call([{ order_id: "42" }, {}])
     expect(ctx[:child_result]).to eq("child-42")
-  ensure
-    Object.send(:remove_const, :MappedParentActivity) if Object.const_defined?(:MappedParentActivity)
-    Object.send(:remove_const, :MappedChildActivity) if Object.const_defined?(:MappedChildActivity)
   end
 
   it "rejects every removed structural type before adversarial source can be emitted" do

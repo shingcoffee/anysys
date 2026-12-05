@@ -3,9 +3,9 @@
 module Operations
   class GetEntity < Base
     key "get_entity"
-    version 1
+    version 2
     title "Get entity"
-    summary "Read one customer-owned, active, non-bridge entity in the public vocabulary. Call this before update_entity. Shared entities, bridges, and trash are not returned."
+    summary "Read one customer-owned, active, non-bridge entity by id in the public vocabulary. Call this before update_entity. Shared entities, bridges, and trash are not returned."
     schema "get_entity.json"
     shared_defs "entity.defs.json"
     vocabulary EntityDefinitions::Api::Vocabulary
@@ -14,13 +14,13 @@ module Operations
     register!
 
     def validate(input)
-      name = input["entity"].to_s
-      target = EntityDefinitions::Api::SemanticValidator.locate(customer: context.customer, name: name)
-      Array.wrap(target.violation(name: name, pointer: "/entity"))
+      id = input["entity_id"]
+      target = EntityDefinitions::Api::SemanticValidator.locate(customer: context.customer, id: id)
+      Array.wrap(target.violation(id: id, pointer: "/entity_id"))
     end
 
     def perform(input)
-      entity = Entity.where(customer_id: context.customer.id).non_bridge.find_by!(name: input["entity"])
+      entity = Entity.where(customer_id: context.customer.id).non_bridge.find(input["entity_id"])
       mapper = EntityDefinitions::Api::Mapper.new(customer: context.customer)
       Outcome.succeeded(
         operation: self.class.key,

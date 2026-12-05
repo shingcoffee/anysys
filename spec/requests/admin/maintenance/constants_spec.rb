@@ -6,6 +6,8 @@ RSpec.describe "Admin::Maintenance::Constants index", type: :request do
   include_context "as admin"
   let(:guard_path) { "/#{customer.id}/admin/maintenance/constants" }
 
+  let!(:c1) { create(:constant, name: "Color", customer: customer) }
+
   it_behaves_like "an admin-guarded GET"
   it_behaves_like "an admin-guarded request", :post
 
@@ -15,7 +17,6 @@ RSpec.describe "Admin::Maintenance::Constants index", type: :request do
     it_behaves_like "an admin-guarded GET"
   end
 
-  let!(:c1) { create(:constant, name: "Color", customer: customer) }
 
   describe "GET show — auth guards" do
     let(:guard_path) { "/#{customer.id}/admin/maintenance/constants/#{c1.id}" }
@@ -418,9 +419,21 @@ RSpec.describe "Admin::Maintenance::Constants — JSON format branches", type: :
       expect(response).to have_http_status(:created)
       expect(response.parsed_body["name"]).to eq("NewConst")
     end
+
+    it "creates a second constant with a name the tenant already uses" do
+      create(:constant, :customer_specific, name: "NewConst", customer: customer)
+
+      expect {
+        post "/#{customer.id}/admin/maintenance/constants.json",
+             params: { constant: { name: "NewConst", options: %w[X Y] } }
+      }.to change(Constant, :count).by(1)
+
+      expect(response).to have_http_status(:created)
+      expect(Constant.where(customer_id: customer.id, name: "NewConst").count).to eq(2)
+    end
   end
 
-  # create.json — failure (duplicate name within same tenant)
+  # create.json — failure (blank name)
   describe "POST create.json — invalid params" do
     it "returns 422 with errors" do
       post "/#{customer.id}/admin/maintenance/constants.json",

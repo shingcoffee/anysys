@@ -87,7 +87,8 @@ RSpec.describe EntityFieldOrganizer do
           expect(assoc[:entity_name]).to eq('Course')
           expect(assoc[:entity_id]).to eq(target_entity.id)
           expect(assoc[:bridge_entity_id]).to eq(bridge_entity.id)
-          expect(assoc[:bridge_entity_name]).to eq('assoc_student_course')
+          expect(assoc[:entity_display_label]).to eq(target_entity.display_label)
+          expect(assoc).not_to have_key(:bridge_entity_name)
           # Bridge fields include EntityReference ref to target + own fields,
           # but exclude EntityReference ref to source (auto-populated)
           expect(assoc[:bridge_fields].length).to eq(2)

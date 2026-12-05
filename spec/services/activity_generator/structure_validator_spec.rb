@@ -24,14 +24,11 @@ RSpec.describe ActivityGenerator::StructureValidator do
 
   # Errors from validating the per-describe `elements`/`connections` graph,
   # driven by a real Kahn topo-sort provider.
-  let(:validator_options) { {} }
-
   subject(:errors) do
     described_class.new(
       elements,
       connections,
-      topological_order_provider: make_provider(elements, connections),
-      **validator_options
+      topological_order_provider: make_provider(elements, connections)
     ).call
   end
 
@@ -44,6 +41,13 @@ RSpec.describe ActivityGenerator::StructureValidator do
         build_element(id: "s1", type: "start"),
         build_element(id: "p1", type: "process", label: "Do Work"),
         build_element(id: "e1", type: "end")
+      ]
+    end
+
+    let(:connections) do
+      [
+        build_connection(from: "s1", to: "p1"),
+        build_connection(from: "p1", to: "e1")
       ]
     end
 
@@ -78,6 +82,13 @@ RSpec.describe ActivityGenerator::StructureValidator do
         ]
       end
 
+      let(:connections) do
+        [
+          build_connection(from: "s1", to: "e1"),
+          build_connection(from: "e1", to: "p1")
+        ]
+      end
+
       describe "decision topology" do
         let(:elements) do
           [
@@ -97,24 +108,13 @@ RSpec.describe ActivityGenerator::StructureValidator do
           expect(errors).to include("Decision element 'Route' requires at least two outgoing connections")
         end
       end
-      let(:connections) do
-        [
-          build_connection(from: "s1", to: "e1"),
-          build_connection(from: "e1", to: "p1")
-        ]
-      end
+
 
       it "rejects outgoing connections from terminal End elements" do
         expect(errors).to include("End element 'End' must not have outgoing connections")
       end
     end
 
-    let(:connections) do
-      [
-        build_connection(from: "s1", to: "p1"),
-        build_connection(from: "p1", to: "e1")
-      ]
-    end
 
     it "returns an empty error array for a well-formed graph" do
       expect(errors).to be_empty
@@ -306,152 +306,6 @@ RSpec.describe ActivityGenerator::StructureValidator do
     it "accumulates both Missing Start and Missing End when graph is empty" do
       expect(errors).to include("Missing Start element")
       expect(errors).to include("Missing End element")
-    end
-  end
-
-  # -----------------------------------------------------------------------
-  # Class-name collision with a targeted sub-flow (B5)
-  # -----------------------------------------------------------------------
-  describe "class name collision with a subflow" do
-    let(:parent) { instance_double("Flowchart", id: 11, name: "enrol student") }
-    let(:child) { instance_double("Flowchart", id: 22, name: "Enrol Student") }
-    let(:elements) do
-      [
-        build_element(id: "s1", type: "start"),
-        {
-          "id" => "sf1",
-          "type" => "subflow",
-          "label" => "Child flow",
-          "properties" => { "flowchartId" => child.id }
-        },
-        build_element(id: "e1", type: "end")
-      ]
-    end
-    let(:connections) do
-      [
-        build_connection(from: "s1", to: "sf1"),
-        build_connection(from: "sf1", to: "e1")
-      ]
-    end
-    let(:validator_options) do
-      {
-        flowchart: parent,
-        subflow_lookup: ->(id) { id.to_s == child.id.to_s ? child : nil }
-      }
-    end
-
-    it "reports class_name_collision when the parent class name equals a sub-flow's" do
-      expect(errors).to include(
-        I18n.t("maint_core.flowcharts.structure_errors.class_name_collision", name: "EnrolStudentActivity")
-      )
-    end
-
-    it "uses the zh-CN class_name_collision wording" do
-      I18n.with_locale(:"zh-CN") do
-        expect(errors).to include(
-          I18n.t("maint_core.flowcharts.structure_errors.class_name_collision", name: "EnrolStudentActivity", locale: :"zh-CN")
-        )
-      end
-    end
-
-    context "when the targeted sub-flow derives a different class name" do
-      let(:child) { instance_double("Flowchart", id: 22, name: "validate user") }
-
-      it "does not report class_name_collision" do
-        expect(errors.grep(/collides with a sub-flow/)).to be_empty
-      end
-    end
-
-    context "when flowchart is given without subflow_lookup" do
-      let(:validator_options) { { flowchart: parent } }
-
-      it "does not run the collision check and does not query Flowchart" do
-        expect(Flowchart).not_to receive(:find_by)
-        expect(errors.grep(/collides with a sub-flow/)).to be_empty
-      end
-    end
-
-    context "when the lookup returns nil" do
-      let(:validator_options) do
-        { flowchart: parent, subflow_lookup: ->(_id) { nil } }
-      end
-
-      it "does not report class_name_collision for an inaccessible or cross-tenant subflow" do
-        expect(errors.grep(/collides with a sub-flow/)).to be_empty
-      end
-    end
-  end
-
-  describe "sibling subflow class name collision" do
-    let(:parent) { instance_double("Flowchart", id: 11, name: "Parent Flow") }
-    let(:helper) { instance_double("Flowchart", id: 22, name: "Helper") }
-    let(:helper_lc) { instance_double("Flowchart", id: 33, name: "helper") }
-    let(:elements) do
-      [
-        build_element(id: "s1", type: "start"),
-        {
-          "id" => "sf1",
-          "type" => "subflow",
-          "label" => "First",
-          "properties" => { "flowchartId" => helper.id }
-        },
-        {
-          "id" => "sf2",
-          "type" => "subflow",
-          "label" => "Second",
-          "properties" => { "flowchartId" => helper_lc.id }
-        },
-        build_element(id: "e1", type: "end")
-      ]
-    end
-    let(:connections) do
-      [
-        build_connection(from: "s1", to: "sf1"),
-        build_connection(from: "sf1", to: "sf2"),
-        build_connection(from: "sf2", to: "e1")
-      ]
-    end
-    let(:validator_options) do
-      {
-        flowchart: parent,
-        subflow_lookup: ->(id) {
-          { helper.id.to_s => helper, helper_lc.id.to_s => helper_lc }[id.to_s]
-        }
-      }
-    end
-
-    it "reports class_name_collision when two distinct children derive the same class name" do
-      expect(errors).to include(
-        I18n.t("maint_core.flowcharts.structure_errors.class_name_collision", name: "HelperActivity")
-      )
-    end
-
-    context "when both subflows reference the same child flowchart" do
-      let(:elements) do
-        [
-          build_element(id: "s1", type: "start"),
-          {
-            "id" => "sf1",
-            "type" => "subflow",
-            "label" => "First",
-            "properties" => { "flowchartId" => helper.id }
-          },
-          {
-            "id" => "sf2",
-            "type" => "subflow",
-            "label" => "Second",
-            "properties" => { "flowchartId" => helper.id }
-          },
-          build_element(id: "e1", type: "end")
-        ]
-      end
-      let(:validator_options) do
-        { flowchart: parent, subflow_lookup: ->(id) { id.to_s == helper.id.to_s ? helper : nil } }
-      end
-
-      it "does not report class_name_collision" do
-        expect(errors.grep(/collides with a sub-flow/)).to be_empty
-      end
     end
   end
 

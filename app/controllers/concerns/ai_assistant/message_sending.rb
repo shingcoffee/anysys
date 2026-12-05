@@ -21,7 +21,8 @@ module AiAssistant
         body: message_params[:body],
         images: Array(message_params[:images]),
         conversation_id: message_params[:conversation_id],
-        proposal_message_id: message_params[:proposal_message_id]
+        proposal_message_id: message_params[:proposal_message_id],
+        mentions: message_params[:mentions]
       )
 
       if result.success?
@@ -36,7 +37,7 @@ module AiAssistant
     # Surfaces that cannot upload (the desktop client posts typed text only)
     # narrow this.
     def message_params
-      @message_params ||= params.permit(:body, :conversation_id, :proposal_message_id, images: [])
+      @message_params ||= params.permit(:body, :conversation_id, :proposal_message_id, :mentions, images: [])
     end
   end
 end

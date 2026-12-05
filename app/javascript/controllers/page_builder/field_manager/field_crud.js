@@ -44,6 +44,7 @@ export const FieldCrudMixin = {
       source: data.source || null,
       source_section: data.sourceSection || null
     }
+    if (data.sourceSectionLabel) field.source_section_label = data.sourceSectionLabel
 
     if (isLayout) {
       field.content = this.c.layoutDefaultContentsValue[data.type] || layoutDefaults.content || ""
@@ -137,6 +138,7 @@ export const FieldCrudMixin = {
       htmlType: element.dataset.propertyHtmlType,
       source: element.dataset.source || null,
       sourceSection: element.dataset.sourceSection || null,
+      sourceSectionLabel: element.dataset.sourceSectionLabel || null,
       options: element.dataset.fieldOptions ? JSON.parse(element.dataset.fieldOptions) : null,
       dynamicOptions: element.dataset.dynamicOptions ? JSON.parse(element.dataset.dynamicOptions) : null
     }
@@ -197,6 +199,7 @@ export const FieldCrudMixin = {
         htmlType: htmlType,
         source: item.dataset.source || null,
         sourceSection: item.dataset.sourceSection || null,
+        sourceSectionLabel: item.dataset.sourceSectionLabel || null,
         options: item.dataset.fieldOptions ? JSON.parse(item.dataset.fieldOptions) : null,
         dynamicOptions: item.dataset.dynamicOptions ? JSON.parse(item.dataset.dynamicOptions) : null
       }))
@@ -211,7 +214,7 @@ export const FieldCrudMixin = {
     if (sectionId.startsWith("bridge-")) {
       const sourceSection = newFields[0].source_section
       if (sourceSection) {
-        this._ensureSectionHeaderInFields(sourceSection)
+        this._ensureSectionHeaderInFields(sourceSection, newFields[0].source_section_label)
       }
     }
 
@@ -492,31 +495,34 @@ export const FieldCrudMixin = {
   },
 
   // Check if a section header already exists for an associated source section
-  // in the current page fields; if not, insert one at the correct position.
-  _ensureSectionHeaderInFields(sectionName) {
+  // (keyed by bridge entity id) in the current page fields; if not, insert one
+  // at the correct position, labelled with the section's display label.
+  _ensureSectionHeaderInFields(sectionKey, sectionLabel = null) {
     const fields = this.c.currentPage.fields
     const hasHeader = fields.some(f =>
       f.field_type === "section" &&
       f.property_type === "layout" &&
       f.source === "bridge" &&
-      f.source_section === sectionName
+      f.source_section === sectionKey
     )
     if (hasHeader) return
 
+    const label = sectionLabel || sectionKey
     const header = {
       id: `section_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       field_type: "section",
-      property_slug: sectionName.toLowerCase().replace(/\s+/g, '_'),
+      property_slug: label.toLowerCase().replace(/\s+/g, '_'),
       property_type: "layout",
-      label: sectionName,
+      label: label,
       placeholder: "",
       help_text: "",
       required: false,
       width: "full",
       order: 0,
       source: "bridge",
-      source_section: sectionName
+      source_section: sectionKey
     }
+    if (sectionLabel) header.source_section_label = sectionLabel
 
     // Insert at end (fields will follow via _insertFieldInSourceOrder)
     fields.push(header)

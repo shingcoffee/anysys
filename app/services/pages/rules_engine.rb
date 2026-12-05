@@ -38,10 +38,10 @@ module Pages
       @field_slug_map = fields.each_with_object({}) do |f, map|
         next unless f["id"].present? && f["property_slug"].present?
         prefix = case f["source"]
-                 when "base_model" then "base.#{SectionSlug.for(f['source_section'])}."
-                 when "bridge" then "assoc.#{SectionSlug.for(f['source_section'])}."
-                 else ""
-                 end
+        when "base_model" then "base.#{SectionSlug.for(f['source_section'])}."
+        when "bridge" then "assoc.#{f['source_section']}."
+        else ""
+        end
         map[f["id"]] = "#{prefix}#{f['property_slug']}"
       end
     end

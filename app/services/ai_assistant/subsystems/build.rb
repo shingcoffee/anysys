@@ -11,8 +11,8 @@ module AiAssistant
     # - entities: the model designs the entities the flows need
     #   (AuthorEntities);
     # - pages: every journey's pages and draft journey (AssembleJourney);
-    # - processing / binding: writes the processing each step needs and sets
-    #   its page to use it;
+    # - processing / binding: writes the processing each step needs, a few
+    #   steps at once, and sets its page to use it;
     # - launch / report: launches what is ready and reports in the
     #   conversation.
     # Results are saved after every item, so a resumed or re-run build skips
@@ -22,8 +22,11 @@ module AiAssistant
       LOG_TAG = "[ai_assistant.subsystem_build]"
       STAGES = AiAssistant::SubsystemBuild::STAGES
       NEED_BUDGET = 4
+      # Each thread holds a database connection while it queries; the pool in
+      # config/database.yml leaves room for them.
+      PARALLEL_NEEDS = 3
       DONE = %w[created skipped failed].freeze
-      RETRY_WAITS = [1.minute, 5.minutes, 15.minutes].freeze
+      RETRY_WAITS = [15.seconds, 1.minute, 3.minutes].freeze
 
       def self.call(...) = new(...).call
 
@@ -33,6 +36,9 @@ module AiAssistant
         @build = build
         @chat = chat
         @results = build.results_json.deep_dup
+        # Held for every write while needs run on several threads: SQLite
+        # takes one write at a time, and a checkpoint saves every need's state.
+        @lock = Monitor.new
       end
 
       def call
@@ -136,7 +142,8 @@ module AiAssistant
       end
 
       def preflight
-        fresh = flows.objects.count { |object| !Entity.where(customer_id: [customer.id, nil]).where("LOWER(name) = ?", object["name"].to_s.squish.downcase).exists? }
+        known = Entity.where(customer_id: [customer.id, nil]).non_bridge.where(id: flows.objects.filter_map { |object| object["entity_id"] }).pluck(:id)
+        fresh = flows.objects.count { |object| !known.include?(object["entity_id"]) }
         Preflight.call(customer: customer,
                        plan: Preflight::Plan.new(entities: fresh, pages: flows.page_count, logins: brief.logins?, signup: brief.signup?))
       end
@@ -159,23 +166,38 @@ module AiAssistant
         { "id" => result.journey.id, "name" => result.journey.name, "pages" => result.pages, "first_action_key" => result.first_action_key }
       end
 
+      # Each need writes its own page's processing from the flows, never from
+      # another need's, so several are written at once. Questions keep the
+      # needs' order whichever finishes first.
       def run_processing
-        questions = []
-        needs.each do |need|
+        asked = {}
+        pending = needs.each_with_index.filter_map do |need, index|
           state = processing[need["name"]] ||= {}
-          next if DONE.include?(state["status"])
-
-          author(need, state, questions)
-          return :halt unless checkpoint!
+          [need, state, index] unless DONE.include?(state["status"])
         end
+        load_shared_records
+        finished = Fanout.call(pending, threads: PARALLEL_NEEDS) do |need, state, index|
+          questions = author(need, state)
+          @lock.synchronize { asked[index] = questions }
+          checkpoint!
+        end
+        return :halt unless finished
+
+        questions = asked.sort.flat_map(&:last)
         pause!(questions) if questions.any?
       rescue ModelCall::Unavailable
+        questions = asked.sort.flat_map(&:last)
         raise if questions.empty?
 
         # A need marked asking whose questions were never posted would count
         # as asked twice on a retry, so post them; the failed need runs again
         # once the admin answers.
         pause!(questions)
+      end
+
+      # Loaded before the needs' threads start, so they only read them.
+      def load_shared_records
+        [conversation.customer, conversation.user, customer, @build.user]
       end
 
       def run_binding
@@ -236,41 +258,51 @@ module AiAssistant
       # only the platform owner sees.
       def owner_view? = FlowchartVisibility.allowed?(@build.user)
 
-      def author(need, state, questions)
+      # The questions the need asks the admin now, if any.
+      def author(need, state)
         page = target_page(need)
-        return state.replace("status" => "failed", "errors" => [I18n.t("ai_assistant.subsystems.build.page_missing")]) unless page
+        unless page
+          settle(state, "status" => "failed", "errors" => [I18n.t("ai_assistant.subsystems.build.page_missing")])
+          return []
+        end
 
-        result = AuthorProcessing.call(build: @build, need: need, page: page, chat: chat(NEED_BUDGET), resumed: state["writing"] == true,
-                                       before_write: -> { writing!(state) })
+        result = AuthorProcessing.call(build: @build, need: need, page: page, chat: chat(NEED_BUDGET), written_id: state["flowchart_id"],
+                                       write_lock: @lock, on_write: ->(id) { written!(state, id) })
         case result.status
         when :created
-          state.replace("status" => "created", "flowchart_id" => result.flowchart.id, "page" => page.name,
-                        "needs_setup" => result.needs_setup)
+          settle(state, "status" => "created", "flowchart_id" => result.flowchart.id, "page" => page.name, "needs_setup" => result.needs_setup)
         when :questions
-          asked(need, state, result.questions, questions)
+          return asked(need, state, result.questions)
         else
-          state.replace("status" => "failed", "page" => page.name, "errors" => result.errors)
+          settle(state, "status" => "failed", "page" => page.name, "errors" => result.errors)
         end
+        []
       end
 
-      # Recorded just before the need's processing is written, so a re-run
-      # after a worker died mid-write rewrites what it left in place.
-      def writing!(state)
-        state["writing"] = true
-        checkpoint!
+      def settle(state, values) = @lock.synchronize { state.replace(values) }
+
+      # Recorded in the transaction that writes the need's processing, so a
+      # re-run after a worker died right after the write rewrites that
+      # flowchart in place.
+      def written!(state, id)
+        @lock.synchronize do
+          state["flowchart_id"] = id
+          checkpoint!
+        end
       end
 
       # One round of questions per need: asking again after the admin
       # answered leaves it out rather than looping.
-      def asked(need, state, asked_now, questions)
+      def asked(need, state, asked_now)
         if state["status"] == "asking"
-          return state.replace("status" => "skipped", "missing" => asked_now.map { |question| question["prompt"] })
+          settle(state, "status" => "skipped", "missing" => asked_now.map { |question| question["prompt"] })
+          return []
         end
 
-        state.replace("status" => "asking")
-        questions.concat(asked_now.map do |question|
+        settle(state, "status" => "asking")
+        asked_now.map do |question|
           question.merge("prompt" => I18n.t("ai_assistant.subsystems.build.question_prompt", name: need["name"], prompt: question["prompt"]))
-        end)
+        end
       end
 
       def bind(need, state)
@@ -344,10 +376,12 @@ module AiAssistant
       # Every write is conditional on the build still running, so a cancel
       # that lands between two items is never overwritten.
       def checkpoint!(stage: @build.stage)
-        changed = AiAssistant::SubsystemBuild.unscoped.where(id: @build.id, status: "running")
-                                             .update_all(stage: stage, results: @results, updated_at: Time.current)
-        mirror(stage: stage, results: @results)
-        changed == 1
+        @lock.synchronize do
+          changed = AiAssistant::SubsystemBuild.unscoped.where(id: @build.id, status: "running")
+                                               .update_all(stage: stage, results: @results, updated_at: Time.current)
+          mirror(stage: stage, results: @results)
+          changed == 1
+        end
       end
 
       def finish!(status, questions: [])

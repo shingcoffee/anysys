@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_23_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_100300) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -521,10 +521,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_120000) do
     t.string "name", null: false
     t.json "options", default: []
     t.datetime "updated_at", null: false
-    t.index ["customer_id", "name"], name: "index_constants_on_customer_id_and_name_for_customer_specific", unique: true, where: "customer_id IS NOT NULL"
     t.index ["customer_id"], name: "index_constants_on_customer_id"
     t.index ["name"], name: "index_constants_on_name"
-    t.index ["name"], name: "index_constants_on_name_for_shared", unique: true, where: "customer_id IS NULL"
   end
 
   create_table "customer_feature_modules", force: :cascade do |t|

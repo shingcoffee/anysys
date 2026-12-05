@@ -20,7 +20,7 @@ module CodeGenerators
             input :sourceVariable, required: true, example: "items",
               description: "Ctx path holding the source relation or collection (items). ANDed with the tenant-scoped entity so another customer's rows cannot be written."
             reference :entity, source: :entities,
-              description: "Entity whose rows are batched, by name or id. Leave blank to use the page's bound entity. Must be reachable from this customer."
+              description: "Id of the entity whose rows are batched, never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
             enum :operationType, %w[find_each in_batches each_batch update_all destroy_all], default: "find_each",
               description: "find_each (default) and in_batches yield each record to stepBody. each_batch yields a relation. update_all assigns fieldAssignments through Entries.save. destroy_all deletes through Entries.destroy."
             integer :batchSize, min: 1, max: 10_000, default: 1000,

@@ -77,6 +77,11 @@
           "maxLength": 300,
           "description": "What one record of it stands for in the real world."
         },
+        "entity_id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Id of an entity the workspace already has, from the list given, when this object is that same thing. Leave out for a new object. The object keeps its name in this document."
+        },
         "person": {
           "type": "boolean",
           "default": false,

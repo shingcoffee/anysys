@@ -302,6 +302,50 @@ RSpec.describe AiAssistant::Assistant::PendingConfirmation do
     end
   end
 
+  describe "flowchart proposals" do
+    let!(:target) { create(:flowchart, :simple, customer: customer, name: "Create Student") }
+    let!(:twin) { create(:flowchart, :simple, customer: customer, name: "Create Student") }
+
+    def flowchart_proposal(record, document_id: record.id)
+      document = flowchart_document.deep_dup
+      document["flowchart"]["id"] = document_id
+      described_class.build(kind: "flowchart", document: document, customer: customer, record: record)
+    end
+
+    it "approves the flowchart the proposal was parked for, by its id" do
+      park!(flowchart_proposal(target))
+
+      result, = consume_confirmation { |stored| stored }
+
+      expect(result.dig("document", "flowchart", "id")).to eq(target.id)
+      expect(result["targets"].map { |row| row["id"] }).to eq([target.id])
+    end
+
+    it "refuses a proposal whose document names another flowchart with the same name" do
+      park!(flowchart_proposal(target, document_id: twin.id))
+      applied = false
+
+      consume_confirmation { applied = true }
+
+      expect(applied).to be(false)
+    end
+
+    it "refuses a proposal once its flowchart changed underneath it" do
+      parked = park!(flowchart_proposal(target))
+      configuration = target.configuration_json
+      configuration["elements"].first["label"] = "Edited concurrently"
+      target.assistant_version_write = true
+      target.update!(configuration: configuration.to_json)
+      expect(target.reload.current_line_head_version_id)
+        .not_to eq(parked.metadata_json.dig("pending_confirmation", "targets", 0, "version_id"))
+      applied = false
+
+      consume_confirmation { applied = true }
+
+      expect(applied).to be(false)
+    end
+  end
+
   describe "the plan is display only" do
     it "accepts a proposal whose plan has been rewritten" do
       parked = proposal.merge(
@@ -819,4 +863,3 @@ RSpec.describe AiAssistant::Assistant::PendingConfirmation do
     end
   end
 end
-

@@ -9,11 +9,11 @@ module EntityDefinitions
       SELECTION_TYPES = HtmlTypeOptions::SELECTION_TYPES
       FILE_TYPES = HtmlTypeOptions::CONFIG_TYPES.fetch(:file)
       DEFAULT_FLAGS = AUDIENCES.index_with(true).freeze
-      SELECTION_CONFIG_KEYS = %w[source options constant_id constant_name options_source options_entity_name
+      SELECTION_CONFIG_KEYS = %w[source options constant_id constant_name options_source options_entity_ref
                                  entity_id label_field].freeze
       FILE_CONFIG_KEYS = %w[accept multiple].freeze
-      COMPUTED_CONFIG_KEYS = %w[target_entity_name bridge_entity_id function source_slug precision filter
-                                bridge_role].freeze
+      COMPUTED_CONFIG_KEYS = %w[target_entity_id target_entity_ref bridge_entity_id function source_slug precision
+                                filter bridge_role].freeze
 
       def initialize(customer:)
         @customer = customer
@@ -22,7 +22,7 @@ module EntityDefinitions
       def to_definition(spec)
         spec = stringify(spec)
         definition = {}
-        copy_if_present(definition, spec, "name", "display_label", "description")
+        copy_if_present(definition, spec, "ref", "name", "display_label", "description")
         definition["extended_model"] = spec["extends"] if spec.key?("extends")
         apply_settings(definition, spec["settings"]) if spec.key?("settings")
         definition["attribute_groups"] = spec["attribute_groups"].map { |group| group_to_stored(group) } if spec.key?("attribute_groups")
@@ -33,6 +33,7 @@ module EntityDefinitions
 
       def from_entity(entity)
         {
+          "id" => entity.id,
           "name" => entity.name,
           "display_label" => entity.display_label,
           "description" => entity.description,
@@ -87,6 +88,11 @@ module EntityDefinitions
         lifecycle = lifecycle_to_public(stored["lifecycle"])
         public["lifecycle"] = lifecycle if lifecycle
         public
+      end
+
+      # The name of one of the tenant's own entities, for messages.
+      def entity_name(id)
+        entity_names[id.to_i] if id.present?
       end
 
       private
@@ -146,7 +152,8 @@ module EntityDefinitions
         assoc = stringify(assoc)
         display_field = assoc["display_field"].to_s
         stored = {}
-        stored["associated_entity_name"] = assoc["related_entity"] if assoc.key?("related_entity")
+        stored["associated_entity_id"] = assoc["related_entity_id"] if assoc.key?("related_entity_id")
+        stored["associated_entity_ref"] = assoc["related_entity_ref"] if assoc.key?("related_entity_ref")
         stored["display_field"] = display_field if assoc.key?("display_field")
         if assoc.key?("display_field_label") || assoc.key?("display_field")
           stored["display_field_label"] = assoc["display_field_label"].presence || display_field.titleize
@@ -169,14 +176,21 @@ module EntityDefinitions
       def public_associations(entity)
         Array(entity.associations_list).map do |assoc|
           extras = Array(assoc["additional_attributes"]).reject { |attr| attr.is_a?(Hash) && attr["type"].to_s == Entity::ENTITY_REFERENCE_TYPE }
+          target_id = assoc["target_entity_id"].presence&.to_i
           {
-            "related_entity" => assoc["target_entity_name"],
+            "related_entity_id" => target_id,
+            "related_entity_name" => entity_names[target_id] || assoc["target_entity_name"],
             "display_field" => assoc["display_field"],
             "display_field_label" => assoc["display_field_label"],
-            "bridge_entity" => assoc["bridge_entity_name"],
+            "bridge_entity_id" => assoc["bridge_entity_id"].presence&.to_i,
+            "bridge_entity_name" => assoc["bridge_entity_name"],
             "bridge_attributes" => extras.map { |attr| attribute_from_stored(attr) }
           }
         end
+      end
+
+      def entity_names
+        @entity_names ||= customer ? ChoiceList.names_by_id(customer.id) : {}
       end
 
       def apply_owner(stored, public)
@@ -352,7 +366,7 @@ module EntityDefinitions
         when "static"
           { "source" => "manual", "options" => static_options(options["values"]) }
         when "constant"
-          constant_config(options["constant"])
+          constant_config(options["constant_id"])
         when "entity_entries"
           entity_entries_config(options)
         else
@@ -383,9 +397,11 @@ module EntityDefinitions
         end
       end
 
-      def constant_config(name)
-        constant = find_constant(name)
-        config = { "source" => "constant", "constant_name" => name.to_s }
+      # `constant_name` is the editor's display copy of the bound constant;
+      # the binding itself is the id.
+      def constant_config(id)
+        constant = find_constant(id)
+        config = { "source" => "constant", "constant_id" => id }
         return config unless constant
 
         config.merge(
@@ -395,17 +411,18 @@ module EntityDefinitions
         )
       end
 
-      def find_constant(name)
-        return if name.blank? || customer.blank?
+      def find_constant(id)
+        return if id.blank? || customer.blank?
 
         Current.with_customer(customer) do
-          rows = Constant.where(customer_id: [customer.id, nil], name: name).to_a
-          rows.find { |row| row.customer_id == customer.id } || rows.first
+          Constant.where(customer_id: [customer.id, nil]).find_by(id: id)
         end
       end
 
       def entity_entries_config(options)
-        config = { "options_entity_name" => options["entity"] }
+        config = { "options_source" => Capabilities::ENTITY_ENTRIES_OPTIONS_SOURCE }
+        config[ChoiceList::ENTITY_ID_KEY] = options["entity_id"].to_s if options["entity_id"].present?
+        config[ChoiceList::ENTITY_REF_KEY] = options["entity_ref"] if options["entity_ref"].present?
         config["label_field"] = options["label_field"] if options.key?("label_field")
         config
       end
@@ -420,11 +437,11 @@ module EntityDefinitions
 
       def aggregate_to_config(aggregate)
         aggregate = stringify(aggregate)
-        config = {
-          "target_entity_name" => aggregate["related_entity"],
-          "function" => aggregate["function"],
-          "bridge_role" => aggregate["direction"].presence || "source"
-        }
+        config = {}
+        config["target_entity_id"] = aggregate["related_entity_id"] if aggregate.key?("related_entity_id")
+        config["target_entity_ref"] = aggregate["related_entity_ref"] if aggregate.key?("related_entity_ref")
+        config["function"] = aggregate["function"]
+        config["bridge_role"] = aggregate["direction"].presence || "source"
         config["source_slug"] = aggregate["source_attribute"] if aggregate.key?("source_attribute")
         config["precision"] = aggregate["precision"] if aggregate.key?("precision")
         config["filter"] = filter_to_stored(aggregate["filter"]) if aggregate.key?("filter")
@@ -441,11 +458,11 @@ module EntityDefinitions
       end
 
       def aggregate_from_config(config)
-        aggregate = {
-          "related_entity" => config["target_entity_name"],
-          "function" => config["function"],
-          "direction" => config["bridge_role"].presence || "source"
-        }
+        aggregate = {}
+        aggregate["related_entity_id"] = config["target_entity_id"].to_i if config["target_entity_id"].present?
+        aggregate["related_entity_ref"] = config["target_entity_ref"] if config["target_entity_ref"].present?
+        aggregate["function"] = config["function"]
+        aggregate["direction"] = config["bridge_role"].presence || "source"
         aggregate["source_attribute"] = config["source_slug"] if config.key?("source_slug")
         aggregate["precision"] = config["precision"] if config.key?("precision")
         aggregate["filter"] = filter_from_stored(config["filter"]) if config["filter"].is_a?(Hash)
@@ -478,10 +495,12 @@ module EntityDefinitions
       end
 
       def options_from_config(config)
-        if config["source"].to_s == "constant" || config["constant_name"].present? || config["constant_id"].present?
-          { "source" => "constant", "constant" => config["constant_name"] }
-        elsif config["options_source"].to_s == Capabilities::ENTITY_ENTRIES_OPTIONS_SOURCE || config["options_entity_name"].present?
-          options = { "source" => "entity_entries", "entity" => config["options_entity_name"] }
+        if config["source"].to_s == "constant" || config["constant_id"].present?
+          { "source" => "constant", "constant_id" => config["constant_id"].presence&.to_i }.compact
+        elsif config["options_source"].to_s == Capabilities::ENTITY_ENTRIES_OPTIONS_SOURCE || ChoiceList.bound?(config)
+          options = { "source" => "entity_entries" }
+          options["entity_id"] = config[ChoiceList::ENTITY_ID_KEY].to_i if config[ChoiceList::ENTITY_ID_KEY].present?
+          options["entity_ref"] = config[ChoiceList::ENTITY_REF_KEY] if config[ChoiceList::ENTITY_REF_KEY].present?
           options["label_field"] = config["label_field"] if config.key?("label_field")
           options
         else
@@ -544,7 +563,7 @@ module EntityDefinitions
 
       def static_or_constant?(config)
         source = config["source"].to_s
-        source == "manual" || source == "constant" || (source.blank? && config["options"].present? && config["options_entity_name"].blank?)
+        source == "manual" || source == "constant" || (source.blank? && config["options"].present? && !ChoiceList.bound?(config))
       end
 
       def inclusion_values(config)
@@ -564,29 +583,22 @@ module EntityDefinitions
 
       def echo_computed_config(entity, config)
         config = (config || {}).stringify_keys
-        if config["target_entity_name"].blank? && config["bridge_entity_id"].present?
-          config["target_entity_name"] = related_entity_name(entity, config)
+        if config["target_entity_id"].blank? && config["bridge_entity_id"].present?
+          config["target_entity_id"] = related_entity_id(entity, config)
         end
-        config.except("bridge_entity_id")
+        config.except("bridge_entity_id").compact
       end
 
-      def related_entity_name(entity, config)
+      # Source direction: this entity owns the association. Target direction:
+      # the related entity owns it and is the bridge's source participant.
+      def related_entity_id(entity, config)
         assoc = Array(entity.associations_list).find { |row| row["bridge_entity_id"].to_s == config["bridge_entity_id"].to_s }
-        return assoc["target_entity_name"] if assoc
+        return assoc["target_entity_id"] if assoc
+        return if customer.blank?
 
-        related_name_from_bridge(config["bridge_entity_id"])
-      end
-
-      def related_name_from_bridge(bridge_id)
-        return if customer.blank? || bridge_id.blank?
-
-        bridge = Entity.where(customer_id: customer.id, category: :bridge).find_by(id: bridge_id.to_i)
-        return unless bridge
-
-        source_ref = Array(bridge.property_schema_json)[0]
-        return unless source_ref.is_a?(Hash)
-
-        Entity.where(customer_id: customer.id).find_by(id: source_ref["entity_id"].to_i)&.name || source_ref["name"]
+        bridge = Entity.where(customer_id: customer.id, category: :bridge).find_by(id: config["bridge_entity_id"].to_i)
+        source_ref = Array(bridge&.property_schema_json)[0]
+        source_ref.is_a?(Hash) ? source_ref["entity_id"]&.to_i : nil
       end
     end
   end

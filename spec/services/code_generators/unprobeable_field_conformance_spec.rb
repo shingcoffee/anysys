@@ -109,6 +109,7 @@ RSpec.describe "unprobeable property-editor fields" do
 
   describe "decision.branches" do
     let(:described_class) { CodeGenerators::ElementTypes::Decision::DecisionGenerator }
+
     def value_props
       { "routeBy" => "value", "subject" => "ctx[:status]" }
     end
@@ -210,7 +211,7 @@ RSpec.describe "unprobeable property-editor fields" do
       flowchart = Flowchart.new(name: "QA Process Steps", customer_id: 81721200, configuration: configuration.to_json)
       namespace = Module.new
       namespace.module_eval(ActivityGenerator.new(flowchart).generate)
-      activity = namespace.const_get(:QaProcessStepsActivity)
+      activity = namespace.const_get(ActivityGenerator.activity_class_name(flowchart))
       signal, (ctx, _) = activity.call([{ b: 3 }, {}])
       expect(signal.to_h.fetch(:semantic)).to eq(:success)
       expect(ctx).to include(a: 7, product: 21.0)

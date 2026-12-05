@@ -10,8 +10,7 @@ module Flowcharts
     module_function
 
     # A trashed copy comes back; one the platform owner took offline stays
-    # offline. nil when the customer already has another flowchart by the
-    # singleton's name.
+    # offline.
     def fetch(customer, singleton)
       uuid = Digest::UUID.uuid_v5(singleton::UUID, customer.id.to_s)
       copy = Flowchart.unscoped.find_by(customer_id: customer.id, uuid: uuid)
@@ -27,8 +26,6 @@ module Flowcharts
       end
     rescue ActiveRecord::RecordNotUnique
       Flowchart.unscoped.find_by!(customer_id: customer.id, uuid: uuid)
-    rescue ActiveRecord::RecordInvalid
-      nil
     end
   end
 end

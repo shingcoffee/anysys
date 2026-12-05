@@ -14,6 +14,7 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
       applied: true,
       created: ["Student"],
       updated: [],
+      created_ids: [entity.id],
       bridges: []
     )
     turn = AiAssistant::Assistant::TurnProcessor::Result.new(
@@ -39,7 +40,7 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
     turn = AiAssistant::Assistant::TurnProcessor::Result.new(
       body: "Created Student.", status: "complete",
       entity_result: AiAssistant::Assistant::TurnProcessor::EntityTurn.new(
-        applied: true, created: [entity.name], updated: [], bridges: []
+        applied: true, created: [entity.name], updated: [], created_ids: [entity.id], bridges: []
       )
     )
 
@@ -57,11 +58,11 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
   end
 
   describe "generated form links" do
-    def applied_turn(*names, effects: [])
+    def applied_turn(*entities, effects: [])
       AiAssistant::Assistant::TurnProcessor::Result.new(
         body: "Built it.", status: "complete", effects: effects,
         entity_result: AiAssistant::Assistant::TurnProcessor::EntityTurn.new(
-          applied: names.any?, created: names, updated: [], bridges: []
+          applied: entities.any?, created: entities.map(&:name), updated: [], created_ids: entities.map(&:id), bridges: []
         )
       )
     end
@@ -81,7 +82,7 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
       course = create(:entity, :with_name_status_schema, customer: customer, name: "Course")
       associate(course, student)
 
-      result = described_class.call(turn: applied_turn("Student", "Course"), conversation: conversation)
+      result = described_class.call(turn: applied_turn(student, course), conversation: conversation)
 
       expect(form_for(student)).to be_launched
       course_form = form_for(course)
@@ -92,7 +93,7 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
       student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
       teacher = create(:entity, :with_name_status_schema, customer: customer, name: "Teacher")
 
-      result = described_class.call(turn: applied_turn("Student", "Teacher"), conversation: conversation)
+      result = described_class.call(turn: applied_turn(student, teacher), conversation: conversation)
 
       expect(result.metadata.fetch("page_links").map { |link| link["id"] })
         .to eq([form_for(student).id, form_for(teacher).id])
@@ -103,7 +104,7 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
       course = create(:entity, :with_name_status_schema, customer: customer, name: "Course")
       associate(course, student)
 
-      result = described_class.call(turn: applied_turn("Student"), conversation: conversation)
+      result = described_class.call(turn: applied_turn(student), conversation: conversation)
 
       expect(result.metadata.fetch("page_links").map { |link| link["id"] }).to eq([form_for(student).id])
     end
@@ -113,7 +114,7 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
       tool_form = AiAssistant::Assistant::GeneratePage.call(entity: student, customer: customer).page
       effects = [{ kind: "page", action: "created", record: tool_form }]
 
-      result = described_class.call(turn: applied_turn("Student", effects: effects), conversation: conversation)
+      result = described_class.call(turn: applied_turn(student, effects: effects), conversation: conversation)
 
       expect(result.metadata.fetch("page_links")).to eq([{ "id" => tool_form.id, "name" => tool_form.name }])
     end
@@ -125,7 +126,7 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
       foreign = create(:page, customer: create(:customer), launched: true)
       effects = [{ kind: "page", action: "reused", record: foreign }]
 
-      result = described_class.call(turn: applied_turn("Student", effects: effects), conversation: conversation)
+      result = described_class.call(turn: applied_turn(student, effects: effects), conversation: conversation)
 
       expect(result.metadata).not_to have_key("page_links")
     end
@@ -133,12 +134,46 @@ RSpec.describe AiAssistant::Assistant::Finalizer do
     it "sets the platform notes apart from the reply prose" do
       student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
 
-      result = described_class.call(turn: applied_turn("Student"), conversation: conversation)
+      result = described_class.call(turn: applied_turn(student), conversation: conversation)
 
       expect(result.body).to eq(
         "Built it.\n\n- #{I18n.t('ai_assistant.assistant.apply_page_created', names: form_for(student).name)}"
       )
     end
+  end
+
+  # Names are labels and may repeat, so the turn's record ids decide what is
+  # pinned and which entity gets a form.
+  it "pins and generates a form for the records the turn wrote when names are duplicated" do
+    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    written = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    turn = AiAssistant::Assistant::TurnProcessor::Result.new(
+      body: "Updated Student.", status: "complete",
+      entity_result: AiAssistant::Assistant::TurnProcessor::EntityTurn.new(
+        applied: true, created: [], updated: ["Student"], updated_ids: [written.id], bridges: []
+      )
+    )
+
+    result = described_class.call(turn: turn, conversation: conversation)
+
+    expect(Page.where(customer_id: customer.id).pluck(:entity_version_id)).to eq([written.reload.current_version_id])
+    expect(result.artifact.entity_version_id).to eq(written.current_version_id)
+  end
+
+  it "pins the flowchart the turn wrote, not another one sharing its name" do
+    create(:flowchart, customer: customer, name: "Notify registrar")
+    written = create(:flowchart, customer: customer, name: "Notify registrar")
+    create(:flowchart, customer: customer, name: "Notify registrar")
+    flowchart_result = FlowchartDefinitions::Assistant::Processor::Message.new(
+      body: "Updated it.", status: "complete", updated: ["Notify registrar"], updated_id: written.id
+    )
+    turn = AiAssistant::Assistant::TurnProcessor::Result.new(
+      body: "Updated it.", status: "complete", flowchart_result: flowchart_result
+    )
+
+    result = described_class.call(turn: turn, conversation: conversation)
+
+    expect(result.artifact).to eq(written)
   end
 
   it "pins the last website page and records website changes" do

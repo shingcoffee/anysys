@@ -104,16 +104,22 @@ RSpec.describe ActivityGenerator::SubflowResolver do
   end
 
   describe "#resolve!" do
-    it "returns the Subprocess target named after the child's own name" do
+    it "returns the Subprocess target whose class comes from the child's uuid" do
       child = create(:flowchart, :simple, customer: customer, name: "学生档案")
       info = described_class.new(parent).resolve!(subflow_element(child.id))
 
       expect(info).to eq(
         flowchart_id: child.id,
-        activity_class_name: ActivityGenerator::NameDeriver.new.derive_activity_class_name("学生档案"),
+        activity_class_name: "Flowchart#{child.uuid.delete('-')}Activity",
         subflow_name: "学生档案"
       )
-      expect(info[:activity_class_name]).not_to eq(ActivityGenerator::NameDeriver.new.derive_activity_class_name(parent.name))
+    end
+
+    it "gives a child named like its parent a different class" do
+      child = create(:flowchart, :simple, customer: customer, name: parent.name)
+      info = described_class.new(parent).resolve!(subflow_element(child.id))
+
+      expect(info[:activity_class_name]).not_to eq(ActivityGenerator.activity_class_name(parent))
     end
 
     it "skips an element without a target" do

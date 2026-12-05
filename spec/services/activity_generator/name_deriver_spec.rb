@@ -9,79 +9,28 @@ RSpec.describe ActivityGenerator::NameDeriver do
   # derive_activity_class_name
   # -----------------------------------------------------------------------
   describe "#derive_activity_class_name" do
-    it "converts a plain multi-word name to PascalCase with Activity suffix" do
-      expect(deriver.derive_activity_class_name("user registration flow")).to eq("UserRegistrationFlowActivity")
+    let(:uuid) { "3B8E6F1D-92C4-4A7E-B5D0-6F1C2A9E8D47" }
+
+    it "derives the class from the uuid's hex digits" do
+      expect(deriver.derive_activity_class_name(uuid)).to eq("Flowchart3b8e6f1d92c44a7eb5d06f1c2a9e8d47Activity")
     end
 
-    it "splits words on any non-alphanumeric character" do
-      expect(deriver.derive_activity_class_name("My-Flow (v2)!")).to eq("MyFlowV2Activity")
+    it "derives the same class for the same uuid every time" do
+      expect(described_class.new.derive_activity_class_name(uuid)).to eq(deriver.derive_activity_class_name(uuid.downcase))
     end
 
-    it "splits hyphenated flowchart names into PascalCase words" do
-      expect(deriver.derive_activity_class_name("entity-entry flow")).to eq("EntityEntryFlowActivity")
+    it "gives different uuids different classes" do
+      expect(deriver.derive_activity_class_name(SecureRandom.uuid)).not_to eq(deriver.derive_activity_class_name(SecureRandom.uuid))
     end
 
-    it "falls back to a name digest when the name has no ASCII letters" do
-      digest = Digest::SHA256.hexdigest("学生")[0, 10]
-      expect(deriver.derive_activity_class_name("学生")).to eq("Flowchart#{digest}Activity")
+    it "reduces a non-canonical uuid to a digest so only hex digits reach the source" do
+      result = deriver.derive_activity_class_name("x\nclass Injected; end")
+      expect(result).to eq("Flowchart#{Digest::SHA256.hexdigest("x\nclass Injected; end")[0, 32]}Activity")
     end
 
-    it "gives differently named non-ASCII flowcharts different classes" do
-      expect(deriver.derive_activity_class_name("学生")).not_to eq(deriver.derive_activity_class_name("课程"))
-    end
-
-    it "derives the same class for the same name every time" do
-      expect(described_class.new.derive_activity_class_name("学生")).to eq(deriver.derive_activity_class_name("学生"))
-    end
-
-    it "handles a name that is already one capitalized word" do
-      expect(deriver.derive_activity_class_name("Checkout")).to eq("CheckoutActivity")
-    end
-
-    it "falls back to a name digest when the name produces an empty base" do
-      expect(deriver.derive_activity_class_name("---!!!---")).to match(/\AFlowchart\h{10}Activity\z/)
-    end
-
-    it "falls back to a name digest when name is blank" do
-      expect(deriver.derive_activity_class_name("")).to match(/\AFlowchart\h{10}Activity\z/)
-    end
-
-    it "prepends 'Flow' prefix when the class name would start with a digit" do
-      # "123 Start" -> base = "123Start"; starts with digit so prepend 'Flow'
-      result = deriver.derive_activity_class_name("123 Start")
-      expect(result).to start_with("Flow")
-      expect(result).not_to match(/\Aclass \d/)
-    end
-
-    it "appends 'Flow' to the class name when a reserved word collision occurs" do
-      # Ruby reserved words are unlikely class names but the code guards for it.
-      # We can force a collision by using a name whose normalized form matches a
-      # reserved word.  "End" normalises to "EndActivity" which is not itself a
-      # reserved word, so we test the guard path directly via a reserved word
-      # that, after capitalisation + Activity suffix, re-enters the reserved list.
-      # The simplest way is to verify the guard exists: if the derived name would
-      # itself be a reserved word the method appends 'Flow'.
-      # Since "EndActivity" is not reserved, we characterise the happy path and
-      # trust the guard logic in code.
-      result = deriver.derive_activity_class_name("End Process")
-      expect(result).to eq("EndProcessActivity")
-    end
-
-    it "transliterates accented letters instead of dropping them" do
-      expect(deriver.derive_activity_class_name("Café Flow")).to eq("CafeFlowActivity")
-    end
-
-    it "derives the same name in every locale" do
-      I18n.backend.store_translations(:"zh-CN", i18n: { transliterate: { rule: { "é" => "x" } } })
-      zh = I18n.with_locale(:"zh-CN") { described_class.new.derive_activity_class_name("Café Flow") }
-      expect(zh).to eq("CafeFlowActivity")
-    ensure
-      I18n.backend.reload!
-    end
-
-    it "handles a name with only digits, generating a Flow-prefixed class" do
-      result = deriver.derive_activity_class_name("99 Problems")
-      expect(result).to match(/\AFlow\d/)
+    it "names an activity compiled before its record has a uuid" do
+      expect(deriver.derive_activity_class_name(nil)).to eq("UnsavedFlowchartActivity")
+      expect(deriver.derive_activity_class_name("")).to eq("UnsavedFlowchartActivity")
     end
   end
 

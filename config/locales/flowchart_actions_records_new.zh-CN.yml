@@ -156,7 +156,6 @@ zh-CN:
           label: 将结果保存为
           help: 后续步骤读取的变量名。
       errors:
-        unknown_entity: "不存在名为 %{entity} 的实体"
         not_a_reference: "%{attribute} 不是 %{entity} 的引用字段"
         not_pointing_at: "%{entity} 没有指向 %{target} 的引用字段，或有多个但未指定"
         unsafe_column: "%{column} 不是安全的列名"

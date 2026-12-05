@@ -75,24 +75,40 @@ RSpec.describe FlowchartDefinitions::Assistant::Processor do
     expect(Flowchart.find_by!(customer_id: customer.id, name: "Create Student")).to be_launched
   end
 
-  it "blocks an unconfirmed update" do
-    run([apply_payload("Creating Create Student.", create_fill)])
-    record = Flowchart.find_by!(customer_id: customer.id, name: "Create Student")
+  # `fill` with a log step added, keeping its id.
+  def with_log(fill)
+    log = { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } }
+    create_fill(extra_step: log).merge(fill.slice("id"))
+  end
+
+  it "blocks an unconfirmed update and parks a proposal for the flowchart whose id it sent" do
+    record = Flowchart.find(run([apply_payload("Creating Create Student.", create_fill)]).created_id)
     original_head = record.current_version_id
-    result = run([apply_payload("I can add a log step. Proceed?", create_fill(extra_step: { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } }))])
+    result = run([apply_payload("I can add a log step. Proceed?", with_log(create_fill.merge("id" => record.id)))])
     expect(result.body).to include(I18n.t("ai_assistant.assistant.flowchart_needs_confirmation"))
+    expect(result.proposal["targets"]).to eq([{ "id" => record.id, "name" => "Create Student", "version_id" => record.current_line_head_version_id }])
     expect(process_actions(record.reload)).not_to include("log")
     expect(record).to be_launched
     expect(record.current_version_id).to eq(original_head)
   end
 
+  it "creates a new flowchart, without asking, when no id is sent even though the name exists" do
+    existing = Flowchart.find(run([apply_payload("Creating Create Student.", create_fill)]).created_id)
+
+    result = run([apply_payload("Creating another.", with_log(create_fill))])
+
+    expect(result.proposal).to be_nil
+    expect(result.created_id).not_to eq(existing.id)
+    expect(process_actions(existing.reload)).not_to include("log")
+    expect(process_actions(Flowchart.find(result.created_id))).to include("log")
+  end
+
   it "applies a confirmed update as a new version" do
-    run([apply_payload("Creating Create Student.", create_fill)])
-    record = Flowchart.find_by!(customer_id: customer.id, name: "Create Student")
+    record = Flowchart.find(run([apply_payload("Creating Create Student.", create_fill)]).created_id)
     expect(record.flowchart_versions.count).to eq(1)
     result = run([apply_payload(
       "I can update Create Student. Proceed?",
-      create_fill(extra_step: { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } }),
+      with_log(create_fill.merge("id" => record.id)),
       updates_confirmed: true
     )], confirmed: true)
     expect(result.body).to eq(
@@ -101,20 +117,33 @@ RSpec.describe FlowchartDefinitions::Assistant::Processor do
         names: "Create Student"
       )
     )
+    expect(result.updated_id).to eq(record.id)
     record.reload
     expect(record).to be_launched
     expect(process_actions(record)).to include("log")
     expect(record.flowchart_versions.count).to eq(2)
   end
 
+  it "updates only the flowchart whose id it sent when two share the name" do
+    first = create(:flowchart, :draft, customer: customer, name: "Create Student", configuration: FlowchartDefinitions::Normalizer.call(create_fill).configuration.to_json)
+    second = create(:flowchart, :draft, customer: customer, name: "Create Student", configuration: FlowchartDefinitions::Normalizer.call(create_fill).configuration.to_json)
+
+    result = run([apply_payload("Updating.", with_log(create_fill.merge("id" => second.id)), updates_confirmed: true)], confirmed: true)
+
+    expect(result.updated_id).to eq(second.id)
+    expect(process_actions(second.reload)).to include("log")
+    expect(process_actions(first.reload)).not_to include("log")
+  end
+
   it "preserves an existing manual draft through a confirmed update" do
     record = create(:flowchart, :draft, customer: customer, name: "Create Student", configuration: FlowchartDefinitions::Normalizer.call(create_fill).configuration.to_json)
     result = run([apply_payload(
       "Updating Create Student.",
-      create_fill(extra_step: { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } })
+      with_log(create_fill.merge("id" => record.id))
     )], confirmed: true)
 
     expect(result.updated).to eq(record.name)
+    expect(result.updated_id).to eq(record.id)
     expect(record.reload).to be_draft
     expect(process_actions(record)).to include("log")
     expect(record.flowchart_versions.count).to eq(2)
@@ -189,19 +218,18 @@ RSpec.describe FlowchartDefinitions::Assistant::Processor do
   end
 
   it "does not let a repair overwrite an existing flowchart without confirmation" do
-    run([apply_payload("Creating Create Student.", create_fill)])
+    record = Flowchart.find(run([apply_payload("Creating Create Student.", create_fill)]).created_id)
     bad = create_fill
     bad["name"] = "Other Student"
     bad["elements"][1]["steps"] = [{ "action" => "not_a_real_action" }]
-    hijack = create_fill(extra_step: { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } })
+    hijack = with_log(create_fill.merge("id" => record.id))
     result = run([
       apply_payload("Creating Other Student.", bad),
       apply_payload("Updating Create Student.", hijack, updates_confirmed: true)
     ])
     expect(result.body).to include(I18n.t("ai_assistant.assistant.flowchart_needs_confirmation"))
     expect(Flowchart.find_by(customer_id: customer.id, name: "Other Student")).to be_nil
-    record = Flowchart.find_by!(customer_id: customer.id, name: "Create Student")
-    expect(process_actions(record)).not_to include("log")
+    expect(process_actions(record.reload)).not_to include("log")
   end
 
   it "never repairs or retargets a confirmed stored flowchart document" do
@@ -209,13 +237,14 @@ RSpec.describe FlowchartDefinitions::Assistant::Processor do
     flow_a["name"] = "Flow A"
     flow_b = create_fill
     flow_b["name"] = "Flow B"
-    run([apply_payload("Creating Flow A.", flow_a)])
-    run([apply_payload("Creating Flow B.", flow_b)])
+    flow_a["id"] = run([apply_payload("Creating Flow A.", flow_a)]).created_id
+    flow_b_id = run([apply_payload("Creating Flow B.", flow_b)]).created_id
 
     invalid_flow_a = flow_a.deep_dup
     invalid_flow_a["elements"][1]["steps"] = [{ "action" => "not_a_real_action" }]
     retargeted_flow_b = create_fill(extra_step: { "action" => "log", "config" => { "messageTemplate" => "step", "includeBacktrace" => false, "structured" => false } })
     retargeted_flow_b["name"] = "Flow B"
+    retargeted_flow_b["id"] = flow_b_id
     chat_calls = 0
 
     result = described_class.call(
@@ -235,7 +264,7 @@ RSpec.describe FlowchartDefinitions::Assistant::Processor do
 
     expect(chat_calls).to eq(0)
     expect(result.status).to eq("complete")
-    flow_b_record = Flowchart.find_by!(customer_id: customer.id, name: "Flow B")
+    flow_b_record = Flowchart.find(flow_b_id)
     expect(process_actions(flow_b_record)).not_to include("log")
   end
 

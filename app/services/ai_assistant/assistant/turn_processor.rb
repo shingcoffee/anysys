@@ -17,6 +17,8 @@ module AiAssistant
         keyword_init: true
       )
 
+      # `created` / `updated` name the written entities for display;
+      # `created_ids` / `updated_ids` identify them.
       EntityTurn = Struct.new(
         :body,
         :status,
@@ -24,6 +26,8 @@ module AiAssistant
         :applied,
         :created,
         :updated,
+        :created_ids,
+        :updated_ids,
         :bridges,
         :proposal,
         :questions,
@@ -109,16 +113,15 @@ module AiAssistant
         envelope = ReplyEnvelope.parse(text)
         return entity_turn(t("extraction_invalid"), status: "failed") unless envelope.valid?
 
-        created, updated, bridges = collect_write_names
+        writes = collect_writes
         applied = entity_write_succeeded?
         proposal = @tool_session.pending_proposal
         entity_turn(
-          entity_body(envelope.reply, applied: applied, created: created, updated: updated, bridges: bridges, proposal: proposal),
+          entity_body(envelope.reply, applied: applied, created: writes[:created], updated: writes[:updated],
+                                      bridges: writes[:bridges], proposal: proposal),
           intent: envelope.intent,
           applied: applied,
-          created: created,
-          updated: updated,
-          bridges: bridges,
+          **writes,
           proposal: proposal,
           questions: envelope.questions,
           assumptions: envelope.assumptions,
@@ -136,27 +139,31 @@ module AiAssistant
         Tools::Session::ENTITY_OPERATIONS.include?(key.to_s)
       end
 
-      # Only entity operations report entity names; another operation's
-      # created/updated lists name other kinds of records.
-      def collect_write_names
-        created = []
-        updated = []
-        bridges = []
+      # Only entity operations report entities; another operation's
+      # created/updated lists are other kinds of records.
+      def collect_writes
+        writes = { created: [], updated: [], created_ids: [], updated_ids: [], bridges: [] }
         @tool_session.operation_outcomes.each do |outcome|
           data = outcome.data
           next unless outcome.status == "succeeded" && entity_operation?(outcome.operation) && data.is_a?(Hash)
 
-          created.concat(named_rows(data["created"]))
-          updated.concat(named_rows(data["updated"]))
-          bridges.concat(Array(data["bridges"]))
+          writes[:created].concat(named_rows(data["created"]))
+          writes[:updated].concat(named_rows(data["updated"]))
+          writes[:created_ids].concat(row_ids(data["created"]))
+          writes[:updated_ids].concat(row_ids(data["updated"]))
+          writes[:bridges].concat(Array(data["bridges"]))
         end
         # A repeated identical call is replayed from the audit row, so the same
         # write can appear twice in one turn.
-        [created.uniq, updated.uniq, bridges.uniq]
+        writes.transform_values(&:uniq)
       end
 
       def named_rows(rows)
         Array(rows).filter_map { |row| row.is_a?(Hash) ? row["name"] : row }
+      end
+
+      def row_ids(rows)
+        Array(rows).filter_map { |row| row["id"] if row.is_a?(Hash) && row["id"].is_a?(Integer) }
       end
 
       def entity_body(reply, applied:, created:, updated:, bridges:, proposal:)
@@ -302,7 +309,8 @@ module AiAssistant
           notes = []
           notes << t("apply_updated", names: updated.join(", ")) if updated.any?
           notes << t("apply_bridges", names: bridges.join(", ")) if bridges.any?
-          turn = entity_turn(Markdown.compose(nil, notes), applied: true, updated: updated, bridges: bridges)
+          turn = entity_turn(Markdown.compose(nil, notes), applied: true, updated: updated,
+                                                           updated_ids: row_ids(outcome.data&.fetch("updated", nil)), bridges: bridges)
           result(turn.body, "complete", entity_result: turn, confirmation_applied: true)
         when "conflict"
           turn = entity_turn(t(entity ? "proposal_stale" : "operation_stale"))
@@ -340,8 +348,8 @@ module AiAssistant
           flowchart_result.status,
           entity_result: nil,
           flowchart_result: flowchart_result,
-          confirmation_applied: flowchart_result.created.present? ||
-            flowchart_result.updated.present?
+          confirmation_applied: flowchart_result.created_id.present? ||
+            flowchart_result.updated_id.present?
         )
       end
 
@@ -350,7 +358,8 @@ module AiAssistant
       end
 
       def entity_turn(body, status: "complete", intent: nil, applied: false, created: [], updated: [],
-                      bridges: [], proposal: nil, questions: nil, assumptions: nil, flowchart_requested: false)
+                      created_ids: [], updated_ids: [], bridges: [], proposal: nil, questions: nil,
+                      assumptions: nil, flowchart_requested: false)
         EntityTurn.new(
           body: body,
           status: status,
@@ -358,6 +367,8 @@ module AiAssistant
           applied: applied,
           created: Array(created),
           updated: Array(updated),
+          created_ids: Array(created_ids),
+          updated_ids: Array(updated_ids),
           bridges: Array(bridges),
           proposal: proposal,
           questions: questions,

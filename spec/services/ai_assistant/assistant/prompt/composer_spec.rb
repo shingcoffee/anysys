@@ -127,9 +127,9 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
       bridged = examples.find { |row|
         Array(row.dig("arguments", "entities")).any? { |entity| entity["associations"].present? }
       }
-      association = bridged.dig("arguments", "entities").first.fetch("associations").first
+      association = bridged.dig("arguments", "entities").find { |entity| entity["associations"].present? }["associations"].first
 
-      expect(association["related_entity"]).to be_present
+      expect(association["related_entity_ref"].presence || association["related_entity_id"]).to be_present
       expect(association["bridge_attributes"]).to be_present
     end
 
@@ -251,7 +251,7 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
       expect(content).to include("This workspace's entities")
       expect(content).to include("create_domain")
       expect(content).to include("Academics")
-      expect(content).to include("\"entities\":[\"Course\"]")
+      expect(content).to include("\"entities\":[{\"id\":#{course.id},\"name\":\"Course\"}]")
     end
   end
 

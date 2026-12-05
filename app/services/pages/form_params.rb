@@ -289,10 +289,9 @@ module Pages
 
     def permit_associations
       raw = hash_like(@params["assoc"])
-      fields.select { |field| field["source"] == "bridge" }.group_by { |field| field["source_section"] }.each_with_object({}) do |(section, configured), out|
-        section_key = SectionSlug.for(section)
+      fields.select { |field| field["source"] == "bridge" }.group_by { |field| field["source_section"].to_s }.each_with_object({}) do |(section_key, configured), out|
         next unless valid_slug?(section_key)
-        entity = bridge_entity(section)
+        entity = bridge_entity(section_key)
         next unless entity && accessible?(entity)
         schema = writable_schema(entity).select { |attribute| configured.any? { |field| field["property_slug"] == attribute["name_slug"] } }
         @group_keys.concat(schema.map { |attribute| "assoc.#{section_key}.#{attribute['name_slug']}" })
@@ -301,15 +300,15 @@ module Pages
       end
     end
 
+    # Bridge sections are keyed by the bridge entity's id.
     def bridge_entity(section)
+      key = section.to_s
       @bridges ||= {}
-      return @bridges[section] if @bridges.key?(section)
-      association = Array(@entity&.associations_json).find do |item|
-        next true if item["bridge_entity_id"].present? && item["bridge_entity_id"].to_s == section.to_s
-        bridge = Entity.where(customer_id: [@customer_id, nil]).find_by(id: item["bridge_entity_id"])
-        bridge && (bridge.id.to_s == section.to_s || bridge.name == section)
+      return @bridges[key] if @bridges.key?(key)
+      association = Array(@entity&.associations_json).grep(Hash).find do |item|
+        item["bridge_entity_id"].present? && item["bridge_entity_id"].to_s == key
       end
-      @bridges[section] = association && Entity.where(customer_id: [@customer_id, nil]).find_by(id: association["bridge_entity_id"])
+      @bridges[key] = association && Entity.where(customer_id: [@customer_id, nil]).find_by(id: association["bridge_entity_id"])
     end
   end
 end

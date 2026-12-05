@@ -44,7 +44,7 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::RelatedRe
         ) do
           related = FlowchartRuntime::JoinResolver.related(
             ctx,
-            association: "Course",
+            association: "7",
             operation: "find",
             source: ctx[:model]
           )
@@ -137,19 +137,52 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::RelatedRe
       expect(miss[:errors]).to eq([I18n.t("flowchart_runtime.errors.related_record.not_found")])
     end
 
-    it "checks assignment keys against the association's target, named or by id, only from the page's record" do
+    it "checks assignment keys against the association's target by id, only from the page's record" do
       source = create(:entity, name: "Student", customer: customer, property_schema: [{ "name_slug" => "name", "type" => "String" }].to_json)
       target = create(:entity, name: "Course", customer: customer, property_schema: [{ "name_slug" => "title", "type" => "String" }].to_json)
       source, target, = link_entities(source: source, target: target, customer: customer)
+      create(:entity, name: "Course", customer: customer, property_schema: [{ "name_slug" => "code", "type" => "String" }].to_json)
       codes = lambda do |config|
         described_class.new({ "config" => config }, { bound_entity: source }).validate_config(config).map(&:code)
       end
       create_with = ->(key, **rest) { { "operation" => "create", "assignments" => [{ "key" => key, "value" => '"x"' }] }.merge(rest) }
 
-      expect(codes.call(create_with.call("title", "association" => "Course"))).to eq([])
       expect(codes.call(create_with.call("title", "association" => target.id.to_s))).to eq([])
-      expect(codes.call(create_with.call("name", "association" => "Course"))).to include(:unknown_attribute)
-      expect(codes.call(create_with.call("name", "association" => "Course", "modelVariable" => "student"))).to eq([])
+      expect(codes.call(create_with.call("title", "association" => target.id))).to eq([])
+      expect(codes.call(create_with.call("code", "association" => target.id))).to include(:unknown_attribute)
+      expect(codes.call(create_with.call("name", "association" => target.id))).to include(:unknown_attribute)
+      expect(codes.call(create_with.call("name", "association" => target.id, "modelVariable" => "student"))).to eq([])
+    end
+
+    it "rejects the association given by name" do
+      source = create(:entity, name: "Student", customer: customer, property_schema: [{ "name_slug" => "name", "type" => "String" }].to_json)
+      target = create(:entity, name: "Course", customer: customer, property_schema: [{ "name_slug" => "title", "type" => "String" }].to_json)
+      source, = link_entities(source: source, target: target, customer: customer)
+      config = { "association" => "Course", "operation" => "find" }
+
+      expect(described_class.new({ "config" => config }, { bound_entity: source }).validate_config(config).map(&:code))
+        .to eq([:invalid_integer])
+    end
+
+    it "walks to the target given by id when another tenant entity has the same name" do
+      source = create(:entity, name: "Student", customer: customer, property_schema: [{ "name_slug" => "name", "type" => "String" }].to_json)
+      target = create(:entity, name: "Course", customer: customer, property_schema: [{ "name_slug" => "title", "type" => "String" }].to_json)
+      source, target, bridge = link_entities(source: source, target: target, customer: customer)
+      twin = create(:entity, name: "Course", customer: customer, property_schema: [{ "name_slug" => "title", "type" => "String" }].to_json)
+      entry(entity: twin, customer: customer, data: { "title" => "Decoy" })
+      own_source = entry(entity: source, customer: customer, data: { "name" => "Ada" })
+      own_target = entry(entity: target, customer: customer, data: { "title" => "Math" })
+      bridge_row(bridge: bridge, customer: customer, source: own_source, target: own_target, source_entity: source, target_entity: target)
+
+      model = FlowchartRuntime::Entries.find_by({ bound_entity: source, customer_id: customer.id }, "id" => own_source.id)
+      ctx = { bound_entity: source, customer_id: customer.id, model: model, errors: [] }
+
+      expect(run_body({ "association" => target.id.to_s, "operation" => "list" }, ctx)).to be(true)
+      expect(ctx[:related_record].map(&:id)).to eq([own_target.id])
+
+      twin_ctx = ctx.merge(errors: [])
+      expect(run_body({ "association" => twin.id, "operation" => "list" }, twin_ctx)).to be(false)
+      expect(twin_ctx[:error_details].last["diagnostic"]).to eq("bridge entity is required")
     end
 
     it "creates the target and bridge for the run's customer only" do

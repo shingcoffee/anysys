@@ -10,18 +10,28 @@ RSpec.describe Operations::SetPageProcessing do
   let(:context) { Operations::Context.new(customer: customer, actor: admin, channel: "assistant") }
   let!(:page) { create(:page, customer: customer, action_key: "student_new", audience_admin: true) }
   let!(:processing) { create(:flowchart, :draft, customer: customer, name: "Save and notify") }
-  let(:input) { { "page" => "student_new", "audience" => "admin", "processing" => "Save and notify" } }
+  let(:input) { { "page" => "student_new", "audience" => "admin", "processing_id" => processing.id } }
 
   def run(payload = input, ctx: context)
     Operations::Activities::Execute.call(operation: "set_page_processing", input: payload, context: ctx)
   end
 
-  it "sets the named processing on the page for a tenant admin" do
+  it "sets the processing with that id on the page for a tenant admin" do
     outcome = run
 
     expect(outcome.status).to eq("succeeded"), outcome.violations.map(&:as_json).inspect
     expect(page.reload.flowchart).to eq(processing)
-    expect(outcome.data).to eq("page" => "student_new", "audience" => "admin", "processing" => "Save and notify")
+    expect(outcome.data).to eq("page" => "student_new", "audience" => "admin", "processing_id" => processing.id,
+                               "processing" => "Save and notify")
+  end
+
+  it "sets the processing whose id it is given when another has the same name" do
+    twin = create(:flowchart, :draft, customer: customer, name: "Save and notify")
+
+    outcome = run(input.merge("processing_id" => twin.id))
+
+    expect(outcome.status).to eq("succeeded"), outcome.violations.map(&:as_json).inspect
+    expect(page.reload.flowchart).to eq(twin)
   end
 
   it "is offered to tenant admins and the platform owner alike" do
@@ -30,11 +40,11 @@ RSpec.describe Operations::SetPageProcessing do
     end
   end
 
-  it "accepts the shared default by name" do
+  it "accepts the shared default by its id" do
     page.update_column(:flowchart_id, processing.id)
     shared = Flowcharts::DefaultPageFlowchart.fetch
 
-    outcome = run(input.merge("processing" => shared.name))
+    outcome = run(input.merge("processing_id" => shared.id))
 
     expect(outcome.status).to eq("succeeded"), outcome.violations.map(&:as_json).inspect
     expect(page.reload.flowchart).to eq(shared)
@@ -65,18 +75,46 @@ RSpec.describe Operations::SetPageProcessing do
     expect(admin_message).not_to include("Detailed reason")
   end
 
-  it "reports an unknown page and unknown processing" do
-    outcome = run(input.merge("page" => "nope_new", "processing" => "Missing"))
+  it "reports an unknown page and unknown processing, listing the processing it has by id" do
+    outcome = run(input.merge("page" => "nope_new", "processing_id" => processing.id + 1000))
 
     expect(outcome.violations.map { |violation| [violation.code, violation.pointer] })
-      .to eq([["page.not_found", "/page"], ["processing.not_found", "/processing"]])
+      .to eq([["page.not_found", "/page"], ["processing.id_not_found", "/processing_id"]])
+    missing = outcome.violations.last
+    expect(missing.details["candidates"]).to include("Save and notify (id #{processing.id})")
+    expect(missing.message).to include(I18n.t("operations.violations.processing.id_not_found", id: processing.id + 1000))
     expect(outcome.violations.map(&:message).join).not_to match(/flowchart/i)
   end
 
-  it "never uses another customer's processing" do
-    create(:flowchart, :launched_status, customer: other, name: "Foreign")
+  it "says what is missing in Chinese without saying flowchart" do
+    I18n.with_locale(:"zh-CN") do
+      message = run(input.merge("processing_id" => processing.id + 1000)).violations.sole.message
 
-    expect(run(input.merge("processing" => "Foreign")).violations.map(&:code)).to eq(["processing.not_found"])
+      expect(message).to include((processing.id + 1000).to_s)
+      expect(message).not_to match(/flowchart|流程图/i)
+    end
+  end
+
+  it "rejects a processing_id that is not an integer" do
+    outcome = run(input.merge("processing_id" => processing.name))
+
+    expect(outcome.status).not_to eq("succeeded")
+    expect(page.reload.flowchart).not_to eq(processing)
+  end
+
+  it "never uses another customer's processing, even by its id" do
+    foreign = create(:flowchart, :launched_status, customer: other, name: "Foreign")
+
+    outcome = run(input.merge("processing_id" => foreign.id))
+
+    expect(outcome.violations.map(&:code)).to eq(["processing.id_not_found"])
+    expect(outcome.violations.first.details["candidates"].join).not_to include("Foreign")
+  end
+
+  it "never uses deleted processing" do
+    processing.soft_delete
+
+    expect(run.violations.map(&:code)).to eq(["processing.id_not_found"])
   end
 
   it "never changes another customer's page" do

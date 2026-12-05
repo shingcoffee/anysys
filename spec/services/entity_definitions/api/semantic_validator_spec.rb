@@ -14,40 +14,52 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     described_class.for_create(specs, customer: customer)
   end
 
-  it "locates editable, trashed, shared, bridge, and missing names" do
+  it "locates editable, trashed, shared, bridge, and missing ids" do
     live = create(:entity, customer: customer, name: "Student")
     trashed = create(:entity, customer: customer, name: "Alumni").tap(&:soft_delete)
     shared = create(:entity, :shared, name: "Catalog")
     bridge = create(:entity, customer: customer, name: "assoc_student_course", category: :bridge)
 
-    expect(described_class.locate(customer: customer, name: "Student").status).to eq(:ok)
-    expect(described_class.locate(customer: customer, name: "Alumni").status).to eq(:in_trash)
-    expect(described_class.locate(customer: customer, name: "Catalog").status).to eq(:not_editable)
-    expect(described_class.locate(customer: customer, name: "assoc_student_course").status).to eq(:not_editable)
-    missing = described_class.locate(customer: customer, name: "Studnt")
-    expect(missing.status).to eq(:not_found)
-    expect(missing.candidates).to include("Student")
-    expect(described_class.locate(customer: other, name: "Student").status).to eq(:not_found)
-    expect(live).to be_present
-    expect(trashed).to be_inactive
-    expect(shared).to be_shared
-    expect(bridge).to be_bridge_entity
+    expect(described_class.locate(customer: customer, id: live.id)).to have_attributes(status: :ok, record: live)
+    expect(described_class.locate(customer: customer, id: trashed.id).status).to eq(:in_trash)
+    expect(described_class.locate(customer: customer, id: shared.id).status).to eq(:not_editable)
+    expect(described_class.locate(customer: customer, id: bridge.id).status).to eq(:not_editable)
+    expect(described_class.locate(customer: customer, id: 999_999).status).to eq(:not_found)
+    expect(described_class.locate(customer: customer, id: nil).status).to eq(:not_found)
+    expect(described_class.locate(customer: other, id: live.id).status).to eq(:not_found)
   end
 
-  it "rejects reserved names, duplicates, trash collisions, and assoc_ prefixes" do
-    create(:entity, customer: customer, name: "Course")
-    create(:entity, customer: customer, name: "Old").tap(&:soft_delete)
+  it "turns a located target into the violation the operations report" do
+    trashed = create(:entity, customer: customer, name: "Alumni").tap(&:soft_delete)
+    foreign = create(:entity, customer: other, name: "Student")
 
-    expect(codes_for([{ "name" => "assoc_x" }])).to include("entity.name_reserved")
-    expect(codes_for([{ "name" => "Course" }])).to include("entity.already_exists")
-    expect(codes_for([{ "name" => "Old" }])).to include("entity.name_in_trash")
-    dupes = create_violations([{ "name" => "A" }, { "name" => "A" }])
-    expect(dupes.map(&:code)).to include("entity.duplicate_in_request")
-    expect(dupes.first.pointer).to eq("/entities/0/name")
+    in_trash = described_class.locate(customer: customer, id: trashed.id).violation(id: trashed.id, pointer: "/entity_id")
+    missing = described_class.locate(customer: customer, id: foreign.id).violation(id: foreign.id, pointer: "/entity_id")
+
+    expect(in_trash).to have_attributes(code: "entity.in_trash", resolution: "ask_user", details: { "id" => trashed.id, "name" => "Alumni" })
+    expect(missing).to have_attributes(code: "entity.id_not_found", pointer: "/entity_id", details: { "id" => foreign.id })
+    expect(described_class.locate(customer: customer, id: create(:entity, customer: customer).id).violation(id: 1, pointer: "/x")).to be_nil
+  end
+
+  it "lets names repeat, and checks refs and ids instead" do
+    create(:entity, customer: customer, name: "Course")
+    foreign = create(:entity, customer: other, name: "Course")
+
+    expect(codes_for([{ "name" => "Course" }, { "name" => "Course" }, { "name" => "assoc_x" }])).to be_empty
+
+    dupes = create_violations([{ "ref" => "a", "name" => "A" }, { "ref" => "a", "name" => "B" }])
+    expect(dupes.map { |row| [row.code, row.pointer, row.details] }).to eq([["entity.duplicate_ref", "/entities/1/ref", { "ref" => "a" }]])
+
+    dangling = create_violations([{ "name" => "Student", "associations" => [{ "related_entity_ref" => "nope", "display_field" => "name" }] }])
+    expect(dangling.map { |row| [row.code, row.pointer] }).to eq([["entity.ref_not_found", "/entities/0/associations/0/related_entity_ref"]])
+
+    cross = create_violations([{ "name" => "Student", "associations" => [{ "related_entity_id" => foreign.id, "display_field" => "name" }] }])
+    expect(cross.map { |row| [row.code, row.pointer] }).to eq([["entity.id_not_found", "/entities/0/associations/0/related_entity_id"]])
   end
 
   it "validates groups, attributes, rules, options, files, formulas, and associations" do
     violations = create_violations([{
+      "ref" => "student",
       "name" => "Student",
       "extends" => "NotAModel",
       "settings" => { "default_values" => { "missing" => "x" } },
@@ -63,14 +75,14 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
         { "name" => "Score", "html_type" => "number", "rules" => [{ "type" => "length_in_range", "min" => 9, "max" => 1 }] },
         { "name" => "Code", "html_type" => "text", "rules" => [{ "type" => "format_custom", "pattern" => "(" }] },
         { "name" => "Notes", "html_type" => "textarea", "options" => { "source" => "static", "values" => %w[a a] } },
-        { "name" => "Status", "html_type" => "select", "options" => { "source" => "constant", "constant" => "Nope" } },
+        { "name" => "Status", "html_type" => "select", "options" => { "source" => "constant", "constant_id" => 999_999 } },
         { "name" => "Photo", "html_type" => "text", "file" => { "accept" => ".png" } },
         { "name" => "Total", "kind" => "input", "formula" => "x + 1" },
         { "name" => "Calc", "kind" => "calculated", "formula" => "ghost * 2" }
       ],
       "associations" => [
-        { "related_entity" => "Student", "display_field" => "title" },
-        { "related_entity" => "Missing", "display_field" => "nope" }
+        { "related_entity_ref" => "student", "display_field" => "title" },
+        { "related_entity_ref" => "missing", "display_field" => "nope" }
       ]
     }])
 
@@ -87,33 +99,39 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
       "rule.invalid_pattern",
       "options.not_applicable",
       "options.duplicate_values",
-      "options.constant_not_found",
+      "options.constant_id_not_found",
       "file.not_applicable",
       "formula.not_applicable",
       "formula.unknown_reference",
       "association.self_reference",
-      "association.target_not_found"
+      "entity.ref_not_found"
     )
     expect(violations.all? { |violation| violation.pointer.present? }).to be(true)
-    expect(violations.find { |violation| violation.code == "options.constant_not_found" }.resolution).to eq("ask_user")
+    expect(violations.find { |violation| violation.code == "options.constant_id_not_found" }.details).to eq("id" => 999_999)
   end
 
   it "allows same-request entity references and reports missing aggregate associations" do
     violations = create_violations([
       {
+        "ref" => "course",
         "name" => "Course",
+        "attributes" => [{ "name" => "Title" }]
+      },
+      {
+        "ref" => "program",
+        "name" => "Program",
         "attributes" => [{ "name" => "Title" }]
       },
       {
         "name" => "Student",
         "attributes" => [
           { "name" => "Email", "html_type" => "email" },
-          { "name" => "Count", "kind" => "computed", "aggregate" => { "related_entity" => "Ghost", "function" => "count" } },
+          { "name" => "Count", "kind" => "computed", "aggregate" => { "related_entity_ref" => "program", "function" => "count" } },
           { "name" => "Avg", "kind" => "computed",
-            "aggregate" => { "related_entity" => "Course", "function" => "avg", "source_attribute" => "score" } }
+            "aggregate" => { "related_entity_ref" => "course", "function" => "avg", "source_attribute" => "score" } }
         ],
         "associations" => [{
-          "related_entity" => "Course",
+          "related_entity_ref" => "course",
           "display_field" => "title",
           "bridge_attributes" => [{ "name" => "Note", "html_type" => "text" }]
         }]
@@ -124,12 +142,12 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
       "aggregate.association_missing",
       "aggregate.source_not_found"
     )
-    expect(violations.map(&:code)).not_to include("association.target_not_found")
+    expect(violations.map(&:code)).not_to include("entity.ref_not_found")
   end
 
   describe "the person entity" do
     let(:person_model) { EntityDefinitions::Capabilities::PERSON_MODEL }
-    let(:course) { { "name" => "Course", "attributes" => [{ "name" => "Title", "slug" => "title" }] } }
+    let(:course) { { "ref" => "course", "name" => "Course", "attributes" => [{ "name" => "Title", "slug" => "title" }] } }
 
     before do
       enable_module!("authentication", customer, name: "Authentication").set_extendable_model!(person_model, true)
@@ -143,11 +161,12 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     end
 
     def person(name, **extra)
-      { "name" => name, "extends" => person_model, "attributes" => [{ "name" => "Member ID" }] }.merge(extra.stringify_keys)
+      { "ref" => name.downcase, "name" => name, "extends" => person_model, "attributes" => [{ "name" => "Member ID" }] }
+        .merge(extra.stringify_keys)
     end
 
     it "accepts one person entity listed first that owns the call's associations" do
-      student = person("Student", associations: [{ "related_entity" => "Course", "display_field" => "title" }])
+      student = person("Student", associations: [{ "related_entity_ref" => "course", "display_field" => "title" }])
 
       expect(create_violations([student, course])).to be_empty
     end
@@ -169,16 +188,16 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     end
 
     it "rejects another entity in the call associating back to the person entity" do
-      linked = course.merge("associations" => [{ "related_entity" => "Student", "display_field" => "member_id" }])
+      linked = course.merge("associations" => [{ "related_entity_ref" => "student", "display_field" => "member_id" }])
       violation = create_violations([person("Student"), linked]).find { |row| row.code == "association.person_not_primary" }
 
-      expect(violation.pointer).to eq("/entities/1/associations/0/related_entity")
+      expect(violation.pointer).to eq("/entities/1/associations/0/related_entity_ref")
       expect(violation.details).to include("name" => "Student", "entity" => "Course")
     end
 
     it "leaves calls without a person entity and links to an existing person entity alone" do
-      create(:entity, customer: customer, name: "Student", extended_model: person_model)
-      linked = course.merge("associations" => [{ "related_entity" => "Student", "display_field" => "id" }])
+      student = create(:entity, customer: customer, name: "Student", extended_model: person_model)
+      linked = course.merge("associations" => [{ "related_entity_id" => student.id, "display_field" => "id" }])
 
       expect(codes_for([linked])).not_to include("association.person_not_primary", "entity.person_not_first")
     end
@@ -235,7 +254,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
 
   describe "reference display fields" do
     let(:course_spec) do
-      { "name" => "Course", "attributes" => [
+      { "ref" => "course", "name" => "Course", "attributes" => [
         { "name" => "Title", "slug" => "title", "html_type" => "text" },
         { "name" => "Summary", "slug" => "summary", "html_type" => "textarea" }
       ] }
@@ -244,7 +263,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     def application_with(label_field)
       { "name" => "Application", "attributes" => [
         { "name" => "Course", "slug" => "course", "html_type" => "select",
-          "options" => { "source" => "entity_entries", "entity" => "Course", "label_field" => label_field } }
+          "options" => { "source" => "entity_entries", "entity_ref" => "course", "label_field" => label_field } }
       ] }
     end
 
@@ -264,7 +283,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
 
     it "rejects an association display field that cannot label a record" do
       student = { "name" => "Student", "attributes" => [{ "name" => "Name", "slug" => "name", "html_type" => "text" }],
-                  "associations" => [{ "related_entity" => "Course", "display_field" => "summary", "display_field_label" => "Summary" }] }
+                  "associations" => [{ "related_entity_ref" => "course", "display_field" => "summary", "display_field_label" => "Summary" }] }
 
       expect(codes([course_spec, student])).to include("association.display_field_not_labelable")
     end
@@ -275,6 +294,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
 
     def person_student
       {
+        "ref" => "student",
         "name" => "Student",
         "extends" => person_model,
         "attributes" => [{ "name" => "Student ID", "slug" => "student_id", "html_type" => "text" }]
@@ -287,7 +307,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
         "slug" => "student",
         "html_type" => "select",
         "owner" => owner,
-        "options" => { "source" => "entity_entries", "entity" => "Student", "label_field" => "student_id" }
+        "options" => { "source" => "entity_entries", "entity_ref" => "student", "label_field" => "student_id" }
       }
     end
 
@@ -333,7 +353,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     end
 
     it "rejects owner: true on a reference to a non-person entity" do
-      course = { "name" => "Course", "attributes" => [{ "name" => "Title", "slug" => "title", "html_type" => "text" }] }
+      course = { "ref" => "course", "name" => "Course", "attributes" => [{ "name" => "Title", "slug" => "title", "html_type" => "text" }] }
       assignment = {
         "name" => "Assignment",
         "attributes" => [{
@@ -341,7 +361,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
           "slug" => "course",
           "html_type" => "select",
           "owner" => true,
-          "options" => { "source" => "entity_entries", "entity" => "Course", "label_field" => "title" }
+          "options" => { "source" => "entity_entries", "entity_ref" => "course", "label_field" => "title" }
         }]
       }
       violation = create_violations([course, assignment]).find { |row| row.code == "attribute.owner_invalid" }
@@ -360,12 +380,12 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     end
 
     it "rejects owner: true on a bridge additional attribute" do
-      course = { "name" => "Course", "attributes" => [{ "name" => "Title", "slug" => "title", "html_type" => "text" }] }
+      course = { "ref" => "course", "name" => "Course", "attributes" => [{ "name" => "Title", "slug" => "title", "html_type" => "text" }] }
       assignment = {
         "name" => "Assignment",
         "attributes" => [{ "name" => "Title", "slug" => "title" }],
         "associations" => [{
-          "related_entity" => "Course",
+          "related_entity_ref" => "course",
           "display_field" => "title",
           "bridge_attributes" => [student_ref]
         }]
@@ -378,7 +398,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     end
 
     it "rejects more than one owner flag on the same entity" do
-      create(:entity, customer: customer, name: "Teacher",
+      teacher = create(:entity, customer: customer, name: "Teacher",
              extended_model: person_model,
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
       assignment = {
@@ -390,7 +410,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
             "slug" => "teacher",
             "html_type" => "select",
             "owner" => true,
-            "options" => { "source" => "entity_entries", "entity" => "Teacher", "label_field" => "name" }
+            "options" => { "source" => "entity_entries", "entity_id" => teacher.id, "label_field" => "name" }
           }
         ]
       }
@@ -405,7 +425,9 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
     end
 
     it "rejects an owner flag on an existing person entity during update" do
+      student = create(:entity, customer: customer, name: "Student", extended_model: person_model)
       document = {
+        "id" => student.id,
         "name" => "Student",
         "extended_model" => person_model,
         "property_schema" => [{
@@ -415,7 +437,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
           "owner" => true,
           "config" => {
             "options_source" => "entity_entries",
-            "options_entity_name" => "Student",
+            "entity_id" => student.id.to_s,
             "label_field" => "student_id"
           }
         }]
@@ -457,7 +479,7 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
 
     it "refuses a lifecycle on anything but a static single choice input" do
       text = lifecycle_violations(status(html_type: "text", options: nil))
-      constant = lifecycle_violations(status(options: { "source" => "constant", "constant" => "Levels" }))
+      constant = lifecycle_violations(status(options: { "source" => "constant", "constant_id" => 999_999 }))
       checkbox = lifecycle_violations(status(html_type: "checkbox"))
 
       [text, constant, checkbox].each { |found| expect(found.map(&:code)).to eq(["entity.lifecycle_not_choice"]) }

@@ -357,7 +357,7 @@ module Pages
         bridge = @lookup.accessible_entity(association["bridge_entity_id"])
         next unless bridge
 
-        return bridge if [bridge.id.to_s, bridge.name.to_s].include?(field["source_section"].to_s)
+        return bridge if bridge.id.to_s == field["source_section"].to_s
       end
       nil
     end
@@ -382,8 +382,7 @@ module Pages
     end
 
     def link_fields(bridge)
-      sections = [bridge.id.to_s, bridge.name.to_s]
-      @page.input_fields.select { |field| field["source"] == "bridge" && sections.include?(field["source_section"].to_s) }
+      @page.input_fields.select { |field| field["source"] == "bridge" && field["source_section"].to_s == bridge.id.to_s }
     end
 
     # Pages::BridgeEntries fills in the link's reference to the new entry.

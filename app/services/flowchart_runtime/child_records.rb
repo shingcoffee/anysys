@@ -18,9 +18,9 @@ module FlowchartRuntime
       op = operation.to_s
       raise Error, "invalid operation" unless OPERATIONS.include?(op)
 
-      child = EntityResolver.named(entity, customer_id: ctx[:customer_id])
+      child = EntityResolver.find(entity, customer_id: ctx[:customer_id])
       source = parent_record(ctx, child, field, source)
-      slug = reference_slug(child, source.entity, field)
+      slug = reference_slug(ctx, child, source.entity, field)
       return create(ctx, child, slug, source, assignments) if op == "create"
 
       relation = Entries.apply_conditions(pointing_at(ctx, child, slug, source), conditions, ctx)
@@ -38,7 +38,8 @@ module FlowchartRuntime
       return source if source.is_a?(EntityEntry) && source.persisted?
 
       id = source.to_s.strip
-      target = field.to_s.strip.present? && id.match?(/\A[1-9]\d*\z/) && Entries.reference_target(child, field.to_s.strip)
+      target = field.to_s.strip.present? && id.match?(/\A[1-9]\d*\z/) &&
+               Entries.reference_target(child, field.to_s.strip, customer_id: ctx[:customer_id])
       record = target && Entries.scope_for(ctx, target).find_by(id: id)
       raise Error, "record is required" unless record
 
@@ -46,10 +47,10 @@ module FlowchartRuntime
     end
 
     # +field+ when given; otherwise the child's only reference to +parent+.
-    def reference_slug(child, parent, field)
+    def reference_slug(ctx, child, parent, field)
       if field.to_s.strip.present?
         slug = field.to_s.strip
-        target = Entries.reference_target(child, slug)
+        target = Entries.reference_target(child, slug, customer_id: ctx[:customer_id])
         raise Error, "#{slug} is not a reference field of #{child.name}" unless target
         raise Error, "#{slug} on #{child.name} does not point at #{parent.name}" unless target.id == parent.id
 

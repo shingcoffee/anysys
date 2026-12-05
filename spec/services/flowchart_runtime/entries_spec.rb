@@ -59,13 +59,30 @@ RSpec.describe FlowchartRuntime::Entries do
       expect(result.records.map(&:id)).to eq([mine.id])
     end
 
-    it "looks up a named entity and rejects a foreign one" do
+    it "looks an entity up by id only and rejects a foreign one" do
       other_entity.update!(name: "Booking")
       mine = entry_for(entity: other_entity, customer: customer, data: { "email" => "a@x.io" })
 
-      expect(described_class.query(ctx, entity: "Booking").records.map(&:id)).to eq([mine.id])
+      expect(described_class.query(ctx, entity: other_entity.id.to_s).records.map(&:id)).to eq([mine.id])
+      expect { described_class.query(ctx, entity: "Booking") }
+        .to raise_error(described_class::Error, /Booking is not accessible/)
       foreign = create(:entity, customer: other_customer, name: "Secret")
-      expect { described_class.query(ctx, entity: foreign.name) }.to raise_error(described_class::Error)
+      expect { described_class.query(ctx, entity: foreign.id) }.to raise_error(described_class::Error)
+    end
+
+    it "tells two same-named entities of one tenant apart by id in every reader" do
+      other_entity.update!(name: "Booking")
+      twin = create(:entity, customer: customer, name: "Booking", property_schema: schema.to_json)
+      first = entry_for(entity: other_entity, customer: customer, data: { "email" => "a@x.io", "status" => "3" })
+      second = entry_for(entity: twin, customer: customer, data: { "email" => "b@x.io", "status" => "5" })
+      entry_for(entity: twin, customer: customer, data: { "email" => "c@x.io", "status" => "7" })
+
+      expect(described_class.query(ctx, entity: other_entity.id).records.map(&:id)).to eq([first.id])
+      expect(described_class.query(ctx, entity: twin.id.to_s, order_by: "email").records.first.id).to eq(second.id)
+      expect(described_class.filter(ctx, nil, entity: twin.id).count).to eq(2)
+      expect(described_class.tally(ctx, entity: other_entity.id)).to eq(1)
+      expect(described_class.tally(ctx, entity: twin.id)).to eq(2)
+      expect(described_class.aggregate(ctx, function: "count", field: "id", entity: twin.id)).to eq(2)
     end
 
     it "limits own scope to the signed-in member's person rows" do

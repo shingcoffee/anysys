@@ -53,6 +53,9 @@ module CodeGenerators
 
     IDENT_SEGMENT = /\A[a-z_][a-zA-Z0-9_]*\z/
 
+    # Reference sources whose value is a record id.
+    ID_REFERENCE_SOURCES = %w[entities entity_associations constants].freeze
+
     CAPABILITY_FIELDS = {
       transport_retry: %w[retryOnTransportError retryAttempts],
       timeouts: %w[connectTimeout readTimeout],
@@ -557,9 +560,10 @@ module CodeGenerators
     end
 
     def validate_reference(field, raw, errors)
-      return if raw.to_s.present?
+      return errors.add(field.name, :unknown_reference, source: field.options[:source]) if raw.to_s.blank?
+      return unless ID_REFERENCE_SOURCES.include?(field.options[:source].to_s)
 
-      errors.add(field.name, :unknown_reference, source: field.options[:source])
+      errors.add(field.name, :invalid_integer) unless raw.to_s.strip.match?(/\A[1-9]\d*\z/)
     end
 
     def validate_localized_text(field, raw, errors)

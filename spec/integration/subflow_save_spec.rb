@@ -8,6 +8,7 @@ RSpec.describe 'Subflow Save Behavior', type: :integration do
   let(:subflow_flowchart) do
     create(:flowchart, name: 'Validate User Subflow', customer: entity.customer)
   end
+  let(:subflow_class) { ActivityGenerator.activity_class_name(subflow_flowchart) }
 
   describe 'configuration with subflow references' do
     let(:flowchart_with_subflow) do
@@ -78,13 +79,13 @@ RSpec.describe 'Subflow Save Behavior', type: :integration do
     end
 
     it 'generates activity code with Subprocess declaration' do
-      expect(flowchart_with_subflow.activity).to include('step Subprocess(ValidateUserSubflowActivity)')
+      expect(flowchart_with_subflow.activity).to include("step Subprocess(#{subflow_class})")
     end
 
     it 'lists the subflow in the activity header comments' do
       code = flowchart_with_subflow.activity
 
-      expect(code).to include(%(# Subflows: ValidateUserSubflowActivity (##{subflow_flowchart.id} "Validate User Subflow")))
+      expect(code).to include(%(# Subflows: #{subflow_class} (##{subflow_flowchart.id} "Validate User Subflow")))
     end
 
     it 'generates regular steps for non-subflow elements' do
@@ -181,8 +182,7 @@ RSpec.describe 'Subflow Save Behavior', type: :integration do
     end
 
     it 'looks up referenced flowchart by id' do
-      # Should derive activity class name from the referenced flowchart's name
-      expect(generated_code_referencing(subflow_flowchart.id)).to include('ValidateUserSubflowActivity')
+      expect(generated_code_referencing(subflow_flowchart.id)).to include("Subprocess(#{subflow_class})")
     end
 
     it 'raises when the subflow reference is missing' do

@@ -3,9 +3,9 @@
 module Operations
   class CreateEntity < Base
     key "create_entity"
-    version 3
+    version 4
     title "Create entity"
-    summary "Create one or more related customer-owned entities atomically in an existing domain. Use for new entities only. Call create_domain first when starting a new sub-system. Associations, option sources, and aggregates may name other entities in the same call. Applies immediately."
+    summary "Create one or more related customer-owned entities atomically in an existing domain. Always creates new entities, even when a name matches an existing one. Call create_domain first when starting a new sub-system. Associations, option sources, and aggregates reference existing entities by id, or entities in this same call by ref. Applies immediately."
     schema "create_entity.json"
     shared_defs "entity.defs.json"
     vocabulary EntityDefinitions::Api::Vocabulary
@@ -28,30 +28,29 @@ module Operations
     end
 
     def perform(input)
-      taken = names_taken(input)
-      return Outcome.invalid(operation: self.class.key, violations: taken) if taken.any?
-
       domain = EntityDomain.find_by_name(context.customer.id, input["domain"])
       missing = domain_missing(input["domain"], domain: domain)
       return Outcome.invalid(operation: self.class.key, violations: [missing]) if missing
 
+      specs = Array(input["entities"])
       mapper = EntityDefinitions::Api::Mapper.new(customer: context.customer)
-      definitions = Array(input["entities"]).map { |spec| mapper.to_definition(spec) }
-      signal, (ctx, *) = EntityDefinitions::Persist.call(
-        { customer: context.customer, entities: definitions, create_only: true, domain: domain }
+      result = EntityDefinitions::Persist.call(
+        customer: context.customer,
+        entities: specs.map { |spec| mapper.to_definition(spec) },
+        domain: domain
       )
-      unless signal.to_h[:semantic] == :success
+      unless result.ok?
         return Outcome.invalid(
           operation: self.class.key,
-          violations: [Violation.new(code: "domain.invalid", details: { "errors" => Array(ctx[:errors]) })]
+          violations: [Violation.new(code: "domain.invalid", details: { "errors" => result.errors })]
         )
       end
 
-      created = Array(ctx[:created]).map { |name| created_row(name) }
+      created = specs.zip(result.created).map { |spec, id| created_row(spec, id) }
       Outcome.succeeded(
         operation: self.class.key,
-        data: { "created" => created, "bridges" => Array(ctx[:bridges]), "domain" => domain.name },
-        effects: created.map { |row| { "kind" => "entity", "action" => "created", "name" => row["name"] } }
+        data: { "created" => created, "bridges" => result.bridges, "domain" => domain.name },
+        effects: created.map { |row| { "kind" => "entity", "action" => "created", "id" => row["id"], "name" => row["name"] } }
       )
     end
 
@@ -64,25 +63,16 @@ module Operations
       Violation.new(pointer: "/domain", code: "entity_domain.not_found", details: { "name" => name.to_s })
     end
 
-    # validate ran before the customer lock; perform runs under it, so a name
-    # another writer took in between is caught here rather than merged into.
-    def names_taken(input)
-      Array(input["entities"]).each_with_index.filter_map do |spec, index|
-        name = spec["name"].to_s.strip
-        next unless Entity.unscope(where: :status).exists?(customer_id: context.customer.id, name: name)
-
-        Violation.new(pointer: Pointer.join("/entities", index, "name"), code: "entity.already_exists",
-                      details: { "name" => name })
-      end
-    end
-
-    def created_row(name)
-      entity = Entity.find_by!(customer_id: context.customer.id, name: name)
-      {
+    def created_row(spec, id)
+      entity = Entity.find_by!(customer_id: context.customer.id, id: id)
+      row = {
+        "id" => entity.id,
         "name" => entity.name,
         "version" => entity.display_current_version&.version_number,
         "attributes" => public_attribute_summaries(entity)
       }
+      row["ref"] = spec["ref"] if spec["ref"].present?
+      row
     end
 
     def public_attribute_summaries(entity)

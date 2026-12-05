@@ -15,14 +15,18 @@ RSpec.describe EntityDefinitions::Api::Mapper do
 
   def persist!(spec)
     definition = mapper.to_definition(spec)
-    signal, (ctx, *) = EntityDefinitions::Persist.call({ entities: [definition], customer: customer, domain: domain })
-    expect(signal.to_h[:semantic]).to eq(:success), Array(ctx[:errors]).inspect
-    Entity.find_by!(customer_id: customer.id, name: spec["name"])
+    result = EntityDefinitions::Persist.call(entities: [definition], customer: customer, domain: domain)
+    expect(result).to be_ok, result.errors.inspect
+    Entity.find(result.created.sole)
   end
 
   describe "#to_definition" do
     it "emits only keys present on the spec" do
       expect(mapper.to_definition("name" => "Student")).to eq("name" => "Student")
+    end
+
+    it "carries the create handle a sibling references" do
+      expect(mapper.to_definition("ref" => "student", "name" => "Student")).to eq("ref" => "student", "name" => "Student")
     end
 
     it "maps public identity, settings, groups, attributes and associations" do
@@ -34,7 +38,10 @@ RSpec.describe EntityDefinitions::Api::Mapper do
         "settings" => { "icon" => "user", "color" => "#111827", "default_values" => { "status" => "applied" } },
         "attribute_groups" => [{ "key" => "basics", "name" => "Basics", "icon" => "folder", "color" => "indigo" }],
         "attributes" => [{ "name" => "Email", "html_type" => "email", "group" => "basics" }],
-        "associations" => [{ "related_entity" => "Course", "display_field" => "title" }]
+        "associations" => [
+          { "related_entity_id" => 14, "display_field" => "title" },
+          { "related_entity_ref" => "program", "display_field" => "title" }
+        ]
       )
 
       expect(definition).to include(
@@ -51,11 +58,10 @@ RSpec.describe EntityDefinitions::Api::Mapper do
       )
       expect(definition["property_schema"].first).to include("name" => "Email", "group_id" => "basics")
       expect(definition["associations"]).to eq(
-        [{
-          "associated_entity_name" => "Course",
-          "display_field" => "title",
-          "display_field_label" => "Title"
-        }]
+        [
+          { "associated_entity_id" => 14, "display_field" => "title", "display_field_label" => "Title" },
+          { "associated_entity_ref" => "program", "display_field" => "title", "display_field_label" => "Title" }
+        ]
       )
     end
   end
@@ -215,7 +221,7 @@ RSpec.describe EntityDefinitions::Api::Mapper do
         "html_type" => "select",
         "rules" => [{ "type" => "inclusion", "values" => constant.options }],
         "access" => access,
-        "options" => { "source" => "constant", "constant" => constant.name }
+        "options" => { "source" => "constant", "constant_id" => constant.id }
       }
 
       stored = mapper.attribute_to_stored(attr)
@@ -228,18 +234,31 @@ RSpec.describe EntityDefinitions::Api::Mapper do
       expect(mapper.attribute_from_stored(stored)).to eq(attr)
     end
 
-    it "prefers a customer-owned constant when a shared row shares the name" do
-      create(:constant, name: "Priority", options: %w[shared], customer: nil)
-      owned = create(:constant, name: "Priority", options: %w[owned], customer: customer)
+    it "binds the constant the id names, even when another shares its name" do
+      shared = create(:constant, name: "Priority", options: %w[shared], customer: nil)
+      create(:constant, name: "Priority", options: %w[owned], customer: customer)
 
       stored = mapper.attribute_to_stored({
         "name" => "Priority",
         "html_type" => "select",
-        "options" => { "source" => "constant", "constant" => "Priority" }
+        "options" => { "source" => "constant", "constant_id" => shared.id }
       })
 
-      expect(stored.dig("config", "constant_id")).to eq(owned.id)
-      expect(stored.dig("config", "options")).to eq(%w[owned])
+      expect(stored.dig("config", "constant_id")).to eq(shared.id)
+      expect(stored.dig("config", "options")).to eq(%w[shared])
+    end
+
+    it "does not bind another tenant's constant" do
+      foreign = create(:constant, name: "Priority", options: %w[foreign], customer: create(:customer))
+
+      stored = mapper.attribute_to_stored({
+        "name" => "Priority",
+        "html_type" => "select",
+        "options" => { "source" => "constant", "constant_id" => foreign.id }
+      })
+
+      expect(stored.dig("config", "options")).to be_blank
+      expect(stored.dig("config", "constant_name")).to be_blank
     end
 
     it "round-trips an entity-entries select without syncing inclusion" do
@@ -253,14 +272,15 @@ RSpec.describe EntityDefinitions::Api::Mapper do
         "access" => access,
         "options" => {
           "source" => "entity_entries",
-          "entity" => "Course",
+          "entity_id" => 14,
           "label_field" => "title"
         }
       }
 
       stored = mapper.attribute_to_stored(attr)
       expect(stored["config"]).to eq(
-        "options_entity_name" => "Course",
+        "options_source" => "entity_entries",
+        "entity_id" => "14",
         "label_field" => "title"
       )
       expect(stored["validators"]).to eq([{ "type" => "presence" }])
@@ -278,7 +298,7 @@ RSpec.describe EntityDefinitions::Api::Mapper do
         "owner" => true,
         "options" => {
           "source" => "entity_entries",
-          "entity" => "Student",
+          "entity_ref" => "student",
           "label_field" => "student_id"
         }
       }
@@ -302,7 +322,7 @@ RSpec.describe EntityDefinitions::Api::Mapper do
         "name_slug" => "student",
         "html_type" => "select",
         "owner" => true,
-        "config" => { "options_entity_name" => "Student", "label_field" => "student_id" }
+        "config" => { "entity_id" => "12", "label_field" => "student_id" }
       }
       stored = mapper.attribute_to_stored({ "owner" => false }, base: base)
 
@@ -350,7 +370,7 @@ RSpec.describe EntityDefinitions::Api::Mapper do
           "html_type" => "number",
           "access" => access,
           "aggregate" => {
-            "related_entity" => "Course",
+            "related_entity_id" => 14,
             "function" => "avg",
             "source_attribute" => "score",
             "precision" => 2,
@@ -363,7 +383,7 @@ RSpec.describe EntityDefinitions::Api::Mapper do
         expect(stored["html_type"]).to eq("number")
         expect(stored["type"]).to eq(Entity::COMPUTED_TYPE)
         expect(stored["config"]).to include(
-          "target_entity_name" => "Course",
+          "target_entity_id" => 14,
           "function" => "avg",
           "source_slug" => "score",
           "precision" => 2,
@@ -378,10 +398,11 @@ RSpec.describe EntityDefinitions::Api::Mapper do
       stored = mapper.attribute_to_stored({
         "name" => "Count",
         "kind" => "computed",
-        "aggregate" => { "related_entity" => "Course", "function" => "count" }
+        "aggregate" => { "related_entity_ref" => "course", "function" => "count" }
       })
 
       expect(stored.dig("config", "bridge_role")).to eq("source")
+      expect(stored.dig("config", "target_entity_ref")).to eq("course")
     end
 
     it "keeps unmodeled stored keys when a base attribute is given" do
@@ -466,7 +487,7 @@ RSpec.describe EntityDefinitions::Api::Mapper do
             "name" => "Status",
             "html_type" => "select",
             "group" => "basics",
-            "options" => { "source" => "constant", "constant" => constant.name },
+            "options" => { "source" => "constant", "constant_id" => constant.id },
             "access" => access
           },
           {
@@ -506,38 +527,45 @@ RSpec.describe EntityDefinitions::Api::Mapper do
   end
 
   describe "#from_entity" do
-    it "returns the public vocabulary with version, slug and bridge_entity" do
-      create(:entity, customer: customer, name: "Course",
-             property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
-      persist!(
+    it "returns the public vocabulary with id, version, and the ids of related and bridge entities" do
+      course = create(:entity, customer: customer, name: "Course",
+                               property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
+      student = persist!(
         "name" => "Student",
         "attributes" => [
           { "name" => "Email", "html_type" => "email" },
+          { "name" => "Course", "html_type" => "select",
+            "options" => { "source" => "entity_entries", "entity_id" => course.id, "label_field" => "title" } },
           {
             "name" => "Course count",
             "kind" => "computed",
-            "aggregate" => { "related_entity" => "Course", "function" => "count", "direction" => "source" }
+            "aggregate" => { "related_entity_id" => course.id, "function" => "count", "direction" => "source" }
           }
         ],
         "associations" => [{
-          "related_entity" => "Course",
+          "related_entity_id" => course.id,
           "display_field" => "title",
           "bridge_attributes" => [{ "name" => "Enrolled On", "html_type" => "date" }]
         }]
       )
 
-      student = Entity.find_by!(customer_id: customer.id, name: "Student")
       public = mapper.from_entity(student)
+      bridge_id = student.associations_list.first["bridge_entity_id"]
 
+      expect(public.keys.first).to eq("id")
+      expect(public["id"]).to eq(student.id)
       expect(public).not_to have_key("slug")
       expect(public["version"]).to eq(student.display_current_version.version_number)
       expect(public["associations"].first).to include(
-        "related_entity" => "Course",
-        "bridge_entity" => "assoc_student_course"
+        "related_entity_id" => course.id,
+        "related_entity_name" => "Course",
+        "bridge_entity_id" => bridge_id
       )
       expect(public["associations"].first["bridge_attributes"].first).to include("name" => "Enrolled On")
+      select = public["attributes"].find { |attr| attr["slug"] == "course" }
+      expect(select["options"]).to eq("source" => "entity_entries", "entity_id" => course.id, "label_field" => "title")
       computed = public["attributes"].find { |attr| attr["kind"] == "computed" }
-      expect(computed.dig("aggregate", "related_entity")).to eq("Course")
+      expect(computed.dig("aggregate", "related_entity_id")).to eq(course.id)
       expect(computed.dig("aggregate", "direction")).to eq("source")
     end
   end

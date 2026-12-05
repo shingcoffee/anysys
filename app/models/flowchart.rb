@@ -70,15 +70,12 @@ class Flowchart < ApplicationRecord
   # Validations
   validates :name, presence: true,
                    length: { minimum: 1, maximum: 100 }
-  validates :name, uniqueness: { scope: :customer_id }, if: :customer_owned?
-  validates :name, uniqueness: { conditions: -> { where(customer_id: nil) } }, if: :shared?
   validates :uuid, presence: true
   validates :uuid, uniqueness: { scope: :customer_id }, if: :customer_owned?
   validates :uuid, uniqueness: true, if: :shared?
   validates :configuration, presence: true
   validate :configuration_must_be_valid_json
   validate :configuration_must_have_required_structure
-  validate :name_kept_while_launched, on: :update
   validate :pages_keep_their_processing, on: :update, if: :will_save_change_to_status?
 
   # Scopes
@@ -157,14 +154,6 @@ class Flowchart < ApplicationRecord
 
   def release_launched_version
     update_column(:launched_version_id, nil) if launched_version_id.present?
-  end
-
-  # Parents call a subflow by a class name derived from its name, and the
-  # launched activity keeps the name it was compiled with.
-  def name_kept_while_launched
-    return unless launched? && will_save_change_to_name? && override_customer_id.blank?
-
-    errors.add(:name, I18n.t("maint_core.errors.validations.flowchart_rename_launched"))
   end
 
   def configuration_must_be_valid_json

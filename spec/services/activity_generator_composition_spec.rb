@@ -18,18 +18,18 @@ RSpec.describe ActivityGenerator, "composed Railway execution" do
   end
 
   def compile(elements, edges, children: {})
-    flowchart = instance_double(Flowchart, id: 900, name: "Composition", customer_id: 1, shared?: false, customer_owned?: true, elements: elements,
+    flowchart = instance_double(Flowchart, id: 900, uuid: SecureRandom.uuid, name: "Composition", customer_id: 1, shared?: false, customer_owned?: true, elements: elements,
       connections: edges.each_with_index.map { |edge, i| { "id" => i.to_s, "from" => edge[0], "to" => edge[1], "matchValue" => edge[2] } })
     namespace = Module.new
     children.each do |id, activity|
-      child = instance_double(Flowchart, id: id, name: "Child#{id}", shared?: true, elements: [])
+      child = instance_double(Flowchart, id: id, uuid: SecureRandom.uuid, name: "Child#{id}", shared?: true, elements: [])
       allow(Flowchart).to receive(:find_by).with(id: id).and_return(child)
-      namespace.const_set("Child#{id}Activity", activity)
+      namespace.const_set(described_class.activity_class_name(child), activity)
     end
     code = described_class.new(flowchart).generate
     expect(code).to be_present
     namespace.module_eval(code)
-    namespace.const_get(:CompositionActivity)
+    namespace.const_get(described_class.activity_class_name(flowchart))
   end
 
   def process_chain(*steps)

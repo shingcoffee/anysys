@@ -3,9 +3,10 @@
 module AiAssistant
   module Subsystems
     # The entity stage of a build: designs the entities the flows need. An
-    # existing entity of an object's name is reused when it covers what the
-    # flows need; the rest come from one completion written as create_entity
-    # arguments, checked by Coverage and then written through the
+    # existing entity the flows matched an object to (its entity_id) is reused
+    # when it covers what the flows need; the rest come from one completion
+    # written as create_entity arguments, one item per object under the
+    # object's ref, checked by Coverage and then written through the
     # create_entity operation, so its validation, quota and audit apply.
     # Problems from either go back to the model for repair.
     class AuthorEntities
@@ -19,10 +20,11 @@ module AiAssistant
         @flows = flows
         @chat = chat
         @needs = EntityNeeds.call(flows: flows, brief: build.brief)
+        @created = {}
       end
 
       def call
-        gaps = Coverage.call(needs: existing_needs, definitions: existing_definitions, customer_id: customer.id, logins: logins?)
+        gaps = coverage(existing_needs, existing_definitions)
         return failed(gaps, user_errors: existing_gaps) if gaps.any?
         return done if new_needs.empty?
 
@@ -39,19 +41,41 @@ module AiAssistant
         @existing ||= @needs.to_h { |need| [need.key, reusable(need)] }.compact
       end
 
-      # The customer's own entity of the need's name, gaps and all; a shared
+      # The customer's own entity the flows matched, gaps and all; a shared
       # one only when it covers the need, else the customer gets its own.
       def reusable(need)
-        entity = named(need.name)
+        entity = candidate(need)
         return entity unless entity&.shared?
 
-        entity if Coverage.call(needs: [need], definitions: { need.key => definition_of(entity) }, customer_id: customer.id, logins: logins?).empty?
+        entity if coverage([need], { need.key => definition_of(entity) }, candidate_handles).empty?
       end
 
-      # The customer's own entity wins over a shared one of the same name.
-      def named(name)
-        Entity.where(customer_id: [customer.id, nil]).where("LOWER(name) = ?", name.downcase)
-              .order(Arel.sql("customer_id IS NULL"), :id).first
+      def candidate(need)
+        @candidates ||= {}
+        return @candidates[need.key] if @candidates.key?(need.key)
+
+        @candidates[need.key] = need.entity_id && Entity.where(customer_id: [customer.id, nil]).non_bridge.find_by(id: need.entity_id)
+      end
+
+      # How references name each object's entity: an existing one by id, a
+      # new one by the ref its create_entity item carries.
+      def handles
+        @handles ||= handles_for { |need| existing[need.key] }
+      end
+
+      def candidate_handles
+        @candidate_handles ||= handles_for { |need| candidate(need) }
+      end
+
+      def handles_for
+        @needs.to_h do |need|
+          entity = yield(need)
+          [need.key, entity ? { "entity_id" => entity.id } : { "entity_ref" => need.ref }]
+        end
+      end
+
+      def coverage(needs, definitions, with = handles)
+        Coverage.call(needs: needs, definitions: definitions, customer_id: customer.id, logins: logins?, handles: with)
       end
 
       def existing_needs = @needs.select { |need| existing.key?(need.key) }
@@ -64,7 +88,7 @@ module AiAssistant
       # Gaps of a reused entity name its fields only, which the admin can act on.
       def existing_gaps
         existing_needs.filter_map do |need|
-          problems = Coverage.call(needs: [need], definitions: existing_definitions.slice(need.key), customer_id: customer.id, logins: logins?)
+          problems = coverage([need], existing_definitions.slice(need.key))
           I18n.t("ai_assistant.subsystems.build.entity_gaps", name: existing[need.key].display_label.presence || need.name) if problems.any?
         end
       end
@@ -88,7 +112,10 @@ module AiAssistant
         return problems if problems.any?
 
         outcome = create(input)
-        outcome.ok? ? [] : described(outcome.violations)
+        return described(outcome.violations) unless outcome.ok?
+
+        @created = Array(outcome.data&.dig("created")).to_h { |row| [row["ref"], row["id"]] }
+        []
       end
 
       def described(violations)
@@ -97,10 +124,12 @@ module AiAssistant
 
       def problems_of(input)
         mapper = EntityDefinitions::Api::Mapper.new(customer: customer)
-        definitions = Array(input["entities"]).grep(Hash).to_h do |spec|
-          [spec["name"].to_s.squish.downcase, mapper.to_definition(spec)]
+        by_ref = new_needs.index_by(&:ref)
+        definitions = Array(input["entities"]).grep(Hash).each_with_object({}) do |spec, acc|
+          need = by_ref[spec["ref"].to_s] or next
+          acc[need.key] = mapper.to_definition(spec)
         end
-        Coverage.call(needs: new_needs, definitions: definitions, customer_id: customer.id, logins: logins?)
+        coverage(new_needs, definitions)
       end
 
       def create(input)
@@ -109,7 +138,7 @@ module AiAssistant
 
       def done
         entities = @needs.to_h do |need|
-          entity = named(need.name)
+          entity = existing[need.key] || Entity.find_by(customer_id: customer.id, id: @created[need.ref])
           [need.name, entity && { "id" => entity.id, "name" => entity.display_label.presence || entity.name, "created" => !existing.key?(need.key) }]
         end
         missing = entities.select { |_name, row| row.nil? }.keys
@@ -132,10 +161,14 @@ module AiAssistant
       end
 
       def instruction
-        reusable = existing.values.map { |entity| "- #{entity.name} (exists; reference it by this name)" }
+        reusable = existing_needs.map do |need|
+          "- #{need.name}: exists as entity #{existing[need.key].id}; reference it with entity_id #{existing[need.key].id}"
+        end
+        to_create = EntityNeeds.describe(new_needs, person_model: person_model, logins: logins?, handles: handles,
+                                                    person: @needs.find(&:person)&.name)
         [
           "Domain: #{domain_name}",
-          "## Entities to create\n#{EntityNeeds.describe(new_needs, person_model: person_model, logins: logins?)}",
+          "## Entities to create (one create_entity item each, carrying the ref shown)\n#{to_create}",
           reusable.any? ? "## Entities that already exist\n#{reusable.join("\n")}" : nil,
           "## Business rules\n#{rules}"
         ].compact.join("\n\n")

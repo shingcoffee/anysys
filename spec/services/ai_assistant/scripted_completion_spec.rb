@@ -26,10 +26,12 @@ RSpec.describe AiAssistant::ScriptedCompletion do
   it "emits an update_entity tool call when the user asks to add a field" do
     payload = document([
       { role: "user", content: "Create a FooBar entity" },
+      { role: "user", content: { "tool_result" => { "data" => { "created" => [{ "id" => 7, "name" => "FooBar" }] } } }.to_json },
+      { role: "user", content: { "tool_result" => { "data" => { "created" => [{ "id" => 9, "name" => "FooBar" }] } } }.to_json },
       { role: "user", content: "Add a notes field to FooBar" }
     ])
     expect(payload["tool"]).to eq("update_entity")
-    expect(payload.dig("arguments", "updates").first).to include("entity" => "FooBar")
+    expect(payload.dig("arguments", "updates").first).to include("entity_id" => 9)
     expect(payload.dig("arguments", "updates").first["changes"]).to include(
       hash_including("op" => "add_attribute", "attribute" => hash_including("name" => "Notes"))
     )

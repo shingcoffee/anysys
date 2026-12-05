@@ -19,7 +19,7 @@ module CodeGenerators
             input :sourceVariable, required: true, example: "records",
               description: "Ctx path holding an array of row hashes (records). At most 1000 rows. Extra columns are ignored unless fieldMappings is set."
             reference :entity, source: :entities,
-              description: "Entity to import into, by name or id. Leave blank to use the page's bound entity. Must be reachable from this customer."
+              description: "Id of the entity to import into, never its name. Leave blank to use the page's bound entity. Must be reachable from this customer."
             enum :onDuplicateKey, %w[update skip], default: "skip",
               description: "skip (default) leaves an existing uniqueBy match unchanged. update assigns the row and saves through Entries.save. update requires uniqueBy."
             list :uniqueBy, item: :entity_attribute, default: [],

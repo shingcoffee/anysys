@@ -31,7 +31,8 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
 
       def fail!(messages) = raise(DefinitionAssignmentRefused, Array(messages).join(" "))
 
-      def resolve_entity(name) = @entities[name.to_s]
+      # Keyed by ref (String) or id (Integer), as the real hosts resolve them.
+      def resolve_entity(id:, ref:) = @entities[ref.presence || id]
     end
   end
 
@@ -236,13 +237,14 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
 
   describe "#stored_associations" do
     let(:course) { create(:entity, customer: customer, name: "Course") }
-    let(:host) { host_class.new(tenant_id: customer.id, entities: { "Course" => course }) }
+    let(:host) { host_class.new(tenant_id: customer.id, entities: { course.id => course, "course" => course }) }
 
-    it "resolves each target name to its id and keeps the resolved name" do
-      result = host.stored_associations(
-        record,
-        [{ "associated_entity_name" => "Course", "display_field" => "name", "display_field_label" => "Name" }]
-      )
+    def link(**target)
+      { "display_field" => "name", "display_field_label" => "Name" }.merge(target.transform_keys(&:to_s))
+    end
+
+    it "resolves a target id to the record and keeps its name as a display copy" do
+      result = host.stored_associations(record, [link(associated_entity_id: course.id)])
 
       expect(result).to eq(
         [{
@@ -255,37 +257,38 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
       )
     end
 
+    it "resolves a ref to the entity the batch registered under it" do
+      result = host.stored_associations(record, [link(associated_entity_ref: "course")])
+
+      expect(result.first["target_entity_id"]).to eq(course.id)
+    end
+
     it "refuses an association with no display field" do
       expect {
-        host.stored_associations(record, [{ "associated_entity_name" => "Course", "display_field_label" => "Name" }])
-      }.to raise_error(refused, /Course/)
+        host.stored_associations(record, [{ "associated_entity_ref" => "course", "display_field_label" => "Name" }])
+      }.to raise_error(refused, /course/)
     end
 
     it "refuses an association with no display field label" do
       expect {
-        host.stored_associations(record, [{ "associated_entity_name" => "Course", "display_field" => "name" }])
+        host.stored_associations(record, [{ "associated_entity_id" => course.id, "display_field" => "name" }])
       }.to raise_error(refused)
     end
 
     it "refuses an association whose target the host cannot resolve" do
-      expect {
-        host.stored_associations(
-          record,
-          [{ "associated_entity_name" => "Nowhere", "display_field" => "name", "display_field_label" => "Name" }]
-        )
-      }.to raise_error(refused, /Nowhere/)
+      expect { host.stored_associations(record, [link(associated_entity_ref: "nowhere")]) }.to raise_error(refused, /nowhere/)
+      expect { host.stored_associations(record, [link(associated_entity_id: 999_999)]) }.to raise_error(refused, /999999/)
+    end
+
+    it "refuses an association that names no target at all" do
+      expect { host.stored_associations(record, [link]) }.to raise_error(refused)
     end
 
     it "refuses an entity linked to itself" do
       saved = create(:entity, customer: customer, name: "Student")
-      linked = host_class.new(tenant_id: customer.id, entities: { "Student" => saved })
+      linked = host_class.new(tenant_id: customer.id, entities: { saved.id => saved })
 
-      expect {
-        linked.stored_associations(
-          saved,
-          [{ "associated_entity_name" => "Student", "display_field" => "name", "display_field_label" => "Name" }]
-        )
-      }.to raise_error(refused)
+      expect { linked.stored_associations(saved, [link(associated_entity_id: saved.id)]) }.to raise_error(refused)
     end
 
     it "reads a missing list as no associations at all" do
@@ -294,9 +297,11 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
   end
 
   describe "#resolve_computed" do
+    let(:course) { create(:entity, customer: customer, name: "Course") }
+    let(:host) { host_class.new(tenant_id: customer.id, entities: { course.id => course, "course" => course }) }
     let(:bridged) do
       record.associations_json = [{
-        "target_entity_id" => 7,
+        "target_entity_id" => course.id,
         "target_entity_name" => "Course",
         "bridge_entity_id" => 42,
         "display_field" => "name",
@@ -312,14 +317,14 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
         "name_slug" => "total",
         "html_type" => "number",
         "type" => Entity::COMPUTED_TYPE,
-        "config" => { "target_entity_name" => "Course", "function" => "count" }
+        "config" => { "target_entity_id" => course.id, "function" => "count" }
       }
     end
 
-    # The authored target name is exchanged for the bridge it actually reads
+    # The authored target is exchanged for the bridge it actually reads
     # through, and the result is forced read-only: a computed value is derived,
     # never typed in.
-    it "swaps the authored target name for the bridge id and marks the field derived" do
+    it "swaps the authored target for the bridge id and marks the field derived" do
       expect(host.resolve_computed(bridged, field)).to eq(
         field.merge(
           "config" => { "function" => "count", "bridge_entity_id" => 42, "bridge_role" => "source" },
@@ -329,21 +334,27 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
       )
     end
 
+    it "resolves a target given by ref the same way" do
+      by_ref = field.merge("config" => { "target_entity_ref" => "course", "function" => "count" })
+
+      expect(host.resolve_computed(bridged, by_ref).dig("config", "bridge_entity_id")).to eq(42)
+    end
+
     it "resolves a target-direction computed through the related entity's association" do
-      course = create(:entity, customer: customer, name: "Course")
+      saved_course = create(:entity, customer: customer, name: "Course")
       student = create(:entity, customer: customer, name: "Student")
       student.associations_json = [{
-        "target_entity_id" => course.id,
+        "target_entity_id" => saved_course.id,
         "target_entity_name" => "Course",
         "bridge_entity_id" => 99,
         "display_field" => "name",
         "display_field_label" => "Name",
         "additional_attributes" => []
       }]
-      linked = host_class.new(tenant_id: customer.id, entities: { "Student" => student })
-      target_field = field.merge("config" => { "target_entity_name" => "Student", "function" => "count", "bridge_role" => "target" })
+      linked = host_class.new(tenant_id: customer.id, entities: { student.id => student })
+      target_field = field.merge("config" => { "target_entity_id" => student.id, "function" => "count", "bridge_role" => "target" })
 
-      expect(linked.resolve_computed(course, target_field).dig("config", "bridge_entity_id")).to eq(99)
+      expect(linked.resolve_computed(saved_course, target_field).dig("config", "bridge_entity_id")).to eq(99)
     end
 
     it "refuses a computed field whose config is not an object" do
@@ -352,12 +363,15 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
     end
 
     it "refuses a computed field whose target is not an association of this entity" do
-      expect { host.resolve_computed(bridged, field.merge("config" => { "target_entity_name" => "Program" })) }
+      program = create(:entity, customer: customer, name: "Program")
+      with_program = host_class.new(tenant_id: customer.id, entities: { program.id => program })
+
+      expect { with_program.resolve_computed(bridged, field.merge("config" => { "target_entity_id" => program.id })) }
         .to raise_error(refused, /Program/)
     end
 
     it "refuses a computed field whose association has no bridge yet" do
-      record.associations_json = [{ "target_entity_name" => "Course", "bridge_entity_id" => nil }]
+      record.associations_json = [{ "target_entity_id" => course.id, "target_entity_name" => "Course", "bridge_entity_id" => nil }]
 
       expect { host.resolve_computed(record, field) }.to raise_error(refused, /Course/)
     end
@@ -368,28 +382,35 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
   # only, so each is asserted rather than assumed.
   describe "the change plan's deliberate differences from the writer" do
     let(:plan_host) do
-      EntityDefinitions::Assistant::ChangePlan.new(entities: [], customer: customer)
+      EntityDefinitions::Assistant::ChangePlan.new(
+        entities: [{ "ref" => "course", "name" => "Course" }], customer: customer
+      )
     end
 
     # Planning a document that creates Course and points Student at it must not
     # collapse into "cannot plan" just because Course is not saved yet. The
     # stand-in is never written; only its name reaches the diff.
-    it "stands in for an entity the same document creates later in the batch" do
-      target = plan_host.send(:resolve_entity, "NotYetCreated")
+    it "stands in for an entity the same document creates, named after its definition" do
+      target = plan_host.send(:resolve_entity, id: nil, ref: "course")
 
       expect(target).to be_a(EntityDefinitions::Assistant::ChangePlan::PendingTarget)
       expect(target.id).to be_nil
-      expect(target.name).to eq("NotYetCreated")
+      expect(target.name).to eq("Course")
     end
 
-    it "resolves a real entity to the record rather than to a stand-in" do
+    it "resolves a real entity id to the record rather than to a stand-in" do
       course = create(:entity, customer: customer, name: "Course")
 
-      expect(plan_host.send(:resolve_entity, "Course")).to eq(course)
+      expect(plan_host.send(:resolve_entity, id: course.id, ref: nil)).to eq(course)
     end
 
-    it "never stands in for a blank name" do
-      expect(plan_host.send(:resolve_entity, "  ")).to be_nil
+    it "stands in for an id it cannot find, which the write then refuses" do
+      foreign = create(:entity, customer: create(:customer), name: "Course")
+
+      target = plan_host.send(:resolve_entity, id: foreign.id, ref: nil)
+
+      expect(target).to be_a(EntityDefinitions::Assistant::ChangePlan::PendingTarget)
+      expect(target.id).to be_nil
     end
 
     # The writer refuses a base model the tenant may not extend; the plan does
@@ -397,10 +418,10 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
     # "this cannot be planned", and the write still refuses it on apply. The
     # override only ever yields MORE rows, so failing closed still holds.
     it "reports an impossible extended_model as a row instead of refusing to plan it" do
-      create(:entity, customer: customer, name: "Student")
+      student = create(:entity, customer: customer, name: "Student")
 
       plan = EntityDefinitions::Assistant::ChangePlan.call(
-        entities: [{ "name" => "Student", "extended_model" => "Made::Up" }], customer: customer
+        entities: [{ "id" => student.id, "name" => "Student", "extended_model" => "Made::Up" }], customer: customer
       )
 
       expect(plan.entries.first["rows"]).to eq(
@@ -417,14 +438,14 @@ RSpec.describe EntityDefinitions::DefinitionAssignment do
     end
 
     it "still refuses that same document on the way through Persist" do
-      create(:entity, customer: customer, name: "Student")
+      student = create(:entity, customer: customer, name: "Student")
 
-      _signal, (ctx, *) = EntityDefinitions::Persist.call(
-        { entities: [{ "name" => "Student", "extended_model" => "Made::Up" }], customer: customer }
+      result = EntityDefinitions::Persist.call(
+        entities: [{ "id" => student.id, "name" => "Student", "extended_model" => "Made::Up" }], customer: customer
       )
 
-      expect(ctx[:errors]).to be_present
-      expect(Entity.find_by!(customer_id: customer.id, name: "Student").extended_model).to be_nil
+      expect(result.errors).to be_present
+      expect(student.reload.extended_model).to be_nil
     end
   end
 end

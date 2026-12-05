@@ -24,13 +24,13 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
     { "tool" => "create_entity", "arguments" => { "domain" => domain.name, "entities" => [{ "name" => name, "attributes" => [{ "name" => "Title" }] }] } }.to_json
   end
 
-  def update_tool(name)
+  def update_tool(entity)
     {
       "tool" => "update_entity",
       "arguments" => {
         "updates" => [
           {
-            "entity" => name,
+            "entity_id" => entity.id,
             "changes" => [{ "op" => "add_attribute", "attribute" => { "name" => "Notes", "html_type" => "textarea" } }]
           }
         ]
@@ -238,17 +238,17 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
     expect(result.entity_result.applied).to eq(true)
     expect(result.entity_result.created).to include("Student")
     expect(result.pending_confirmation).to be_nil
-    expect(Entity.find_by(customer_id: customer.id, name: "Student")).to be_present
+    expect(result.entity_result.created_ids).to eq(Entity.where(customer_id: customer.id, name: "Student").pluck(:id))
     expect(result.body).to include("Created Student.")
     expect(result.body).to include(I18n.t("ai_assistant.assistant.apply_created", names: "Student"))
   end
 
   it "parks an update_entity proposal and skips the flowchart follow-on" do
-    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     chat = ->(_messages) { { outcome: :success, text: envelope("I'll add Notes."), raw: {} } }
 
     result = described_class.call(
-      text: update_tool("Student"),
+      text: update_tool(student),
       conversation: owner_conversation,
       customer: customer,
       chat: chat,
@@ -270,9 +270,10 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
   end
 
   it "applies a parked operation proposal" do
+    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     tool_session = session_for(conversation)
-    tool_session.call("update_entity", JSON.parse(update_tool("Student")).fetch("arguments"))
+    tool_session.call("update_entity", JSON.parse(update_tool(entity)).fetch("arguments"))
     proposal = tool_session.pending_proposal
 
     result = described_class.call(
@@ -285,16 +286,17 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
     expect(result.confirmation_applied).to eq(true)
     expect(result.entity_result.applied).to eq(true)
     expect(result.entity_result.updated).to include("Student")
+    expect(result.entity_result.updated_ids).to eq([entity.id])
     expect(entity.reload.property_schema_json.map { |field| field["name_slug"] }).to include("notes")
     expect(result.body).to include(I18n.t("ai_assistant.assistant.apply_updated", names: "Student"))
   end
 
   it "returns a stale-proposal body when confirmation conflicts" do
-    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     tool_session = session_for(conversation)
-    tool_session.call("update_entity", JSON.parse(update_tool("Student")).fetch("arguments"))
+    tool_session.call("update_entity", JSON.parse(update_tool(student)).fetch("arguments"))
     proposal = tool_session.pending_proposal
-    Entity.find_by!(customer_id: customer.id, name: "Student").update!(description: "Changed after review")
+    student.update!(description: "Changed after review")
 
     result = described_class.call(
       proposal: proposal,

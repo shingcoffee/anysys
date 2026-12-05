@@ -138,11 +138,11 @@ RSpec.describe Pages::AudienceGuard do
       result = guard(
         entity: student, audience: "member", viewer: member,
         primary: { "name" => "Ada" },
-        sections: { "enrollment" => { "course" => own_course.id.to_s, "student" => peer_student.id.to_s } }
+        sections: { enrollment.id.to_s => { "course" => own_course.id.to_s, "student" => peer_student.id.to_s } }
       )
 
       expect(result.error).to be_nil
-      expect(result.sections["enrollment"]).to eq("course" => own_course.id.to_s)
+      expect(result.sections[enrollment.id.to_s]).to eq("course" => own_course.id.to_s)
       expect(result.primary["name"]).to eq("Ada")
     end
 
@@ -189,7 +189,7 @@ RSpec.describe Pages::AudienceGuard do
       result = guard(
         entity: student, audience: "public", viewer: nil,
         primary: { "name" => "Ada" },
-        sections: { "enrollment" => { "course" => own_course.id.to_s } }
+        sections: { enrollment.id.to_s => { "course" => own_course.id.to_s } }
       )
 
       expect(result).to be_rejected
@@ -200,11 +200,11 @@ RSpec.describe Pages::AudienceGuard do
       result = guard(
         entity: student, audience: "public", viewer: nil,
         primary: { "name" => "Ada" },
-        sections: { "enrollment" => { "student" => own_student.id.to_s } }
+        sections: { enrollment.id.to_s => { "student" => own_student.id.to_s } }
       )
 
       expect(result.error).to be_nil
-      expect(result.sections["enrollment"]).to eq({})
+      expect(result.sections[enrollment.id.to_s]).to eq({})
     end
 
     it "rejects an owned bridge section filled only through an entity_entries select" do
@@ -216,7 +216,7 @@ RSpec.describe Pages::AudienceGuard do
       result = guard(
         entity: student, audience: "public", viewer: nil,
         primary: { "name" => "Ada" },
-        sections: { "enrollment" => { "elective" => own_course.id.to_s } }
+        sections: { enrollment.id.to_s => { "elective" => own_course.id.to_s } }
       )
 
       expect(result).to be_rejected
@@ -227,7 +227,7 @@ RSpec.describe Pages::AudienceGuard do
       result = guard(
         entity: student, audience: "public", viewer: nil,
         primary: { "name" => "Ada" },
-        sections: { "enrollment" => { "course" => "", "student" => "" } }
+        sections: { enrollment.id.to_s => { "course" => "", "student" => "" } }
       )
 
       expect(result.error).to be_nil

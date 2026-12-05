@@ -42,9 +42,14 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::CountReco
   end
 
   it "emits another entity and own record scope" do
-    code = generated_step(described_class.sample_input.merge("entity" => "Booking", "recordScope" => "own"))
-    expect(code).to include('entity: "Booking"', 'record_scope: "own"')
+    code = generated_step(described_class.sample_input.merge("entity" => "42", "recordScope" => "own"))
+    expect(code).to include('entity: "42"', 'record_scope: "own"')
     expect(code).to include("FlowchartRuntime::Step.attempt")
+  end
+
+  it "rejects an entity given by name instead of id" do
+    expect(errors(described_class.sample_input.merge("entity" => "Booking")).map(&:code)).to include(:invalid_integer)
+    expect(errors(described_class.sample_input.merge("entity" => "42")).map(&:code)).not_to include(:invalid_integer)
   end
 
   it "fails the step when onZero is fail" do
@@ -105,11 +110,13 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::CountReco
       create(:entity_entry, :with_data, entity: bookings, customer: customer, entry_data: { "email" => "a@x.io" })
       create(:entity_entry, :with_data, entity: bookings, customer: customer, entry_data: { "email" => "b@x.io" })
       create(:entity_entry, :with_data, entity: bookings, customer: other, entry_data: { "email" => "c@x.io" })
+      twin = create(:entity, customer: customer, name: "Booking", property_schema: bookings.property_schema)
+      create(:entity_entry, :with_data, entity: twin, customer: customer, entry_data: { "email" => "d@x.io" })
       ctx = { bound_entity: entity, customer_id: customer.id }
 
       result = CodeGenerators::TestRunner.execute(
         described_class,
-        config: { "entity" => "Booking", "resultAs" => "count", "resultVar" => "count" },
+        config: { "entity" => bookings.id, "resultAs" => "count", "resultVar" => "count" },
         ctx: ctx
       )
       expect(result[:outcome]).to eq(2)

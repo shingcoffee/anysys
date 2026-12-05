@@ -56,12 +56,12 @@ describe("DragDropManager._sidebarData", () => {
     const el = sidebarEl({
       fieldType: "text", fieldLabel: "First Name", propertySlug: "first_name",
       propertyType: "string", propertyHtmlType: "text", source: "entity",
-      sourceSection: "profile",
+      sourceSection: "42", sourceSectionLabel: "Course",
     })
     expect(ddm()._sidebarData(el)).toEqual({
       type: "text", label: "First Name", propertySlug: "first_name",
       propertyType: "string", htmlType: "text", source: "entity",
-      sourceSection: "profile", options: null, dynamicOptions: null,
+      sourceSection: "42", sourceSectionLabel: "Course", options: null, dynamicOptions: null,
     })
   })
 
@@ -71,6 +71,7 @@ describe("DragDropManager._sidebarData", () => {
     expect(data.label).toBe("Email")
     expect(data.source).toBeNull()
     expect(data.sourceSection).toBeNull()
+    expect(data.sourceSectionLabel).toBeNull()
   })
 
   it("parses JSON option blobs", () => {

@@ -23,9 +23,22 @@ RSpec.describe FlowchartRuntime::Constants do
     expect(described_class.label({ customer_id: other.id }, shared.id, "Draft", default: "Unknown")).to eq("Unknown")
   end
 
-  it "resolves a shared constant by name using this customer's override" do
-    expect(described_class.options({ customer_id: customer.id }, shared.name)).to eq(%w[Draft Live])
-    expect(described_class.label({ customer_id: customer.id }, shared.name, "Draft")).to eq("Draft")
+  it "never looks a constant up by its name" do
+    expect { described_class.options({ customer_id: customer.id }, shared.name) }
+      .to raise_error(described_class::Error, "constant is not accessible")
+    expect { described_class.label({ customer_id: customer.id }, owned.name, "Red") }
+      .to raise_error(described_class::Error, "constant is not accessible")
+  end
+
+  it "tells same-named constants apart by id" do
+    twin = create(:constant, :customer_specific, customer: customer, name: owned.name, options: %w[Green])
+    shared_twin = create(:constant, :shared, name: shared.name, options: %w[Low High])
+    ctx = { customer_id: customer.id }
+
+    expect(described_class.options(ctx, owned.id)).to eq(%w[Red Blue])
+    expect(described_class.options(ctx, twin.id.to_s)).to eq(%w[Green])
+    expect(described_class.options(ctx, shared.id)).to eq(%w[Draft Live])
+    expect(described_class.options(ctx, shared_twin.id)).to eq(%w[Low High])
   end
 
   it "reads a customer-owned constant only for that customer" do

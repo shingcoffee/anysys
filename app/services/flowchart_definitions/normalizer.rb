@@ -2,8 +2,10 @@
 
 module FlowchartDefinitions
   # Turns an LLM flowchart definition into a canvas configuration plus identity.
+  # `id` names the customer-owned flowchart to update; without it the
+  # definition is a new flowchart.
   class Normalizer
-    IDENTITY_KEYS = %w[id shared status uuid entity_id current_version].freeze
+    IDENTITY_KEYS = %w[shared status uuid entity_id current_version].freeze
     ELEMENT_IDENTITY_KEYS = %w[customer_id shared status uuid entity_id current_version].freeze
     ELEMENT_LAYOUT_KEYS = %w[id type label x y width height properties steps].freeze
     ELEMENT_SIZE = { "width" => 100, "height" => 45 }.freeze
@@ -12,7 +14,7 @@ module FlowchartDefinitions
     ROW_GAP = 100
     CANVAS_SIZE = { "width" => 2000, "height" => 1500 }.freeze
 
-    Result = Struct.new(:name, :description, :configuration, :errors, keyword_init: true) do
+    Result = Struct.new(:id, :name, :description, :configuration, :errors, keyword_init: true) do
       def ok? = errors.empty?
     end
 
@@ -50,6 +52,7 @@ module FlowchartDefinitions
       )
 
       Result.new(
+        id: row["id"].presence,
         name: row["name"].to_s.strip,
         description: row["description"].to_s,
         configuration: configuration,

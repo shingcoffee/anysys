@@ -6,7 +6,6 @@ module EntityDefinitions
     # checks belong to JSON Schema; policy/quota/role belong here too.
     class SemanticValidator
       MAX_VIOLATIONS = Operations::Schema::MAX_VIOLATIONS
-      RESERVED_NAME_PREFIX = "assoc_"
       RESERVED_SLUGS = %w[id user_id].freeze
       SELECTION_TYPES = HtmlTypeOptions::SELECTION_TYPES
       FILE_TYPES = HtmlTypeOptions::CONFIG_TYPES.fetch(:file)
@@ -14,56 +13,48 @@ module EntityDefinitions
       FORMULA_FUNCTIONS = FlowchartRuntime::FormulaCompiler::SUPPORTED_FUNCTIONS.map(&:upcase).to_set
       SYSTEM_FIELDS = %w[id].freeze
 
-      Target = Struct.new(:status, :record, :candidates, keyword_init: true) do
-        # Why an operation cannot act on the named entity, or nil when it can.
-        def violation(name:, pointer:)
+      Target = Struct.new(:status, :record, keyword_init: true) do
+        # Why an operation cannot act on the entity with this id, or nil when it can.
+        def violation(id:, pointer:)
           case status
           when :ok then nil
           when :in_trash
-            Operations::Violation.new(pointer: pointer, code: "entity.name_in_trash", details: { "name" => name },
-                                      resolution: "ask_user")
+            Operations::Violation.new(pointer: pointer, code: "entity.in_trash",
+                                      details: { "id" => id, "name" => record.name }, resolution: "ask_user")
           when :not_editable
-            Operations::Violation.new(pointer: pointer, code: "entity.not_editable", details: { "name" => name },
-                                      resolution: "blocked")
+            Operations::Violation.new(pointer: pointer, code: "entity.not_editable",
+                                      details: { "id" => id, "name" => record.name }, resolution: "blocked")
           else
-            Operations::Violation.new(
-              pointer: pointer,
-              code: "entity.not_found",
-              details: { "name" => name, "candidates" => candidates },
-              resolution: candidates.empty? ? "ask_user" : "fix_payload"
-            )
+            Operations::Violation.new(pointer: pointer, code: "entity.id_not_found", details: { "id" => id })
           end
         end
       end
 
-      def self.locate(customer:, name:)
-        owned = Entity.unscope(where: :status).where(customer_id: customer.id, name: name).first
+      # Another tenant's entity is not found, never "not editable": its
+      # existence is not this tenant's to learn.
+      def self.locate(customer:, id:)
+        return Target.new(status: :not_found) if id.blank?
+
+        owned = Entity.unscope(where: :status).where(customer_id: customer.id).find_by(id: id.to_i)
         if owned
-          return Target.new(status: :in_trash, record: owned, candidates: []) if owned.inactive?
-          return Target.new(status: :not_editable, record: owned, candidates: []) if owned.bridge_entity?
+          return Target.new(status: :in_trash, record: owned) if owned.inactive?
+          return Target.new(status: :not_editable, record: owned) if owned.bridge_entity?
 
-          return Target.new(status: :ok, record: owned, candidates: [])
+          return Target.new(status: :ok, record: owned)
         end
 
-        shared = Entity.unscope(where: :status).shared.find_by(name: name)
-        if shared
-          return Target.new(status: :not_editable, record: shared, candidates: [])
-        end
+        shared = Entity.unscope(where: :status).shared.find_by(id: id.to_i)
+        return Target.new(status: :not_editable, record: shared) if shared
 
-        dictionary = editable_names(customer)
-        Target.new(
-          status: :not_found,
-          record: nil,
-          candidates: Operations::Violation.candidates(name, dictionary)
-        )
+        Target.new(status: :not_found)
       end
 
-      def self.editable_names(customer)
-        Entity.where(customer_id: customer.id).non_bridge.by_name.pluck(:name)
+      def self.editable_ids(customer)
+        Entity.where(customer_id: customer.id).non_bridge.pluck(:id)
       end
 
-      def self.catalog_document(customer, name)
-        Catalog.document_for(customer.id, name)
+      def self.catalog_document(customer, id)
+        Catalog.document_for(customer.id, id)
       end
 
       def self.for_create(specs, customer:)
@@ -86,7 +77,7 @@ module EntityDefinitions
         @specs = Array(specs).map { |spec| stringify(spec) }
         @pointer_base = "/entities"
         index_specs!
-        check_create_identities
+        check_refs
         check_quota
         check_person_entity
         @specs.each_with_index do |spec, index|
@@ -114,52 +105,32 @@ module EntityDefinitions
 
       attr_reader :customer, :mapper
 
+      # Every spec gets a key: an update its entity's id, a create its ref, or
+      # a placeholder no reference can name when it has no ref.
       def index_specs!
-        @specs_by_name = @specs.index_by { |spec| spec["name"].to_s }
-        @existing_names = SemanticValidator.editable_names(customer)
-        @known_names = (@existing_names + @specs_by_name.keys).uniq
-        @catalog = Catalog.for_customer(customer.id).index_by { |doc| doc["name"] }
+        @spec_keys = @specs.each_with_index.map do |spec, index|
+          key = @mode == :update ? EntityKey.for(id: spec["id"]) : EntityKey.for(ref: spec["ref"])
+          key || "new:#{index}"
+        end
+        @specs_by_key = {}
+        @specs.each_with_index { |spec, index| @specs_by_key[@spec_keys[index]] ||= spec }
+        @existing_ids = SemanticValidator.editable_ids(customer).to_set
+        @catalog = Catalog.for_customer(customer.id).index_by { |doc| EntityKey.for(id: doc["id"]) }
       end
 
-      def check_create_identities
-        names = @specs.map { |spec| spec["name"].to_s.strip }
-        names.tally.each do |name, count|
-          next if name.blank? || count < 2
+      def check_refs
+        seen = Set.new
+        @specs.each_with_index do |spec, index|
+          ref = spec["ref"].to_s.strip
+          next if ref.blank? || seen.add?(ref)
 
-          @specs.each_with_index do |spec, index|
-            next unless spec["name"].to_s.strip == name
-
-            add("/entities/#{index}/name", "entity.duplicate_in_request", "name" => name)
-          end
-        end
-
-        names.uniq.each do |name|
-          next if name.blank?
-
-          pointer = "/entities/#{names.index(name)}/name"
-          if name.start_with?(RESERVED_NAME_PREFIX)
-            add(pointer, "entity.name_reserved", "name" => name)
-            next
-          end
-
-          existing = Entity.unscope(where: :status).where(customer_id: customer.id, name: name).first
-          next unless existing
-
-          if existing.inactive?
-            add(pointer, "entity.name_in_trash", { "name" => name }, "ask_user")
-          else
-            add(pointer, "entity.already_exists", "name" => name)
-          end
+          add("/entities/#{index}/ref", "entity.duplicate_ref", "ref" => ref)
         end
       end
 
       def check_quota
-        new_names = @specs.map { |spec| spec["name"].to_s.strip }.reject(&:blank?).uniq
-        new_names.reject! do |name|
-          Entity.unscope(where: :status).where(customer_id: customer.id, name: name).exists?
-        end
-        return if new_names.empty?
-        return if Billing::Quota.for(customer).allow?("entity", by: new_names.size)
+        return if @specs.empty?
+        return if Billing::Quota.for(customer).allow?("entity", by: @specs.size)
 
         add("/entities", "quota.exceeded")
       end
@@ -173,6 +144,7 @@ module EntityDefinitions
 
         primary, *extra = people
         person = @specs[primary]["name"].to_s
+        person_key = @spec_keys[primary]
         extra.each do |index|
           add("/entities/#{index}/extends", "extends.person_not_unique",
               "name" => @specs[index]["name"], "primary" => person)
@@ -183,10 +155,10 @@ module EntityDefinitions
           next if index == primary
 
           Array(spec["associations"]).each_with_index do |assoc, assoc_index|
-            next unless assoc["related_entity"].to_s == person
+            next unless assoc_key(assoc) == person_key
 
-            add("/entities/#{index}/associations/#{assoc_index}/related_entity", "association.person_not_primary",
-                "name" => person, "entity" => spec["name"])
+            add("/entities/#{index}/associations/#{assoc_index}/#{reference_field(assoc, 'related_entity')}",
+                "association.person_not_primary", "name" => person, "entity" => spec["name"])
           end
         end
       end
@@ -207,6 +179,7 @@ module EntityDefinitions
       def validate_spec(spec, index)
         @entity_index = index
         @spec = spec
+        @spec_key = @spec_keys[index]
         validate_extends
         validate_groups
         validate_attributes
@@ -223,7 +196,7 @@ module EntityDefinitions
         allowed = ExtendableModelRegistry.for_customer(customer.id).map { |row| row[:class_name] }
         return if allowed.include?(value)
 
-        add(origin_or("details", @spec["name"], "extends"), "extends.not_allowed", "name" => value)
+        add(origin_or("details", "entity", "extends"), "extends.not_allowed", "name" => value)
       end
 
       def validate_groups
@@ -371,21 +344,14 @@ module EntityDefinitions
         when "static"
           # duplicates already reported above
         when "constant"
-          name = options["constant"].to_s
-          names = constant_names
-          unless names.include?(name)
-            candidates = Operations::Violation.candidates(name, names)
-            add(
-              attr_pointer(attr, "options", "constant"),
-              "options.constant_not_found",
-              { "name" => name, "candidates" => candidates },
-              candidates.empty? ? "ask_user" : "fix_payload"
-            )
+          id = options["constant_id"]
+          unless id.present? && constant_ids.include?(id.to_i)
+            add(attr_pointer(attr, "options", "constant_id"), "options.constant_id_not_found", "id" => id)
           end
         when "entity_entries"
-          target = options["entity"].to_s
-          unless known_entity?(target)
-            missing_entity(attr_pointer(attr, "options", "entity"), "options.entity_not_found", target)
+          target = options_key(options)
+          unless target.nil? || known?(target)
+            unknown_reference(attr_pointer(attr, "options", reference_field(options, "entity")), target)
           end
           validate_label_slug(attr_pointer(attr, "options", "label_field"), target, options["label_field"],
                               missing: "options.field_not_found", unlabelable: "options.label_field_not_labelable")
@@ -438,32 +404,36 @@ module EntityDefinitions
         defaults.each_key do |key|
           next if slugs.include?(key.to_s)
 
-          add(origin_or("settings", @spec["name"], "default_values", key), "settings.unknown_default_key", "key" => key)
+          add(origin_or("settings", "entity", "default_values", key), "settings.unknown_default_key", "key" => key)
         end
       end
 
       def validate_associations
         assocs = Array(@spec["associations"])
-        names = assocs.map { |assoc| assoc["related_entity"].to_s }
-        names.tally.each do |name, count|
-          next if name.blank? || count < 2
+        keys = assocs.map { |assoc| assoc_key(assoc) }
+        keys.tally.each do |key, count|
+          next if key.nil? || count < 2
 
-          add(assoc_pointer(name, "related_entity"), "association.duplicate", "name" => name)
+          field = reference_field(assocs[keys.index(key)], "related_entity")
+          add(assoc_pointer(key, field), "association.duplicate", "name" => name_of(key))
         end
 
-        assocs.each do |assoc|
-          target = assoc["related_entity"].to_s
-          if target == @spec["name"].to_s
-            add(assoc_pointer(target, "related_entity"), "association.self_reference", "name" => target)
-          elsif !known_entity?(target)
-            missing_entity(assoc_pointer(target, "related_entity"), "association.target_not_found", target)
+        assocs.each_with_index do |assoc, index|
+          target = keys[index]
+          next if target.nil?
+
+          field = reference_field(assoc, "related_entity")
+          if target == @spec_key
+            add(assoc_pointer(target, field), "association.self_reference", "name" => @spec["name"])
+          elsif !known?(target)
+            unknown_reference(assoc_pointer(target, field), target)
           end
 
           validate_label_slug(assoc_pointer(target, "display_field"), target, assoc["display_field"],
                               missing: "association.display_field_not_found", unlabelable: "association.display_field_not_labelable")
 
           slugs = Array(assoc["bridge_attributes"]).map { |attr| attribute_slug(attr) }
-          reserved = participant_slugs(@spec["name"], target)
+          reserved = participant_slugs(@spec["name"], name_of(target))
           slugs.tally.each do |slug, count|
             next if slug.blank?
 
@@ -482,7 +452,7 @@ module EntityDefinitions
         return if flagged.empty?
 
         if flagged.size > 1
-          add(origin_or("details", @spec["name"]), "entity.owner_multiple", "name" => @spec["name"])
+          add(origin_or("details", "entity"), "entity.owner_multiple", "name" => @spec["name"])
           return
         end
 
@@ -513,7 +483,7 @@ module EntityDefinitions
         return false if person_spec?(@spec)
         return false unless public_reference?(attr)
 
-        person_named?(attr.dig("options", "entity"))
+        person?(options_key(stringify(attr["options"])))
       end
 
       def public_reference?(attr)
@@ -524,18 +494,14 @@ module EntityDefinitions
         spec["extends"] == Capabilities::PERSON_MODEL
       end
 
-      def person_named?(name)
-        return false if name.blank?
+      def person?(key)
+        return false if key.nil?
 
-        spec = @specs_by_name[name.to_s]
+        spec = @specs_by_key[key]
         return person_spec?(spec) if spec
 
-        find_named_entity(name)&.person?
-      end
-
-      def find_named_entity(name)
-        rows = Entity.unscope(where: :status).where(name: name, customer_id: [customer.id, nil]).to_a
-        rows.find { |row| row.customer_id == customer.id } || rows.first
+        id = EntityKey.id_of(key)
+        id.present? && Entity.unscope(where: :status).where(customer_id: [customer.id, nil]).find_by(id: id)&.person? == true
       end
 
       def validate_computed_aggregates
@@ -543,11 +509,19 @@ module EntityDefinitions
           next unless (attr["kind"].presence || "input") == "computed"
 
           aggregate = stringify(attr["aggregate"])
-          related = aggregate["related_entity"].to_s
+          related = EntityKey.for(id: aggregate["related_entity_id"], ref: aggregate["related_entity_ref"])
+          next if related.nil?
+
+          field = reference_field(aggregate, "related_entity")
+          unless known?(related)
+            unknown_reference(attr_pointer(attr, "aggregate", field), related)
+            next
+          end
+
           direction = (aggregate["direction"].presence || "source").to_s
-          from, to = direction == "target" ? [related, @spec["name"].to_s] : [@spec["name"].to_s, related]
+          from, to = direction == "target" ? [related, @spec_key] : [@spec_key, related]
           unless association_between?(from, to)
-            add(attr_pointer(attr, "aggregate", "related_entity"), "aggregate.association_missing", "entity" => related)
+            add(attr_pointer(attr, "aggregate", field), "aggregate.association_missing", "entity" => name_of(related))
           end
 
           function = aggregate["function"].to_s
@@ -575,79 +549,101 @@ module EntityDefinitions
         end
       end
 
-      def association_between?(from_name, to_name)
-        spec = @specs_by_name[from_name]
-        if spec
-          return true if Array(spec["associations"]).any? { |assoc| assoc["related_entity"].to_s == to_name }
-        end
+      def association_between?(from_key, to_key)
+        spec = @specs_by_key[from_key]
+        return true if spec && Array(spec["associations"]).any? { |assoc| assoc_key(assoc) == to_key }
 
-        record = Entity.where(customer_id: customer.id).non_bridge.find_by(name: from_name)
-        Array(record&.associations_list).any? { |assoc| assoc["target_entity_name"].to_s == to_name }
+        Array(stored_association_list(from_key)).any? { |assoc| EntityKey.for(id: assoc["target_entity_id"]) == to_key }
       end
 
-      def bridge_attribute(from_name, to_name, slug)
-        extras = bridge_attributes(from_name, to_name)
+      def bridge_attribute(from_key, to_key, slug)
+        extras = bridge_attributes(from_key, to_key)
         extras.find { |attr| attribute_slug(attr) == slug }
       end
 
-      def bridge_attributes(from_name, to_name)
-        spec = @specs_by_name[from_name]
+      def bridge_attributes(from_key, to_key)
+        spec = @specs_by_key[from_key]
         if spec
-          assoc = Array(spec["associations"]).find { |row| row["related_entity"].to_s == to_name }
+          assoc = Array(spec["associations"]).find { |row| assoc_key(row) == to_key }
           return Array(assoc&.[]("bridge_attributes"))
         end
 
-        record = Entity.where(customer_id: customer.id).non_bridge.find_by(name: from_name)
-        assoc = Array(record&.associations_list).find { |row| row["target_entity_name"].to_s == to_name }
+        assoc = Array(stored_association_list(from_key)).find { |row| EntityKey.for(id: row["target_entity_id"]) == to_key }
         Array(assoc&.[]("additional_attributes")).map { |attr| mapper.attribute_from_stored(attr) }
       end
 
-      def known_entity?(name)
-        return false if name.blank?
-
-        @known_names.include?(name)
+      def stored_association_list(key)
+        id = EntityKey.id_of(key)
+        id && Entity.where(customer_id: customer.id).non_bridge.find_by(id: id)&.associations_list
       end
 
-      def lookup_field?(entity_name, field)
-        return true if SYSTEM_FIELDS.include?(field.to_s)
+      # An existing editable entity, or a spec in this call.
+      def known?(key)
+        return false if key.nil?
+        return true if @specs_by_key.key?(key)
 
-        slugs_for(entity_name).include?(field.to_s)
+        id = EntityKey.id_of(key)
+        id.present? && @existing_ids.include?(id)
+      end
+
+      def name_of(key)
+        @specs_by_key[key]&.[]("name") || @catalog[key]&.[]("name") || EntityKey.ref_of(key) || EntityKey.id_of(key).to_s
+      end
+
+      def assoc_key(assoc)
+        EntityKey.for(id: assoc["related_entity_id"], ref: assoc["related_entity_ref"])
+      end
+
+      def options_key(options)
+        EntityKey.for(id: options["entity_id"], ref: options["entity_ref"])
+      end
+
+      # Which half of an `<x>_id` / `<x>_ref` pair the call used, for pointers.
+      def reference_field(hash, prefix)
+        hash["#{prefix}_ref"].to_s.strip.present? ? "#{prefix}_ref" : "#{prefix}_id"
+      end
+
+      def unknown_reference(pointer, key)
+        ref = EntityKey.ref_of(key)
+        if ref
+          add(pointer, "entity.ref_not_found", "ref" => ref)
+        else
+          add(pointer, "entity.id_not_found", "id" => EntityKey.id_of(key))
+        end
       end
 
       # A label or display field must be an attribute of the target that
       # Entities::ReferenceLabels can show; `id` never is. An unknown entity
       # is already reported where it is named.
-      def validate_label_slug(pointer, entity_name, slug, missing:, unlabelable:)
+      def validate_label_slug(pointer, key, slug, missing:, unlabelable:)
         slug = slug.to_s
-        return if slug.blank? || !known_entity?(entity_name)
+        return if slug.blank? || !known?(key)
 
-        attribute = stored_attribute(entity_name, slug)
+        attribute = stored_attribute(key, slug)
         if attribute.nil? && !SYSTEM_FIELDS.include?(slug)
-          add(pointer, missing, "field" => slug, "entity" => entity_name)
+          add(pointer, missing, "field" => slug, "entity" => name_of(key))
         elsif !Entities::ReferenceLabels.labelable?(attribute)
-          add(pointer, unlabelable, "field" => slug, "entity" => entity_name)
+          add(pointer, unlabelable, "field" => slug, "entity" => name_of(key))
         end
       end
 
-      # `slug` on `entity_name` in stored form, as this call leaves it: from a
-      # spec in this call, else the catalog, else the record.
-      def stored_attribute(entity_name, slug)
-        spec = @specs_by_name[entity_name]
+      # `slug` on the entity in stored form, as this call leaves it: from a
+      # spec in this call, else the catalog.
+      def stored_attribute(key, slug)
+        spec = @specs_by_key[key]
         if spec
           attr = Array(spec["attributes"]).find { |item| attribute_slug(item) == slug }
           return attr && mapper.attribute_to_stored(attr)
         end
 
-        doc = @catalog[entity_name]
-        schema = doc ? doc["property_schema"] : Entity.where(customer_id: customer.id).non_bridge.find_by(name: entity_name)&.property_schema_json
-        Array(schema).find { |item| item.is_a?(Hash) && item["name_slug"].to_s == slug }
+        Array(@catalog[key]&.[]("property_schema")).find { |item| item.is_a?(Hash) && item["name_slug"].to_s == slug }
       end
 
       # update_entity: a display field that other entities or launched forms
       # rely on must stay labelable, and visible to those forms' audiences.
       # Mirrors EntitySchemaValidation#validate_referenced_display_fields.
       def guard_display_fields(spec, index)
-        record = Entity.where(customer_id: customer.id).non_bridge.find_by(name: spec["name"].to_s)
+        record = Entity.where(customer_id: customer.id).non_bridge.find_by(id: spec["id"])
         return unless record
 
         @entity_index = index
@@ -679,27 +675,14 @@ module EntityDefinitions
         end
       end
 
-      def slugs_for(entity_name)
-        spec = @specs_by_name[entity_name]
-        return Array(spec["attributes"]).map { |attr| attribute_slug(attr) } if spec
-
-        doc = @catalog[entity_name]
-        if doc
-          return Array(doc["property_schema"]).map { |attr| attr["name_slug"].to_s }
-        end
-
-        record = Entity.where(customer_id: customer.id).non_bridge.find_by(name: entity_name)
-        Array(record&.property_schema_json).map { |attr| attr["name_slug"].to_s }
-      end
-
-      def constant_names
-        @constant_names ||= Current.with_customer(customer) do
-          Constant.where(customer_id: [customer.id, nil]).pluck(:name)
+      def constant_ids
+        @constant_ids ||= Current.with_customer(customer) do
+          Constant.where(customer_id: [customer.id, nil]).pluck(:id).to_set
         end
       end
 
       def participant_slugs(source, target)
-        [source, target].map { |name| EntityEntry.attribute_slug_for(name) }
+        Entities::BridgeParticipantSlugs.for(source.to_s, target.to_s)
       end
 
       def attribute_slug(attr)
@@ -718,6 +701,7 @@ module EntityDefinitions
       def spec_from_document(doc)
         doc = stringify(doc)
         {
+          "id" => doc["id"],
           "name" => doc["name"],
           "display_label" => doc["display_label"],
           "description" => doc["description"],
@@ -736,11 +720,12 @@ module EntityDefinitions
           "associations" => Array(doc["associations"]).map do |assoc|
             assoc = stringify(assoc)
             {
-              "related_entity" => assoc["associated_entity_name"],
+              "related_entity_id" => assoc["associated_entity_id"].presence&.to_i,
+              "related_entity_ref" => assoc["associated_entity_ref"].presence,
               "display_field" => assoc["display_field"],
               "display_field_label" => assoc["display_field_label"],
               "bridge_attributes" => Array(assoc["additional_attributes"]).map { |attr| mapper.attribute_from_stored(attr) }
-            }
+            }.compact
           end
         }
       end
@@ -750,12 +735,12 @@ module EntityDefinitions
         origin_or("attribute", slug, *rest)
       end
 
-      def assoc_pointer(name, *rest)
-        origin_or("association", name, *rest)
+      def assoc_pointer(key, *rest)
+        origin_or("association", key, *rest)
       end
 
-      def bridge_pointer(related, slug, *rest)
-        origin_or("bridge", "#{related}:#{slug}", *rest)
+      def bridge_pointer(key, slug, *rest)
+        origin_or("bridge", "#{key}:#{slug}", *rest)
       end
 
       def origin_or(kind, id, *rest)
@@ -788,19 +773,13 @@ module EntityDefinitions
           index = Array(@spec["attribute_groups"]).index { |group| group["key"].to_s == id }
           Operations::Pointer.join(@pointer_base, @entity_index, "attribute_groups", index, *rest)
         when "association"
-          index = Array(@spec["associations"]).index { |assoc| assoc["related_entity"].to_s == id }
+          index = Array(@spec["associations"]).index { |assoc| assoc_key(assoc) == id }
           Operations::Pointer.join(@pointer_base, @entity_index, "associations", index, *rest)
         when "settings"
           Operations::Pointer.join(@pointer_base, @entity_index, "settings", *rest)
         else
           Operations::Pointer.join(@pointer_base, @entity_index, *rest)
         end
-      end
-
-      def missing_entity(pointer, code, name)
-        candidates = Operations::Violation.candidates(name, @known_names)
-        add(pointer, code, { "name" => name, "candidates" => candidates },
-            candidates.empty? ? "ask_user" : "fix_payload")
       end
 
       def add(pointer, code, details = {}, resolution = nil)

@@ -32,7 +32,8 @@ RSpec.describe ActivityGenerator, "compound conditions" do
     Flowchart.new(name: "Compound Loop", customer: customer, configuration: config.to_json)
   end
 
-  let(:code) { described_class.new(build_loop_flowchart(condition: condition)).generate }
+  let(:loop_flowchart) { build_loop_flowchart(condition: condition) }
+  let(:code) { described_class.new(loop_flowchart).generate }
 
   describe "AND compound condition" do
     let(:condition) do
@@ -78,7 +79,7 @@ RSpec.describe ActivityGenerator, "compound conditions" do
     it "executes when only the second OR operand is true" do
       namespace = Module.new
       namespace.module_eval(code)
-      signal, (ctx, _) = namespace.const_get(:CompoundLoopActivity).call([{ model: { status: "pending" } }, {}])
+      signal, (ctx, _) = namespace.const_get(described_class.activity_class_name(loop_flowchart)).call([{ model: { status: "pending" } }, {}])
       expect(signal.to_h[:semantic]).to eq(:failure)
       expect(ctx[:_loop_iteration_count]).to eq(10)
       expect(ctx[:errors]).to eq([I18n.t("flowchart_runtime.errors.loop_limit", max: 10)])

@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 class ActivityGenerator
-  # Derives Ruby-safe class and method names from user-supplied flowchart and
-  # element labels. All name-collision and reserved-word handling lives here.
+  # Derives Ruby-safe class names from flowchart uuids and method names from
+  # user-supplied element labels. All name-collision and reserved-word
+  # handling lives here.
   class NameDeriver
     # Ruby reserved words that cannot appear as class/method identifiers.
     RUBY_RESERVED_WORDS = %w[
@@ -19,24 +20,22 @@ class ActivityGenerator
       %w[collect_errors]
     ).to_set.freeze
 
+    UNSAVED_ACTIVITY_CLASS_NAME = "UnsavedFlowchartActivity"
     TYPE_COUNTERS_KEY = :__type_counters
     ASCII_LETTER_RE = /[A-Za-z]/
     WORD_SPLIT_RE = /[^A-Za-z0-9]+/
 
-    # Convert a flowchart name into a valid Ruby constant (PascalCase + Activity suffix).
-    # The name alone decides it: a parent derives its subflow's class from the
-    # child's name, and an activity is compiled before its record has an id.
-    # Names without Latin letters (e.g. Chinese) get a digest of the name.
-    def derive_activity_class_name(name)
-      words = ascii(name).split(WORD_SPLIT_RE).reject(&:empty?)
-      base = words.map(&:capitalize).join
-      base = "Flowchart#{Digest::SHA256.hexdigest(name.to_s)[0, 10]}" if base.empty?
-      base = "Flow#{base}" if base =~ /\A\d/
+    # A flowchart's activity class name, decided by its uuid alone: names are
+    # not unique, every subflow class shares the parent's evaluation namespace,
+    # and a parent's compiled Subprocess(...) must survive a child's rename.
+    # The uuid exists before the first compile (it is set on validation); a
+    # graph compiled before that (an unsaved preview) gets a fixed name.
+    def derive_activity_class_name(uuid)
+      return UNSAVED_ACTIVITY_CLASS_NAME if uuid.blank?
 
-      class_name = "#{base}Activity"
-      class_name = "#{class_name}Flow" if RUBY_RESERVED_WORDS.include?(class_name)
-
-      class_name
+      hex = uuid.to_s.downcase.delete("-")
+      hex = Digest::SHA256.hexdigest(uuid.to_s)[0, 32] unless hex.match?(/\A\h{32}\z/)
+      "Flowchart#{hex}Activity"
     end
 
     # Derive a unique snake_case method name for an element.

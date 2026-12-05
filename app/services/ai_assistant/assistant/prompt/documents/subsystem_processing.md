@@ -1,7 +1,7 @@
 Build request from the sub-system build (the admin did not type this message):
 
 Write one flowchart named "{name}". It processes every submission of the {audience} form page
-"{page}", whose records are {entity}. It replaces the page's default processing, so it must first save
+"{page}", whose records are {entity} (entity id {entity_id}). It replaces the page's default processing, so it must first save
 the submitted page record (build_contract → validate_contract → save_model) and then do this:
 
 {purpose}
@@ -13,6 +13,7 @@ Questions the build asked the admin, each followed by their reply:
 {answers}
 {current}
 Rules:
+- A step that names a record type takes its entity id, as listed above; never a record type's name.
 - Save everything the journey's next page needs: the records it shows or edits are carried to it
   automatically, so the page loads them itself; never query records just to pass them on.
 - A status field with a lifecycle changes only along its allowed transitions, for the person

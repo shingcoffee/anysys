@@ -66,7 +66,7 @@ RSpec.describe "Admin::Modules::AiAssistant::Messages", type: :request do
 
       expect(response).to have_http_status(:ok)
       mentions = response.parsed_body.fetch("mentions")
-      expect(mentions).to include("kind" => "entity", "name" => "Invoice", "label" => "Invoices")
+      expect(mentions).to include("kind" => "entity", "id" => entity.id, "name" => "Invoice", "label" => "Invoices")
       expect(mentions.map { |row| row["name"] }).not_to include("Foreign")
       expect(mentions.map { |row| row["kind"] }).not_to include("flowchart")
     end
@@ -74,8 +74,8 @@ RSpec.describe "Admin::Modules::AiAssistant::Messages", type: :request do
     it "lists flowcharts for the platform owner" do
       sign_in find_or_create_platform_owner
       enable_ai_assistant!(customer)
-      entity = create(:entity, customer: customer, name: "Invoice")
-      create(:flowchart, customer: customer, name: "Issue invoice")
+      create(:entity, customer: customer, name: "Invoice")
+      flowchart = create(:flowchart, customer: customer, name: "Issue invoice")
 
       get "#{path}/mentions", headers: json_headers
 
@@ -83,6 +83,7 @@ RSpec.describe "Admin::Modules::AiAssistant::Messages", type: :request do
       mentions = response.parsed_body.fetch("mentions")
       expect(mentions).to include(
         "kind" => "flowchart",
+        "id" => flowchart.id,
         "name" => "Issue invoice",
         "label" => "Issue invoice"
       )
@@ -198,6 +199,16 @@ RSpec.describe "Admin::Modules::AiAssistant::Messages", type: :request do
       expect(response).to have_http_status(:accepted)
       user_message = conversation.messages.where(role: "user").last
       expect(user_message.metadata_json["confirms_message_id"]).to eq(proposal.id)
+    end
+
+    it "stores the mention ids the composer picked" do
+      post path,
+           params: { body: "@Invoice needs a due date", mentions: [{ kind: "entity", id: 9 }].to_json }.to_json,
+           headers: json_headers
+
+      expect(response).to have_http_status(:accepted)
+      message = AiAssistant::Message.where(role: "user", body: "@Invoice needs a due date").last
+      expect(message.metadata_json["mentions"]).to eq([{ "kind" => "entity", "id" => 9 }])
     end
 
     it "ignores a non-numeric proposal_message_id" do

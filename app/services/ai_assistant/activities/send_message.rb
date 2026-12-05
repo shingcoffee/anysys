@@ -11,17 +11,19 @@ module AiAssistant
         alias_method :message, :record
       end
 
+      # +mentions+: the `{ kind, id }` rows the admin picked from the `@`
+      # menu (a JSON string from the composer), kept on the message.
       def self.call(customer:, user:, body:, images: [], conversation_id: nil, idempotency_key: nil,
-                    proposal_message_id: nil)
+                    proposal_message_id: nil, mentions: nil)
         new(
           customer: customer, user: user, body: body,
           images: images, conversation_id: conversation_id, idempotency_key: idempotency_key,
-          proposal_message_id: proposal_message_id
+          proposal_message_id: proposal_message_id, mentions: mentions
         ).call
       end
 
       def initialize(customer:, user:, body:, images: [], conversation_id: nil, idempotency_key: nil,
-                     proposal_message_id: nil)
+                     proposal_message_id: nil, mentions: nil)
         @customer = customer
         @user = user
         @body = body
@@ -29,6 +31,7 @@ module AiAssistant
         @conversation_id = conversation_id
         @idempotency_key = idempotency_key.to_s.presence
         @proposal_message_id = proposal_message_id
+        @mentions = mentions
       end
 
       def call
@@ -66,7 +69,7 @@ module AiAssistant
       private
 
       attr_reader :customer, :user, :body, :images, :conversation_id, :idempotency_key,
-                  :proposal_message_id
+                  :proposal_message_id, :mentions
 
       # The contract and the tenant gate come from ConversationScoped; the
       # vendor throttle and the provider-configured check do not, and a send
@@ -183,14 +186,16 @@ module AiAssistant
         metadata["idempotency_key"] = idempotency_key if idempotency_key
         pin_id = parsed_proposal_message_id
         metadata["confirms_message_id"] = pin_id if pin_id
+        picks = AiAssistant::Assistant::Mentions.sanitize_picks(mentions)
+        metadata["mentions"] = picks if picks.any?
         metadata
       end
 
       def parsed_proposal_message_id
         id = case proposal_message_id
-             when Integer then proposal_message_id
-             when String then Integer(proposal_message_id, 10, exception: false)
-             end
+        when Integer then proposal_message_id
+        when String then Integer(proposal_message_id, 10, exception: false)
+        end
         id if id&.positive?
       end
 

@@ -9,16 +9,21 @@ module FlowchartDefinitions
     class Processor
       MAX_REPAIR = 2
       LOG_TAG = "[flowchart_definitions.assistant]"
-      Message = Struct.new(:body, :status, :created, :updated, :proposal, :intent, keyword_init: true)
+      # `created` / `updated` name the written flowchart for display;
+      # `created_id` / `updated_id` identify it.
+      Message = Struct.new(:body, :status, :created, :updated, :created_id, :updated_id, :proposal, :intent,
+                           keyword_init: true)
 
       # `screen` is an optional callable taking the normalized document and
       # returning extra error strings; they go through the same repair loop as
       # validation errors, so a caller can refuse content the validators allow.
-      # `replaceable` names the one flowchart the caller already approved
-      # rewriting; repairs still run, and any other name match still waits
-      # for confirmation.
+      # `replaceable` is the id of the one flowchart the caller already
+      # approved rewriting; repairs still run, and an update of any other
+      # flowchart still waits for confirmation.
+      # `catalog_entity_ids` limits the prompt's entity catalog (see
+      # AiAssistant::Assistant::Prompt::Context).
       def self.call(conversation:, customer:, chat:, text: nil, confirmed: false,
-                    write_guard: nil, screen: nil, replaceable: nil)
+                    write_guard: nil, screen: nil, replaceable: nil, catalog_entity_ids: nil)
         new(
           conversation: conversation,
           customer: customer,
@@ -27,11 +32,13 @@ module FlowchartDefinitions
           confirmed: confirmed,
           write_guard: write_guard,
           screen: screen,
-          replaceable: replaceable
+          replaceable: replaceable,
+          catalog_entity_ids: catalog_entity_ids
         ).call
       end
 
-      def initialize(conversation:, customer:, chat:, text:, confirmed:, write_guard:, screen:, replaceable: nil)
+      def initialize(conversation:, customer:, chat:, text:, confirmed:, write_guard:, screen:, replaceable: nil,
+                     catalog_entity_ids: nil)
         @conversation = conversation
         @customer = customer
         @chat = chat
@@ -40,6 +47,7 @@ module FlowchartDefinitions
         @write_guard = write_guard
         @screen = screen
         @replaceable = replaceable
+        @catalog_entity_ids = catalog_entity_ids
       end
 
       def call
@@ -77,7 +85,9 @@ module FlowchartDefinitions
               body: success_body(extraction.reply, result),
               status: "complete",
               created: result.created,
-              updated: result.updated
+              updated: result.updated,
+              created_id: result.created_id,
+              updated_id: result.updated_id
             ) if result.ok?
 
             errors = result.errors
@@ -108,7 +118,8 @@ module FlowchartDefinitions
           chat: @chat,
           mode: :flowchart,
           instructions: "flowchart_repair",
-          parser: Extraction
+          parser: Extraction,
+          catalog_entity_ids: @catalog_entity_ids
         )
       end
 
@@ -124,7 +135,8 @@ module FlowchartDefinitions
       def prompt_messages
         AiAssistant::Assistant::PromptBuilder.call(
           conversation: @conversation,
-          mode: :flowchart
+          mode: :flowchart,
+          catalog_entity_ids: @catalog_entity_ids
         )
       end
 
@@ -137,10 +149,7 @@ module FlowchartDefinitions
       end
 
       def awaiting_confirmation(extraction, decision)
-        record = Flowchart.where(
-          customer_id: @customer.id,
-          name: decision.existing_names
-        ).first
+        record = Flowchart.find_by(customer_id: @customer.id, id: decision.existing_ids)
         Message.new(
           # Its own key, not the entity one: the entity wording points at the
           # change panel below the reply, and ProposedChangesComponent only

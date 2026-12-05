@@ -43,8 +43,13 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::BulkImpor
   end
 
   it "emits another entity and own record scope" do
-    config = described_class.sample_input.merge("entity" => "Booking", "recordScope" => "own", "uniqueBy" => %w[email])
-    expect(generated_step(config)).to include('entity: "Booking"', 'record_scope: "own"')
+    config = described_class.sample_input.merge("entity" => "42", "recordScope" => "own", "uniqueBy" => %w[email])
+    expect(generated_step(config)).to include('entity: "42"', 'record_scope: "own"')
+  end
+
+  it "rejects an entity given by name instead of id" do
+    expect(errors(described_class.sample_input.merge("entity" => "Booking")).map(&:code)).to include(:invalid_integer)
+    expect(errors(described_class.sample_input.merge("entity" => "42")).map(&:code)).not_to include(:invalid_integer)
   end
 
   it "requires uniqueBy when updating duplicates" do

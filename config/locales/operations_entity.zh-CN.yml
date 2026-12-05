@@ -2,11 +2,11 @@ zh-CN:
   operations:
     violations:
       entity:
-        name_reserved: "名称 %{name} 因使用 assoc_ 前缀而被保留。"
-        already_exists: "名为 %{name} 的实体已存在。"
-        name_in_trash: "名为 %{name} 的实体在回收站中，请先还原或永久删除后再使用该名称。"
-        duplicate_in_request: "名称 %{name} 在本次请求中出现了多次。"
-        not_found: "未找到名为 %{name} 的可编辑实体。"
+        id_not_found: "未找到 ID 为 %{id} 的可编辑实体，请使用实体目录中的 ID。"
+        ref_not_found: "本次调用中没有 ref 为 %{ref} 的实体。"
+        duplicate_ref: "ref %{ref} 在本次调用中被多个实体使用。"
+        duplicate_update: "实体 %{name} 在本次请求中出现了多次，请将它的全部变更放在同一项中。"
+        in_trash: "实体 %{name}（ID %{id}）在回收站中，请先还原再修改。"
         not_editable: "实体 %{name} 不能通过此操作修改。"
         person_not_first: "%{name} 扩展了用户模型，是主实体，须排在第一位。"
         lifecycle_not_choice: "属性 %{slug} 只有作为使用静态选项的下拉或单选输入字段时，才能声明状态流转。"
@@ -34,8 +34,7 @@ zh-CN:
       options:
         not_applicable: "html_type %{html_type} 不使用选项列表。"
         duplicate_values: "选项值 %{value} 重复出现。"
-        constant_not_found: "未找到名为 %{name} 的常量。"
-        entity_not_found: "未找到用于选项列表的实体 %{name}。"
+        constant_id_not_found: "未找到 ID 为 %{id} 的常量。"
         field_not_found: "实体 %{entity} 上不存在字段 %{field}。"
         label_field_not_labelable: "实体 %{entity} 上的字段 %{field} 不能作为选项标签，请使用文本、搜索、邮箱、电话、网址、数字或日期字段。"
       file:
@@ -56,7 +55,6 @@ zh-CN:
         not_found: "未找到键为 %{key} 的分组。"
         order_mismatch: "reorder_groups 的 order 必须恰好列出每个现有分组键各一次（%{expected}）。"
       association:
-        target_not_found: "未找到用于此关联的实体 %{name}。"
         self_reference: "实体不能关联到自身（%{name}）。"
         duplicate: "指向 %{name} 的关联已存在。"
         not_found: "未找到指向 %{name} 的关联。"

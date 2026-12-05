@@ -2,11 +2,11 @@ en:
   operations:
     violations:
       entity:
-        name_reserved: "The name %{name} is reserved because it uses the assoc_ prefix."
-        already_exists: "An entity named %{name} already exists."
-        name_in_trash: "An entity named %{name} is in the trash. Restore or permanently delete it before reusing the name."
-        duplicate_in_request: "The name %{name} is used more than once in this request."
-        not_found: "No editable entity named %{name} was found."
+        id_not_found: "No editable entity with id %{id} was found. Use an id from the entity catalog."
+        ref_not_found: "No entity in this call has the ref %{ref}."
+        duplicate_ref: "The ref %{ref} is given to more than one entity in this call."
+        duplicate_update: "The entity %{name} is listed more than once in this request. Put all its changes in one item."
+        in_trash: "The entity %{name} (id %{id}) is in the trash. Restore it before changing it."
         not_editable: "The entity %{name} cannot be changed through this operation."
         person_not_first: "%{name} extends the user model, so it is the primary entity and must be listed first."
         owner_multiple: "The entity %{name} marks more than one attribute as the owner. Keep one."
@@ -34,8 +34,7 @@ en:
       options:
         not_applicable: "Choice options are not used with html_type %{html_type}."
         duplicate_values: "The choice value %{value} is listed more than once."
-        constant_not_found: "No constant named %{name} was found."
-        entity_not_found: "No entity named %{name} was found for the choice list."
+        constant_id_not_found: "No constant with id %{id} was found."
         field_not_found: "The field %{field} was not found on entity %{entity}."
         label_field_not_labelable: "The field %{field} on entity %{entity} can't label a choice. Use a text, search, email, tel, url, number or date field."
       file:
@@ -56,7 +55,6 @@ en:
         not_found: "No group with key %{key} was found."
         order_mismatch: "reorder_groups order must list every existing group key exactly once (%{expected})."
       association:
-        target_not_found: "No entity named %{name} was found for this association."
         self_reference: "An entity cannot associate to itself (%{name})."
         duplicate: "An association to %{name} is already defined."
         not_found: "No association to %{name} was found."

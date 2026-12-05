@@ -13,11 +13,11 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     { "domain" => domain.name, "entities" => [{ "name" => name, "attributes" => [{ "name" => "Title" }] }] }
   end
 
-  def update_input(name)
+  def update_input(entity)
     {
       "updates" => [
         {
-          "entity" => name,
+          "entity_id" => entity.id,
           "changes" => [
             { "op" => "add_attribute", "attribute" => { "name" => "Notes", "html_type" => "textarea" } }
           ]
@@ -48,8 +48,10 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     expect(definitions.to_json).not_to match(/flowchart/i)
   end
 
-  it "lists the workspace's own form processing under a neutral key for every admin" do
-    create(:flowchart, customer: customer, name: "Notify registrar", description: "Emails the registrar")
+  it "lists the form processing pages can use, each with its id, under a neutral key for every admin" do
+    notify = create(:flowchart, customer: customer, name: "Notify registrar", description: "Emails the registrar")
+    twin = create(:flowchart, customer: customer, name: "Notify registrar", description: "Emails the dean")
+    shared = Flowcharts::DefaultPageFlowchart.fetch
     create(:flowchart, customer: create(:customer), name: "Theirs")
 
     result = session.call("list_catalog")
@@ -57,22 +59,47 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
 
     [result, owner_result].each do |payload|
       expect(payload).not_to have_key("flowcharts")
-      expect(payload["processing"].map { |row| row["name"] }).to eq(["Notify registrar"])
+      expect(payload["processing"].map { |row| [row["id"], row["name"]] })
+        .to eq([[notify.id, "Notify registrar"], [twin.id, "Notify registrar"], [shared.id, shared.name]])
     end
     expect(result.to_json).not_to match(/flowchart/i)
   end
 
-  it "lists the workspace's own launched record pages by the key set_page_processing takes" do
+  it "lists the workspace's own launched record pages by the key set_page_processing takes, with entity and processing ids" do
     entity = create(:entity, customer: customer, name: "Course")
-    create(:page, customer: customer, entity: entity, name: "Add course", action_key: "course_add", launched: true)
+    page = create(:page, customer: customer, entity: entity, name: "Add course", action_key: "course_add", launched: true)
     create(:page, customer: customer, entity: entity, name: "Draft course", action_key: "course_draft")
     other = create(:customer)
     create(:page, customer: other, entity: create(:entity, customer: other, name: "Course"), action_key: "theirs", launched: true)
 
     pages = session.call("list_catalog")["pages"]
 
-    expect(pages).to contain_exactly(include("action_key" => "course_add", "name" => "Add course", "entity" => "Course"))
+    expect(pages).to contain_exactly(include("action_key" => "course_add", "name" => "Add course", "entity" => "Course",
+                                             "entity_id" => entity.id, "processing_id" => page.reload.flowchart_id))
     expect(pages.first["processing"]).to be_present
+    expect(pages.first["processing_id"]).to be_a(Integer)
+  end
+
+  it "generates a page for the entity whose id it is given when another has the same name" do
+    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    chosen = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+
+    result = session.call("generate_page", "entity_id" => chosen.id)
+
+    expect(result["ok"]).to eq(true)
+    expect(Page.find(result["page_id"]).entity_id).to eq(chosen.id)
+  end
+
+  it "refuses a page for an unknown or another tenant's entity id" do
+    foreign = create(:entity, :with_name_status_schema, customer: create(:customer), name: "Student")
+
+    [foreign.id, "Student", nil].each do |id|
+      result = session.call("generate_page", "entity_id" => id)
+
+      expect(result).to eq("ok" => false, "error" => I18n.t("ai_assistant.assistant.tools.entity_not_found", id: id))
+    end
+    expect(Page.where(customer_id: foreign.customer_id)).to be_empty
+    expect(session.effects).to be_empty
   end
 
   it "does not verify a flowchart unless the viewer is the platform owner" do
@@ -105,7 +132,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
   it "records a successful page write as an effect" do
     entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
 
-    result = session.call("generate_page", "entity_name" => entity.name)
+    result = session.call("generate_page", "entity_id" => entity.id)
 
     expect(result["ok"]).to eq(true)
     generated = Page.find(result["page_id"])
@@ -117,13 +144,13 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
 
   it "records an existing generated page as reused" do
     entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
-    first = session.call("generate_page", "entity_name" => entity.name)
+    first = session.call("generate_page", "entity_id" => entity.id)
     page = Page.find(first["page_id"])
     page.launched = false
     page.visible_audiences = %w[admin member]
     page.save!
 
-    result = session.call("generate_page", "entity_name" => entity.name)
+    result = session.call("generate_page", "entity_id" => entity.id)
 
     expect(result["ok"]).to eq(true)
     expect(page.reload).to have_attributes(launched: false)
@@ -139,7 +166,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     entity = create(:entity, customer: customer, name: "Empty Student")
     result = nil
 
-    expect { result = session.call("generate_page", "entity_name" => entity.name) }
+    expect { result = session.call("generate_page", "entity_id" => entity.id) }
       .not_to change { [Page.with_deleted.count, PageVersion.count] }
 
     expect(result).to include("ok" => false, "page_id" => nil)
@@ -187,7 +214,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
       user_message: newer_message
     )
 
-    result = guarded_session.call("generate_page", "entity_name" => entity.name)
+    result = guarded_session.call("generate_page", "entity_id" => entity.id)
 
     expect(result["ok"]).to eq(false)
     expect(
@@ -203,7 +230,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
       .and_raise(ActiveRecord::StatementInvalid, "database unavailable")
 
     expect {
-      session.call("generate_page", "entity_name" => entity.name)
+      session.call("generate_page", "entity_id" => entity.id)
     }.to raise_error(ActiveRecord::StatementInvalid, "database unavailable")
   end
 
@@ -255,7 +282,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
   end
 
   it "rejects a fourth call after three rejected calls to the same operation in one turn" do
-    results = Array.new(4) { session.call("get_entity", "entity" => "Missing") }
+    results = Array.new(4) { session.call("get_entity", "entity_id" => 999_999) }
 
     expect(results.first(3)).to all(include("status" => "invalid"))
     expect(results.first(3).map { |payload| payload["attempts_remaining"] }).to eq([2, 1, 0])
@@ -264,24 +291,24 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
   end
 
   it "does not spend the retry budget on successful calls" do
-    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
-    results = Array.new(4) { session.call("get_entity", "entity" => "Student") }
+    student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    results = Array.new(4) { session.call("get_entity", "entity_id" => student.id) }
 
     expect(results).to all(include("ok" => true, "status" => "succeeded"))
     expect(results).to all(satisfy { |payload| !payload.key?("attempts_remaining") })
   end
 
   it "rejects a second parked proposal without calling Execute" do
-    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
-    first = session.call("update_entity", update_input("Student"))
+    student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    first = session.call("update_entity", update_input(student))
     expect(first["status"]).to eq("confirmation_required")
     expect(session.pending_proposal).to include("kind" => "operation", "operation" => "update_entity")
 
     expect(Operations::Activities::Execute).not_to receive(:call)
-    second = session.call("update_entity", update_input("Student").merge(
+    second = session.call("update_entity", update_input(student).merge(
       "updates" => [
         {
-          "entity" => "Student",
+          "entity_id" => student.id,
           "changes" => [{ "op" => "add_attribute", "attribute" => { "name" => "Phone", "html_type" => "tel" } }]
         }
       ]
@@ -322,17 +349,17 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     payload = nil
     unknown = nil
     I18n.with_locale(:"zh-CN") do
-      payload = session.call("get_entity", "entity" => "Missing")
+      payload = session.call("get_entity", "entity_id" => 999_999)
       unknown = session.call("not_a_real_tool")
     end
 
     expect(payload["next_step"]).to include("Attempts remaining")
     expect(payload["next_step"]).not_to include("剩余尝试次数")
     expect(payload["errors"].first.fetch("message")).to include(
-      I18n.t("operations.violations.entity.not_found", name: "Missing", locale: :en)
+      I18n.t("operations.violations.entity.id_not_found", id: 999_999, locale: :en)
     )
     expect(payload["errors"].first.fetch("message")).not_to include(
-      I18n.t("operations.violations.entity.not_found", name: "Missing", locale: :"zh-CN")
+      I18n.t("operations.violations.entity.id_not_found", id: 999_999, locale: :"zh-CN")
     )
     expect(unknown["error"]).to eq(
       I18n.t("ai_assistant.assistant.tools.unknown", name: "not_a_real_tool", locale: :en)

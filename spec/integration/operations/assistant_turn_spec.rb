@@ -39,6 +39,7 @@ RSpec.describe "Operations API assistant turns" do
       "domain" => domain.name,
       "entities" => [
         {
+          "ref" => "course",
           "name" => "Course",
           "attributes" => [{ "name" => "Title", "html_type" => "text" }]
         },
@@ -63,7 +64,7 @@ RSpec.describe "Operations API assistant turns" do
             }
           ],
           "associations" => [{
-            "related_entity" => "Course",
+            "related_entity_ref" => "course",
             "display_field" => "title",
             "bridge_attributes" => [{ "name" => "Enrolled On", "html_type" => "date" }]
           }]
@@ -82,10 +83,10 @@ RSpec.describe "Operations API assistant turns" do
     }
   end
 
-  def update_arguments(name, changes: nil)
+  def update_arguments(entity_id, changes: nil)
     {
       "updates" => [{
-        "entity" => name,
+        "entity_id" => entity_id,
         "changes" => changes || [
           { "op" => "add_attribute", "attribute" => { "name" => "Notes", "html_type" => "textarea" } }
         ]
@@ -128,7 +129,7 @@ RSpec.describe "Operations API assistant turns" do
     expect(result.entity_result.applied).to eq(true)
     expect(result.entity_result.created).to include("Student", "Course")
     expect(result.entity_result.created).to eq(result.entity_result.created.uniq)
-    expect(result.body).not_to match(/schema\.|attribute\.|entity\.not_found|attempts\.exhausted/)
+    expect(result.body).not_to match(/schema\.|attribute\.|entity\.|attempts\.exhausted/)
 
     student = Entity.find_by!(customer_id: customer.id, name: "Student")
     course = Entity.find_by!(customer_id: customer.id, name: "Course")
@@ -147,7 +148,7 @@ RSpec.describe "Operations API assistant turns" do
       hash_including("type" => "inclusion", "config" => { "values" => %w[Beginner Advanced] })
     )
     extras = student.associations_list.first.fetch("additional_attributes")
-    expect(student.associations_list.first).to include("target_entity_name" => "Course")
+    expect(student.associations_list.first).to include("target_entity_id" => course.id)
     expect(extras.map { |attr| attr["name_slug"] }).to include("enrolled_on")
     expect(course.property_schema_json.map { |attr| attr["name_slug"] }).to include("title")
 
@@ -214,47 +215,47 @@ RSpec.describe "Operations API assistant turns" do
     )
   end
 
-  it "clarifies when get_entity cannot resolve a name and has no close candidate" do
+  it "clarifies when get_entity is given an id the tenant does not have" do
     chat, captured = stub_chat(envelope("Which record should I look up?", intent: "clarify"))
 
     result = process_turn(
-      text: tool_payload("get_entity", "entity" => "UnicornFarm"),
+      text: tool_payload("get_entity", "entity_id" => 999_999),
       chat: chat
     )
 
     expect(result.status).to eq("complete")
     expect(result.entity_result.applied).to eq(false)
     expect(result.body).to eq("Which record should I look up?")
-    expect(result.body).not_to include("entity.not_found")
+    expect(result.body).not_to include("entity.id_not_found")
     expect(JSON.parse(captured.first.last[:content] || captured.first.last["content"]).dig("tool_result", "errors"))
-      .to include(hash_including("code" => "entity.not_found", "resolution" => "ask_user"))
+      .to include(hash_including("code" => "entity.id_not_found", "pointer" => "/entity_id"))
   end
 
-  it "clarifies when update_entity cannot resolve a name and has no close candidate" do
+  it "clarifies when update_entity is given an id the tenant does not have" do
     chat, captured = stub_chat(envelope("I do not have an entity by that name. What should it be called?", intent: "clarify"))
 
     result = process_turn(
-      text: tool_payload("update_entity", update_arguments("UnicornFarm")),
+      text: tool_payload("update_entity", update_arguments(999_999)),
       chat: chat
     )
 
     expect(result.status).to eq("complete")
     expect(result.pending_confirmation).to be_nil
-    expect(result.body).not_to include("entity.not_found")
+    expect(result.body).not_to include("entity.id_not_found")
     expect(JSON.parse(captured.first.last[:content] || captured.first.last["content"]).dig("tool_result", "errors"))
-      .to include(hash_including("code" => "entity.not_found", "resolution" => "ask_user"))
+      .to include(hash_including("code" => "entity.id_not_found", "pointer" => "/updates/0/entity_id"))
   end
 
   it "parks one update proposal and rejects a second update in the same turn" do
-    create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     chat, captured = stub_chat(
-      tool_payload("update_entity", update_arguments("Student", changes: [
+      tool_payload("update_entity", update_arguments(student.id, changes: [
         { "op" => "add_attribute", "attribute" => { "name" => "Phone", "html_type" => "tel" } }
       ])),
       envelope("I'll add Notes once you apply the plan.")
     )
 
-    result = process_turn(text: tool_payload("update_entity", update_arguments("Student")), chat: chat)
+    result = process_turn(text: tool_payload("update_entity", update_arguments(student.id)), chat: chat)
 
     expect(result.status).to eq("complete")
     expect(result.entity_result.applied).to eq(false)

@@ -21,14 +21,14 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
   end
   let(:entities) do
     input = { "domain" => domain.name, "entities" => [
-      { "name" => "Member", "extends" => EntityDefinitions::Capabilities::PERSON_MODEL,
+      { "ref" => "member", "name" => "Member", "extends" => EntityDefinitions::Capabilities::PERSON_MODEL,
         "attributes" => [{ "name" => "Phone", "html_type" => "tel" }] },
-      { "name" => "Venue", "attributes" => [{ "name" => "Venue name", "html_type" => "text", "rules" => [{ "type" => "presence" }] }] },
-      { "name" => "Booking", "attributes" => [
-        { "name" => "Venue", "html_type" => "select", "options" => { "source" => "entity_entries", "entity" => "Venue", "label_field" => "venue_name" },
+      { "ref" => "venue", "name" => "Venue", "attributes" => [{ "name" => "Venue name", "html_type" => "text", "rules" => [{ "type" => "presence" }] }] },
+      { "ref" => "booking", "name" => "Booking", "attributes" => [
+        { "name" => "Venue", "html_type" => "select", "options" => { "source" => "entity_entries", "entity_ref" => "venue", "label_field" => "venue_name" },
           "rules" => [{ "type" => "presence" }] },
         { "name" => "Member", "html_type" => "select", "owner" => true,
-          "options" => { "source" => "entity_entries", "entity" => "Member", "label_field" => "phone" } },
+          "options" => { "source" => "entity_entries", "entity_ref" => "member", "label_field" => "phone" } },
         { "name" => "Booking date", "html_type" => "date" },
         { "name" => "Number of guests", "html_type" => "number" },
         { "name" => "Review notes", "html_type" => "textarea" },
@@ -39,7 +39,7 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
     outcome = Operations::Activities::Execute.call(operation: "create_entity", context: ctx, input: input)
     raise "create_entity refused: #{outcome.violations.map(&:as_json)}" unless outcome.status == "succeeded"
 
-    %w[Member Venue Booking].to_h { |name| [name, { "id" => Entity.find_by!(customer_id: customer.id, name: name).id }] }
+    outcome.data["created"].to_h { |row| [row["name"], { "id" => row["id"] }] }
   end
 
   before do

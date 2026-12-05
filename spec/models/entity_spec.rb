@@ -192,18 +192,15 @@ RSpec.describe Entity, type: :model do
       end
     end
 
-    context 'bridge entity naming conflicts' do
+    context 'bridge entity names' do
       let!(:student) { described_class.create!(valid_attributes.merge(name: 'Student')) }
       let!(:course) { described_class.create!(valid_attributes.merge(name: 'Course')) }
       let!(:conflicting_entity) { described_class.create!(valid_attributes.merge(name: 'assoc_student_course')) }
 
-      it 'prevents saving when bridge entity name conflicts with existing entity' do
+      it 'allows saving when another entity already has the generated bridge name' do
         student.associations_json = [association_to(course)]
 
-        expect(student).not_to be_valid
-        expect(student.errors[:associations]).to be_present
-        expect(student.errors[:associations].join(' ')).to include("Bridge entity 'assoc_student_course'")
-        expect(student.errors[:associations].join(' ')).to include("conflicts with existing entity")
+        expect(student).to be_valid
       end
 
       it 'allows saving when bridge entity already exists for this association' do
@@ -236,32 +233,14 @@ RSpec.describe Entity, type: :model do
         expect(bridge_entity).to be_valid
       end
 
-      it 'prevents saving when bridge entity name conflicts with soft-deleted entity' do
-        # Create new entities for this test
+      it 'allows saving when a trashed bridge already has the generated bridge name' do
         teacher = described_class.create!(valid_attributes.merge(name: 'Teacher'))
         math = described_class.create!(valid_attributes.merge(name: 'Math'))
+        described_class.create!(valid_attributes.merge(name: 'assoc_teacher_math', category: :bridge)).soft_delete
 
-        # Create and soft-delete a bridge entity
-        soft_deleted_bridge = described_class.create!(
-          valid_attributes.merge(
-            name: 'assoc_teacher_math',
-            category: :bridge
-          )
-        )
-        soft_deleted_bridge.soft_delete
-
-        # Verify it's soft-deleted
-        expect(described_class.unscope(:where).find(soft_deleted_bridge.id).status).to eq('inactive')
-
-        # Try to create an association that would create a bridge with the same name
         teacher.associations_json = [association_to(math)]
 
-        # Should be invalid due to conflict with soft-deleted bridge entity
-        expect(teacher).not_to be_valid
-        expect(teacher.errors[:associations]).to be_present
-        expect(teacher.errors[:associations].join(' ')).to include("Bridge entity 'assoc_teacher_math'")
-        expect(teacher.errors[:associations].join(' ')).to include("conflicts with existing entity")
-        expect(teacher.errors[:associations].join(' ')).to include("(in trash)")
+        expect(teacher).to be_valid
       end
     end
   end
@@ -361,6 +340,15 @@ RSpec.describe Entity, type: :model do
       entity.restore
       expect(entity.status).to eq('active')
       expect(described_class.visible).to include(entity)
+    end
+
+    it 'restores while another active entity has the same name' do
+      entity.soft_delete
+      described_class.create!(valid_attributes.merge(name: entity.name))
+
+      expect(entity.restore).to be(true)
+      expect(entity.reload).to be_active
+      expect(entity.errors).to be_empty
     end
   end
 

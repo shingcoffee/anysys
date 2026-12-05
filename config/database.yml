@@ -6,7 +6,9 @@
 #
 default: &default
   adapter: sqlite3
-  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  # Plus room for the threads a sub-system build writes form processing on
+  # (AiAssistant::Subsystems::Build::PARALLEL_NEEDS).
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 }.to_i + 3 %>
   timeout: <%= ENV.fetch("SQLITE_TIMEOUT") { 5000 } %>
 
 development:

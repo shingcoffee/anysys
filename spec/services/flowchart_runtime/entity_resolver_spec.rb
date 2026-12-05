@@ -24,6 +24,12 @@ RSpec.describe FlowchartRuntime::EntityResolver do
         .to raise_error(described_class::Error)
     end
 
+    it "returns a shared entity to any tenant" do
+      entity = create(:entity, customer: nil)
+      expect(described_class.find(entity.id, customer_id: customer.id)).to eq(entity)
+      expect(described_class.accessible?(entity.id, customer_id: other_customer.id)).to be(true)
+    end
+
     it "raises for a missing entity" do
       expect { described_class.find(0, customer_id: customer.id) }
         .to raise_error(described_class::Error)

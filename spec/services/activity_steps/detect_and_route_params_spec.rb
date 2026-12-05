@@ -50,12 +50,28 @@ RSpec.describe ActivitySteps::DetectAndRouteParams do
         entity.reload
       end
 
-      it "routes association params keyed by bridge entity name into bridge.params" do
+      it "does not route association params keyed by the bridge entity name" do
         ctx = {
           params: {
             "entity" => { "invoice_id" => "S001" },
             "assoc"  => {
               "assoc_invoice_course" => { "course" => "12", "score" => "95" }
+            }
+          },
+          bound_entity: primary_entity
+        }
+
+        described_class.call(ctx)
+
+        expect(ctx[:routed_params][:associations]).to eq([])
+      end
+
+      it "routes association params keyed by bridge_entity_id into bridge.params" do
+        ctx = {
+          params: {
+            "entity" => { "invoice_id" => "S001" },
+            "assoc"  => {
+              "200" => { "course" => "12", "score" => "95" }
             }
           },
           bound_entity: primary_entity
@@ -73,25 +89,6 @@ RSpec.describe ActivitySteps::DetectAndRouteParams do
         expect(assoc[:entity_name]).to eq("course")
         expect(assoc[:bridge][:entity_id]).to eq(200)
         expect(assoc[:bridge][:entity_name]).to eq("assoc_invoice_course")
-        expect(assoc[:bridge][:params]).to eq({ "course" => "12", "score" => "95" })
-      end
-
-      it "routes association params keyed by bridge_entity_id into bridge.params" do
-        ctx = {
-          params: {
-            "entity" => { "invoice_id" => "S001" },
-            "assoc"  => {
-              "200" => { "course" => "12", "score" => "95" }
-            }
-          },
-          bound_entity: primary_entity
-        }
-
-        described_class.call(ctx)
-
-        assoc = ctx[:routed_params][:associations].first
-        expect(assoc[:entity_id]).to eq(100)
-        expect(assoc[:bridge][:entity_id]).to eq(200)
         expect(assoc[:bridge][:params]).to eq({ "course" => "12", "score" => "95" })
       end
 

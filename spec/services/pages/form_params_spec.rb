@@ -208,16 +208,17 @@ RSpec.describe Pages::FormParams do
       expect(admin_boundary.required_field?("property_slug" => "missing")).to be false
     end
 
-    it "reads presence from the bridge entity named by the field" do
+    it "reads presence from the bridge entity the field's section ids" do
       bridge = create(:entity, customer: customer, name: "enrollment", property_schema: [
         { "name_slug" => "student", "validators" => [{ "type" => "presence" }] }
       ].to_json)
       record = create(:entity, customer: customer)
       allow(record).to receive(:associations_json).and_return([{ "bridge_entity_id" => bridge.id }])
       boundary = described_class.new(page: page, entity: record, params: {}, audience: "admin")
-      field = { "property_slug" => "student", "source" => "bridge", "source_section" => bridge.name }
+      field = { "property_slug" => "student", "source" => "bridge", "source_section" => bridge.id.to_s }
 
       expect(boundary.required_field?(field)).to be true
+      expect(boundary.required_field?(field.merge("source_section" => bridge.name))).to be false
     end
 
     it "skips the owner reference for members because the server fills it" do

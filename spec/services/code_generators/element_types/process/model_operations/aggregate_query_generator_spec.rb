@@ -50,9 +50,14 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::Aggregate
   end
 
   it "emits another entity and own record scope" do
-    code = generated_step(described_class.sample_input.merge("entity" => "Invoice", "recordScope" => "own"))
-    expect(code).to include('entity: "Invoice"', 'record_scope: "own"')
+    code = generated_step(described_class.sample_input.merge("entity" => "42", "recordScope" => "own"))
+    expect(code).to include('entity: "42"', 'record_scope: "own"')
     expect(code).to include("FlowchartRuntime::Step.attempt")
+  end
+
+  it "rejects an entity given by name instead of id" do
+    expect(errors(described_class.sample_input.merge("entity" => "Invoice")).map(&:code)).to include(:invalid_integer)
+    expect(errors(described_class.sample_input.merge("entity" => "42")).map(&:code)).not_to include(:invalid_integer)
   end
 
   it "rejects having without groupByFields" do

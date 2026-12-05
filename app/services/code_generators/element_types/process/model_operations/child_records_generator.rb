@@ -19,8 +19,8 @@ module CodeGenerators
           end
 
           config_schema do
-            reference :entity, source: :entities, required: true, example: "Order line",
-                      description: "Name of the child entity whose rows point at the source, such as Order line. A numeric entity id is also accepted."
+            reference :entity, source: :entities, required: true, example: 12,
+                      description: "Id of the child entity whose rows point at the source, such as the Order line entity's id 12. Never the entity's name."
             literal :field, example: "order",
                     description: "Slug of the child's reference to the source, such as order. Leave blank when that entity has exactly one such reference; name one when it has several."
             input :modelVariable, default: "model",
@@ -55,7 +55,7 @@ module CodeGenerators
 
               child = child_entity
               next if child.nil?
-              next errors.add(:entity, :unknown_entity, entity: cfg["entity"].to_s) if child == :unresolved
+              next errors.add(:entity, :entity_not_accessible, id: cfg["entity"].to_s.strip) if child == :unresolved
 
               parent = parent_entity
               next if slug.empty? && parent.nil?
@@ -129,16 +129,16 @@ module CodeGenerators
             conditions.respond_to?(:[]) && conditions["type"] == "group" && Array(conditions["conditions"]).empty?
           end
 
-          # The child entity, nil when it can't be looked up here (no tenant),
-          # or :unresolved when the tenant has no such entity.
+          # The child entity, nil when it can't be looked up here (no tenant, or
+          # no id), or :unresolved when the tenant has no entity with that id.
           def child_entity
             return @child_entity if defined?(@child_entity)
 
             customer_id = Current.customer&.id
-            name = value(:entity).to_s.strip
-            return @child_entity = nil if customer_id.nil? || name.empty?
+            id = value(:entity).to_s.strip
+            return @child_entity = nil if customer_id.nil? || !id.match?(/\A[1-9]\d*\z/)
 
-            @child_entity = FlowchartRuntime::EntityResolver.named(name, customer_id: customer_id)
+            @child_entity = FlowchartRuntime::EntityResolver.find(id, customer_id: customer_id)
           rescue FlowchartRuntime::EntityResolver::Error
             @child_entity = :unresolved
           end

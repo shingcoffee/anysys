@@ -7,11 +7,16 @@ module AiAssistant
       # and nothing else, so adding a section never widens their reach into the
       # conversation or the request.
       class Context
+        REFERENCE_KEYS = %w[entity_id related_entity_id].freeze
+
         attr_reader :conversation, :mode
 
-        def initialize(conversation:, mode:)
+        # +catalog_entity_ids+: limits the entity catalog to these entities and
+        # the ones they reference; nil lists every entity.
+        def initialize(conversation:, mode:, catalog_entity_ids: nil)
           @conversation = conversation
           @mode = mode.to_sym
+          @catalog_entity_ids = catalog_entity_ids
         end
 
         def customer_id
@@ -25,14 +30,7 @@ module AiAssistant
         # Live customer-owned entity definitions for this tenant, in the
         # public vocabulary the operations speak.
         def entity_catalog
-          @entity_catalog ||= begin
-            mapper = EntityDefinitions::Api::Mapper.new(customer: customer)
-            Entity.where(customer_id: customer_id)
-                  .non_bridge
-                  .by_name
-                  .includes(current_version: :content)
-                  .map { |entity| mapper.from_entity(entity) }
-          end
+          @entity_catalog ||= @catalog_entity_ids ? scoped_entity_catalog : catalog_entries
         end
 
         # Customer-owned domains and the non-bridge entities placed in each.
@@ -51,7 +49,9 @@ module AiAssistant
                 "name" => domain.name,
                 "description" => domain.description,
                 "color" => domain.color,
-                "entities" => Array(grouped[domain.id]).filter_map { |row| names_by_id[row.entity_id] }
+                "entities" => Array(grouped[domain.id]).filter_map do |row|
+                  names_by_id.key?(row.entity_id) && { "id" => row.entity_id, "name" => names_by_id[row.entity_id] }
+                end
               }
             end
           end
@@ -82,8 +82,8 @@ module AiAssistant
         end
 
         def mentions
-          @mentions ||= Mentions.resolve(
-            body: latest_user_body,
+          @mentions ||= Mentions.for_message(
+            conversation.messages.where(role: "user").order(:id).last,
             customer_id: customer_id,
             viewer: conversation.user
           )
@@ -139,6 +139,24 @@ module AiAssistant
         end
 
         private
+
+        def scoped_entity_catalog
+          entries = catalog_entries(@catalog_entity_ids)
+          entries + catalog_entries(entries.flat_map { |entry| referenced_entity_ids(entry) } - entries.pluck("id"))
+        end
+
+        def catalog_entries(ids = nil)
+          scope = Entity.where(customer_id: customer_id).non_bridge
+          scope = scope.where(id: ids) unless ids.nil?
+          mapper = EntityDefinitions::Api::Mapper.new(customer: customer)
+          scope.by_name.includes(current_version: :content).map { |entity| mapper.from_entity(entity) }
+        end
+
+        # Choice lists, aggregates and associations name the entity they read.
+        def referenced_entity_ids(entry)
+          sources = Array(entry["attributes"]).flat_map { |attribute| [attribute["options"], attribute["aggregate"]] }
+          (sources + Array(entry["associations"])).grep(Hash).flat_map { |source| source.values_at(*REFERENCE_KEYS) }.compact
+        end
 
         # The first entity named, which is the subject when several are (as in
         # "bridge @Student to @Course").

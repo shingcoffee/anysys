@@ -161,7 +161,7 @@ module AiAssistant
       def references(entity, parent)
         schema(entity).select do |attribute|
           config = attribute["config"].is_a?(Hash) ? attribute["config"] : {}
-          Flows.same?(config["options_entity_name"], parent.name) || (config["entity_id"].present? && config["entity_id"].to_s == parent.id.to_s)
+          config["entity_id"].present? && config["entity_id"].to_s == parent.id.to_s
         end
       end
 

@@ -21,17 +21,17 @@ module AiAssistant
           end
 
           def listing(mentions)
-            mentions.map { |mention| "- `#{plain(mention.name)}` (existing #{mention.kind})" }.join("\n")
+            mentions.map { |mention| "- `#{plain(mention.name)}` (existing #{mention.kind}, id #{mention.id})" }.join("\n")
           end
 
           # The `@` is composer syntax, not part of the name, so it must not
-          # travel into a definition the server will match on.
+          # travel into a definition or reply.
           def instruction
             <<~TEXT
               The admin wrote these with `@` to point at them. Treat them as the subject of this turn
-              and update the existing artifact — never create a second one under a similar name, and
-              never ask which one was meant. Their current definitions are in the catalog above.
-              Strip the `@` when you use a name in a definition or in `reply`.
+              and update the existing artifact by the id given here — never create a second one under a
+              similar name, and never ask which one was meant. Their current definitions are in the
+              catalog above. Strip the `@` when you use a name in a definition or in `reply`.
             TEXT
           end
         end

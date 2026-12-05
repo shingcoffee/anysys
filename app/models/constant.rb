@@ -14,8 +14,6 @@ class Constant < ApplicationRecord
 
   # Validations
   validates :name, presence: true
-  validates :name, uniqueness: { scope: :customer_id }, if: :customer_owned?
-  validates :name, uniqueness: true, if: :shared?
   validates :options, presence: true
   validate :options_must_not_be_blank
   validate :options_must_be_unique

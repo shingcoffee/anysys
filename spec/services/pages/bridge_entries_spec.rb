@@ -30,7 +30,7 @@ RSpec.describe Pages::BridgeEntries do
     )
   end
 
-  def write(values, section: "assoc_course_student", audience: "admin", entity: course)
+  def write(values, section: bridge.id.to_s, audience: "admin", entity: course)
     Current.set(customer: customer) do
       described_class.call(entry: course_entry, entity: entity, sections: { section => values },
                            customer_id: customer.id, audience: audience)
@@ -55,9 +55,11 @@ RSpec.describe Pages::BridgeEntries do
     expect(bridge_rows.sole.data_json["course"]).to eq(course_entry.id.to_s)
   end
 
-  it "accepts a section keyed by the bridge entity id" do
-    expect(write({ "student" => student_entry.id.to_s, "selected_on" => "2026-09-01" }, section: bridge.id.to_s)).to eq([])
-    expect(bridge_rows.count).to eq(1)
+  it "refuses a section keyed by the bridge entity name" do
+    errors = write({ "student" => student_entry.id.to_s, "selected_on" => "2026-09-01" }, section: bridge.name)
+
+    expect(errors).to eq([I18n.t("common.errors.dynamic.association_unavailable")])
+    expect(bridge_rows).to be_empty
   end
 
   it "skips a section whose target reference is blank" do

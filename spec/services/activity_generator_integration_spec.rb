@@ -51,6 +51,7 @@ RSpec.describe "ActivityGenerator integration: branch routing execution" do
   let(:flowchart) do
     instance_double(
       Flowchart,
+      uuid: SecureRandom.uuid,
       name: "Amount Check",
       elements: elements,
       connections: connections,
@@ -60,14 +61,11 @@ RSpec.describe "ActivityGenerator integration: branch routing execution" do
   end
 
   let(:activity_code) { ActivityGenerator.new(flowchart).generate }
-
-  before do
-    # Remove any previously defined class from earlier runs to avoid constant collision
-    Object.send(:remove_const, :AmountCheckActivity) if Object.const_defined?(:AmountCheckActivity)
-  end
+  let(:namespace) { Module.new }
+  let(:activity) { namespace.const_get(ActivityGenerator.activity_class_name(flowchart)) }
 
   it "generates syntactically valid Ruby code" do
-    expect { eval(activity_code) }.not_to raise_error # rubocop:disable Security/Eval
+    expect { namespace.module_eval(activity_code) }.not_to raise_error
   end
 
   # Element-level conflict resolution keeps the first topological emitter's
@@ -83,33 +81,33 @@ RSpec.describe "ActivityGenerator integration: branch routing execution" do
   end
 
   context "when amount > 100" do
-    before { eval(activity_code) } # rubocop:disable Security/Eval
+    before { namespace.module_eval(activity_code) }
 
     it "executes the high-value branch and sets the renamed result to 'high'" do
-      _signal, (ctx, _) = AmountCheckActivity.call([{ amount: 150 }, {}])
+      _signal, (ctx, _) = activity.call([{ amount: 150 }, {}])
       key = renamed_result_key(ctx, "high")
       expect(key).not_to be_nil
       expect(ctx[key]).to eq("high")
     end
 
     it "does not populate the low-value branch's renamed key" do
-      _signal, (ctx, _) = AmountCheckActivity.call([{ amount: 150 }, {}])
+      _signal, (ctx, _) = activity.call([{ amount: 150 }, {}])
       expect(renamed_result_key(ctx, "low")).to be_nil
     end
   end
 
   context "when amount <= 100" do
-    before { eval(activity_code) } # rubocop:disable Security/Eval
+    before { namespace.module_eval(activity_code) }
 
     it "executes the low-value branch and sets the renamed result to 'low'" do
-      _signal, (ctx, _) = AmountCheckActivity.call([{ amount: 50 }, {}])
+      _signal, (ctx, _) = activity.call([{ amount: 50 }, {}])
       key = renamed_result_key(ctx, "low")
       expect(key).not_to be_nil
       expect(ctx[key]).to eq("low")
     end
 
     it "does not populate the high-value branch's renamed key" do
-      _signal, (ctx, _) = AmountCheckActivity.call([{ amount: 50 }, {}])
+      _signal, (ctx, _) = activity.call([{ amount: 50 }, {}])
       expect(renamed_result_key(ctx, "high")).to be_nil
     end
   end

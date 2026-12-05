@@ -54,17 +54,12 @@ RSpec.describe Constant, type: :model do
     end
 
     context 'for shared constants' do
-      it 'validates uniqueness of name globally' do
-        create(:constant, :shared, name: 'Global Constant')
-        constant = described_class.new(name: 'Global Constant', options: [])
-        expect(constant).not_to be_valid
-        expect(constant.errors[:name]).to include("has already been taken")
-      end
-
-      it 'enforces unique names at the database level for shared rows' do
-        create(:constant, :shared, name: 'DB Enforced')
-        duplicate = build(:constant, :shared, name: 'DB Enforced')
-        expect { duplicate.save(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
+      it 'allows two shared constants with the same name' do
+        first = create(:constant, :shared, name: 'Global Constant')
+        second = described_class.create!(name: 'Global Constant', options: ['A'])
+        expect(second).to be_persisted
+        expect(second.id).not_to eq(first.id)
+        expect(described_class.shared.where(name: 'Global Constant').count).to eq(2)
       end
 
       it 'does not require customer_id' do
@@ -81,11 +76,11 @@ RSpec.describe Constant, type: :model do
     end
 
     context 'for customer_specific constants' do
-      it 'validates uniqueness of name within customer scope' do
+      it 'allows two constants with the same name in one customer' do
         create(:constant, :customer_specific, name: 'Status', customer: customer)
-        constant = described_class.new(name: 'Status', options: [], customer: customer)
-        expect(constant).not_to be_valid
-        expect(constant.errors[:name]).to include("has already been taken")
+        second = described_class.create!(name: 'Status', options: ['A'], customer: customer)
+        expect(second).to be_persisted
+        expect(described_class.where(customer: customer, name: 'Status').count).to eq(2)
       end
 
       it 'allows same name for different customers' do

@@ -19,12 +19,13 @@ module AiAssistant
     # longer writes anything — comes back as nil, which the caller treats the
     # same as "could not be repaired".
     class DocumentRepair
-      def initialize(conversation:, chat:, mode:, instructions:, parser:)
+      def initialize(conversation:, chat:, mode:, instructions:, parser:, catalog_entity_ids: nil)
         @conversation = conversation
         @chat = chat
         @mode = mode
         @instructions = instructions
         @parser = parser
+        @catalog_entity_ids = catalog_entity_ids
       end
 
       def call(document:, errors:)
@@ -45,7 +46,7 @@ module AiAssistant
       end
 
       def prompt_messages
-        PromptBuilder.call(conversation: @conversation, mode: @mode)
+        PromptBuilder.call(conversation: @conversation, mode: @mode, catalog_entity_ids: @catalog_entity_ids)
       end
 
       def complete(messages)

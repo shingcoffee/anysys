@@ -17,6 +17,25 @@ RSpec.describe FlowchartRuntime::BulkImport do
     expect(EntityEntry.where(customer_id: customer.id, entity_id: entity.id).count).to eq(1)
   end
 
+  it "imports into the entity given by id, never one given by name, when two share a name" do
+    customer = create(:customer)
+    schema = [{ "name" => "Email", "name_slug" => "email", "data_type" => "string" }].to_json
+    bound = create(:entity, customer: customer, property_schema: schema)
+    first = create(:entity, customer: customer, name: "Booking", property_schema: schema)
+    twin = create(:entity, customer: customer, name: "Booking", property_schema: schema)
+    ctx = { bound_entity: bound, customer_id: customer.id, audience: "admin", errors: [], error_details: [] }
+
+    expect(described_class.run(ctx, rows: [{ "email" => "a@x.io" }], on_duplicate: "skip", unique_by: %w[email],
+                                    entity: "Booking")).to be(false)
+    expect(ctx[:errors]).to include(I18n.t("flowchart_runtime.errors.bulk_import.entity_not_accessible"))
+
+    result = described_class.run(ctx.merge(errors: [], error_details: []), rows: [{ "email" => "a@x.io" }],
+                                 on_duplicate: "skip", unique_by: %w[email], entity: twin.id)
+    expect(result).to include(created: 1)
+    expect(EntityEntry.where(entity_id: twin.id).count).to eq(1)
+    expect(EntityEntry.where(entity_id: [first.id, bound.id]).count).to eq(0)
+  end
+
   it "fails through Step.fail when the row list exceeds MAX_ROWS" do
     ctx = { errors: [], error_details: [] }
     rows = Array.new(described_class::MAX_ROWS + 1) { { "email" => "a@x.io" } }

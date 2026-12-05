@@ -88,8 +88,7 @@ module Entities
       # a constant or another entity's records fill the other choice lists.
       def static_options?(config)
         return false unless config["options_source"].to_s.in?(["", "manual"])
-        return false if config["options_entity_name"].present? || config["entity_id"].present?
-        return false if config["constant_id"].present? || config["constant_name"].present?
+        return false if config["entity_id"].present? || config["constant_id"].present?
 
         config["source"].to_s.in?(["manual", ""]) && Array(config["options"]).grep(Hash).any?
       end

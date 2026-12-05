@@ -57,7 +57,7 @@ module Pages
       end
 
       def build_page
-        page = recyclable_page || Page.new_with_defaults(name: page_name)
+        page = recyclable_page || Page.new_with_defaults(name: @entity.display_label)
         if page.new_record?
           if @shared
             page.skip_tenant_customer_assignment!
@@ -68,25 +68,10 @@ module Pages
         elsif page.deleted?
           page.restore
         end
-        page.name = page_name
+        page.name = @entity.display_label
         page.entity_id = @entity.id
         page.entity_version_id = @version.id
         page
-      end
-
-      def page_name
-        base = @entity.display_label
-        return base unless page_name_taken?(base)
-
-        "#{base} v#{@version.version_number}"
-      end
-
-      def page_name_taken?(name)
-        scope = Page.with_deleted.where(name: name)
-        scope = @shared ? scope.shared : scope.where(customer_id: @customer.id)
-        existing = recyclable_page
-        scope = scope.where.not(id: existing.id) if existing
-        scope.exists?
       end
 
       def recyclable_page

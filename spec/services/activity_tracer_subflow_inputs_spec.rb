@@ -37,7 +37,7 @@ RSpec.describe ActivityTracer, "subflow input variables" do
 
   it "declares each input variable as a Trailblazer Inject on the Subprocess" do
     expect(mapped.activity).to include(
-      "step Subprocess(EchoOrderActivity), id: :echo_order,\n" \
+      "step Subprocess(#{ActivityGenerator.activity_class_name(child)}), id: :echo_order,\n" \
       "    Inject(:order, override: true) => ->(ctx, **) { ctx[:model] }"
     )
   end

@@ -18,10 +18,10 @@ module AiAssistant
 
             name = plain(entity.name)
             <<~TEXT
-              The admin is looking at **#{name}**. Treat an unqualified request ("add a phone
-              number", "group these", "make the email required") as a change to this entity, without
-              asking which entity is meant. Read it with `get_entity` before `update_entity`, and
-              pass `expected_version`.
+              The admin is looking at **#{name}** (`entity_id` #{entity.id}). Treat an unqualified
+              request ("add a phone number", "group these", "make the email required") as a change to
+              this entity, without asking which entity is meant. Read it with `get_entity` using that
+              `entity_id` before `update_entity`, and pass `expected_version`.
             TEXT
           end
         end

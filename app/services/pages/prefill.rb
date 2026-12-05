@@ -91,16 +91,14 @@ module Pages
     end
 
     def bridge_entity(section)
+      key = section.to_s
       @bridges ||= {}
-      return @bridges[section] if @bridges.key?(section)
+      return @bridges[key] if @bridges.key?(key)
 
       association = Array(@page.entity&.associations_json).grep(Hash).find do |item|
-        next true if item["bridge_entity_id"].present? && item["bridge_entity_id"].to_s == section.to_s
-
-        bridge = Entity.where(customer_id: [@customer_id, nil]).find_by(id: item["bridge_entity_id"])
-        bridge && (bridge.id.to_s == section.to_s || bridge.name == section)
+        item["bridge_entity_id"].present? && item["bridge_entity_id"].to_s == key
       end
-      @bridges[section] = association && Entity.where(customer_id: [@customer_id, nil]).find_by(id: association["bridge_entity_id"])
+      @bridges[key] = association && Entity.where(customer_id: [@customer_id, nil]).find_by(id: association["bridge_entity_id"])
     end
 
     def reference_attribute?(attribute)

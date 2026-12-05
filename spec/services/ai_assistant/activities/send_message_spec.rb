@@ -374,6 +374,23 @@ RSpec.describe AiAssistant::Activities::SendMessage do
     end
   end
 
+  describe "mentions" do
+    it "stores the picked mention ids the composer sent" do
+      result = described_class.call(
+        customer: customer, user: user, body: "@Invoice needs a due date",
+        mentions: [{ "kind" => "entity", "id" => 9 }, { "kind" => "page", "id" => 3 }].to_json
+      )
+
+      expect(result.message.metadata_json).to eq("mentions" => [{ "kind" => "entity", "id" => 9 }])
+    end
+
+    it "stores nothing for malformed or empty picks" do
+      result = described_class.call(customer: customer, user: user, body: "hi", mentions: "not json")
+
+      expect(result.message.metadata_json).not_to have_key("mentions")
+    end
+  end
+
   describe "proposal_message_id" do
     it "stores a positive integer as confirms_message_id" do
       result = described_class.call(

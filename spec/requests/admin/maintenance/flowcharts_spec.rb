@@ -302,11 +302,13 @@ RSpec.describe "Admin::Maintenance::Flowcharts", type: :request do
         expect(JSON.parse(flowchart.launched_version.payload).dig("metadata", "canvas", "width")).not_to eq(1500)
       end
 
-      it "refuses a rename while launched" do
-        patch flowchart_path, params: { flowchart: { name: "Renamed while live" } }
+      it "renames while launched and stays live" do
+        patch "#{flowchart_path}.json", params: { flowchart: { name: "Renamed while live" } }, as: :json
 
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(flowchart.reload.name).not_to eq("Renamed while live")
+        expect(response).to have_http_status(:ok)
+        flowchart.reload
+        expect(flowchart.name).to eq("Renamed while live")
+        expect(flowchart).to be_launched
       end
     end
   end

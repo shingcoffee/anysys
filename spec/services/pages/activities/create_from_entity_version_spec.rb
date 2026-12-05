@@ -131,7 +131,7 @@ RSpec.describe Pages::Activities::CreateFromEntityVersion do
     expect(second).to be_success
     expect(second.page.id).not_to eq(first.page.id)
     expect(second.page.entity_version_id).to eq(v2.id)
-    expect(second.page.name).to eq("Student v#{v2.version_number}")
+    expect([first.page.name, second.page.name]).to eq(%w[Student Student])
   end
 
   it "reuses a soft-deleted page with the same name so create can run again" do
@@ -145,12 +145,12 @@ RSpec.describe Pages::Activities::CreateFromEntityVersion do
     expect(second.page).to be_active
   end
 
-  it "appends the version number when the entity name is already used" do
+  it "keeps the entity's name when another page already uses it" do
     entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     create(:page, customer: customer, name: "Student")
     result = create_from(entity, entity.current_version)
     expect(result).to be_success
-    expect(result.page.name).to eq("Student v#{entity.current_version.version_number}")
+    expect(result.page.name).to eq("Student")
   end
 
   it "fails when page quota is exceeded" do

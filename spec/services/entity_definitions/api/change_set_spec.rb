@@ -24,7 +24,7 @@ RSpec.describe EntityDefinitions::Api::ChangeSet do
         { "id" => "extra", "name" => "Extra", "icon" => "tag", "color" => "amber" }
       ],
       "associations" => [{
-        "associated_entity_name" => "Course",
+        "associated_entity_id" => 14,
         "display_field" => "title",
         "display_field_label" => "Title",
         "additional_attributes" => [
@@ -53,12 +53,12 @@ RSpec.describe EntityDefinitions::Api::ChangeSet do
       { "op" => "move_attribute", "slug" => "phone", "to_group" => "schedule" },
       { "op" => "remove_group", "key" => "extra", "move_attributes_to" => "basics" },
       { "op" => "reorder_groups", "order" => %w[schedule basics] },
-      { "op" => "update_association", "related_entity" => "Course", "set" => { "display_field_label" => "Course title" } },
-      { "op" => "add_bridge_attribute", "related_entity" => "Course", "attribute" => { "name" => "Note", "html_type" => "text" } },
-      { "op" => "update_bridge_attribute", "related_entity" => "Course", "slug" => "seat", "set" => { "display_label" => "Seat no" } },
-      { "op" => "remove_bridge_attribute", "related_entity" => "Course", "slug" => "note" },
-      { "op" => "remove_association", "related_entity" => "Course" },
-      { "op" => "add_association", "association" => { "related_entity" => "Campus", "display_field" => "name" } }
+      { "op" => "update_association", "related_entity_id" => 14, "set" => { "display_field_label" => "Course title" } },
+      { "op" => "add_bridge_attribute", "related_entity_id" => 14, "attribute" => { "name" => "Note", "html_type" => "text" } },
+      { "op" => "update_bridge_attribute", "related_entity_id" => 14, "slug" => "seat", "set" => { "display_label" => "Seat no" } },
+      { "op" => "remove_bridge_attribute", "related_entity_id" => 14, "slug" => "note" },
+      { "op" => "remove_association", "related_entity_id" => 14 },
+      { "op" => "add_association", "association" => { "related_entity_id" => 15, "display_field" => "name" } }
     ])
 
     expect(result).to be_ok
@@ -73,7 +73,24 @@ RSpec.describe EntityDefinitions::Api::ChangeSet do
     expect(doc["attribute_groups"].map { |group| group["id"] }).to eq(%w[schedule basics])
     expect(doc["attribute_groups"][1]["name"]).to eq("Overview")
     expect(doc["property_schema"][1]["group_id"]).to eq("schedule")
-    expect(doc["associations"].map { |assoc| assoc["associated_entity_name"] }).to eq(["Campus"])
+    expect(doc["associations"].map { |assoc| assoc["associated_entity_id"] }).to eq([15])
+  end
+
+  it "renames the entity through set_details, keeping everything else" do
+    result = apply([{ "op" => "set_details", "name" => "Learner" }])
+
+    expect(result).to be_ok
+    expect(result.document["name"]).to eq("Learner")
+    expect(result.document["display_label"]).to eq("Student")
+  end
+
+  it "names a missing association by the related entity's name when it has one" do
+    campus = create(:entity, customer: customer, name: "Campus")
+
+    result = apply([{ "op" => "remove_association", "related_entity_id" => campus.id }])
+
+    expect(result.violations.map { |violation| [violation.code, violation.details] })
+      .to eq([["association.not_found", { "name" => "Campus" }]])
   end
 
   it "keeps an untouched attribute object identical" do
@@ -85,7 +102,7 @@ RSpec.describe EntityDefinitions::Api::ChangeSet do
     result = apply([
       { "op" => "remove_attribute", "slug" => "missing" },
       { "op" => "update_group", "key" => "ghost", "set" => { "name" => "X" } },
-      { "op" => "remove_association", "related_entity" => "Ghost" },
+      { "op" => "remove_association", "related_entity_id" => 999 },
       { "op" => "add_attribute", "attribute" => { "name" => "Phone" }, "position" => { "after" => "nope" } }
     ])
 
@@ -95,7 +112,7 @@ RSpec.describe EntityDefinitions::Api::ChangeSet do
     expect(result.violations.map(&:pointer)).to include(
       "/updates/0/changes/0/slug",
       "/updates/0/changes/1/key",
-      "/updates/0/changes/2/related_entity",
+      "/updates/0/changes/2/related_entity_id",
       "/updates/0/changes/3/position"
     )
   end
@@ -120,11 +137,11 @@ RSpec.describe EntityDefinitions::Api::ChangeSet do
     doc = document
     doc["property_schema"] << {
       "name" => "Seats", "name_slug" => "seats", "html_type" => "number", "type" => "Computed",
-      "config" => { "target_entity_name" => "Course", "function" => "sum", "source_slug" => "seat", "bridge_role" => "source" }
+      "config" => { "target_entity_id" => 14, "function" => "sum", "source_slug" => "seat", "bridge_role" => "source" }
     }
     doc["property_schema"] << { "name" => "Seat", "name_slug" => "seat", "html_type" => "text" }
 
-    bridge = apply([{ "op" => "remove_bridge_attribute", "related_entity" => "Course", "slug" => "seat" }], doc: doc)
+    bridge = apply([{ "op" => "remove_bridge_attribute", "related_entity_id" => 14, "slug" => "seat" }], doc: doc)
     sibling = apply([{ "op" => "remove_attribute", "slug" => "seat" }], doc: doc)
 
     expect(bridge.violations.map(&:code)).to eq(["attribute.in_use"])
@@ -174,7 +191,7 @@ RSpec.describe EntityDefinitions::Api::ChangeSet do
       computed = {
         "name" => "Seats", "name_slug" => "seats", "display_label" => "Seats", "html_type" => "number",
         "type" => "Computed", "readonly" => true, "storage" => "computed",
-        "config" => { "target_entity_name" => "Course", "function" => "count", "bridge_role" => "source" }
+        "config" => { "target_entity_id" => 14, "function" => "count", "bridge_role" => "source" }
       }
       result = apply([{ "op" => "update_attribute", "slug" => "seats", "set" => { "kind" => "input" } }],
                      doc: document_with(computed))

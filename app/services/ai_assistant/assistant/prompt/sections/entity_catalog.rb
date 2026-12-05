@@ -36,8 +36,10 @@ module AiAssistant
 
             <<~TEXT
               Live customer-owned entity definitions in this tenant, in the public vocabulary.
-              A `name` that matches one of these already exists — call `get_entity` then `update_entity`.
-              Any other name is a `create_entity`. Groups use `key`; attributes reference them with `group`.
+              Each is identified by its `id`; names are labels and may repeat. To change one, call
+              `get_entity` with its `entity_id`, then `update_entity`. `create_entity` always creates a
+              new entity, even under a name already listed. Reference a listed entity by its `id`
+              (`related_entity_id`, `entity_id`). Groups use `key`; attributes reference them with `group`.
 
               ```json
               #{json(catalog)}

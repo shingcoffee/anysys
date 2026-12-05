@@ -117,7 +117,6 @@ RSpec.describe Flowchart, type: :model do
       expect(flowchart).not_to be_valid
       expect(flowchart.errors[:configuration]).to include('metadata must be an object')
     end
-
   end
 
   describe 'scopes' do
@@ -273,19 +272,21 @@ RSpec.describe Flowchart, type: :model do
     end
   end
 
-  describe 'name uniqueness' do
-    it 'lets a shared flowchart share a name with a tenant flowchart but not with another shared one' do
-      create_flowchart(name: 'Same name')
-      shared = build_flowchart(name: 'Same name', customer: nil)
-      expect(shared).to be_valid
+  describe 'names are not unique' do
+    it 'saves two flowcharts with the same name in one tenant' do
+      first = create(:flowchart, customer: customer, name: 'Same name')
+      second = create(:flowchart, customer: customer, name: 'Same name')
 
-      shared.save!
-      expect(build_flowchart(name: 'Same name', customer: nil)).not_to be_valid
+      expect(second).to be_persisted
+      expect(second.activity).to be_present
+      expect(ActivityGenerator.activity_class_name(second)).not_to eq(ActivityGenerator.activity_class_name(first))
     end
 
-    it 'keeps names unique within a tenant' do
+    it 'saves shared flowcharts with the same name as each other and as a tenant flowchart' do
       create_flowchart(name: 'Same name')
-      expect(build_flowchart(name: 'Same name')).not_to be_valid
+      2.times { create(:flowchart, :shared_type, name: 'Same name') }
+
+      expect(described_class.unscoped.where(name: 'Same name').count).to eq(3)
     end
   end
 
@@ -353,10 +354,12 @@ RSpec.describe Flowchart, type: :model do
         expect(flowchart).to be_valid
       end
 
-      it 'blocks a rename, which the launched activity class name depends on' do
-        flowchart.name = 'Updated Name'
-        expect(flowchart).not_to be_valid
-        expect(flowchart.errors[:name]).to include('Take the flowchart offline to rename it.')
+      it 'allows a rename without recompiling the launched activity' do
+        compiled = flowchart.activity
+        expect(flowchart.update(name: 'Updated Name')).to be true
+        expect(flowchart.reload.name).to eq('Updated Name')
+        expect(flowchart).to be_launched
+        expect(flowchart.activity).to eq(compiled)
       end
 
       it 'allows status changes' do
@@ -377,11 +380,11 @@ RSpec.describe Flowchart, type: :model do
         end
       end
 
-      it 'still blocks renaming the global default while launched' do
+      it 'allows renaming the global default while launched' do
         Current.with_customer(customer) do
           Current.shared_resources_mode = true
-          flowchart.name = 'Hacked Global'
-          expect(flowchart).not_to be_valid
+          flowchart.name = 'Renamed Global'
+          expect(flowchart).to be_valid
         ensure
           Current.shared_resources_mode = nil
         end

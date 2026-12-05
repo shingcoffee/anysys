@@ -106,6 +106,9 @@ export default class extends Controller {
     this.mentionAnchor = NO_MENTION
     this.mentionOpen = false
     this.mentionBlurTimer = null
+    // The rows picked from the menu since the last send. Names repeat, so the
+    // server resolves a picked mention by its id rather than its text.
+    this.pickedMentions = []
     this.watchdogTimer = null
     // The proposal panel whose Apply button started the turn in flight, so a
     // refused send can hand it back instead of leaving a dead button.
@@ -155,7 +158,7 @@ export default class extends Controller {
     }
 
     this.#setComposer("")
-    this.#submit(body, files, true)
+    this.#submit(body, files, true, { mentions: this.#takePickedMentions() })
   }
 
   // Replays the last user turn. Shares `send`'s guards because it spends the
@@ -1050,10 +1053,19 @@ export default class extends Controller {
     const value = this.composerTarget.value
     const mention = `@${choice.name} `
     this.composerTarget.value = value.slice(0, at) + mention + value.slice(caret)
+    if (choice.id != null) this.pickedMentions.push({ kind: choice.kind, id: choice.id })
     this.#closeMentions()
     this.resize()
     this.composerTarget.focus()
     this.composerTarget.setSelectionRange(at + mention.length, at + mention.length)
+  }
+
+  // The picks travel with the message they were made for; the server keeps
+  // only those whose name the message still contains.
+  #takePickedMentions() {
+    const picked = this.pickedMentions
+    this.pickedMentions = []
+    return picked.length ? JSON.stringify(picked) : null
   }
 
   #deferCloseMentions() {

@@ -20,8 +20,8 @@ module FlowchartRuntime
 
     # Apply SQL-level JOIN through bridge entity to an existing scope.
     def apply_sql_join(base_scope, join_type: "inner")
-      source_slug = reference_slug_for(source_entity)
-      target_slug = reference_slug_for(target_entity)
+      source_slug = source_reference_slug
+      target_slug = target_reference_slug
       join_keyword = join_type == "left" ? "LEFT JOIN" : "INNER JOIN"
 
       join_sql = <<~SQL.squish
@@ -39,8 +39,8 @@ module FlowchartRuntime
 
     # Application-level fallback: resolve target entry IDs linked to a source entry.
     def resolve_related_ids(source_entry_id)
-      source_slug = reference_slug_for(source_entity)
-      target_slug = reference_slug_for(target_entity)
+      source_slug = source_reference_slug
+      target_slug = target_reference_slug
 
       EntityEntry
         .where(entity_id: bridge_entity.id, customer_id: customer_id)
@@ -49,17 +49,25 @@ module FlowchartRuntime
         .compact
     end
 
-    # Auto-detect bridge entity linking source to target.
+    # Auto-detect bridge entity linking source to target. The cached id is only
+    # trusted when it names the source's own bridge that links both entities.
     def self.detect_bridge(source_entity, target_entity)
       associations = source_entity.associations_list
       assoc = associations.find { |a| a["target_entity_id"].to_i == target_entity.id }
-      return nil unless assoc
-
-      bridge_id = assoc["bridge_entity_id"]
+      bridge_id = assoc && assoc["bridge_entity_id"]
       return nil unless bridge_id
 
-      Entity.find_by(id: bridge_id)
+      bridge = Entity.where(customer_id: source_entity.customer_id, category: :bridge).find_by(id: bridge_id)
+      bridge if bridge && links?(bridge, source_entity, target_entity)
     end
+
+    def self.links?(bridge, source_entity, target_entity)
+      ids = Array(bridge.property_schema_json).grep(Hash)
+                                              .select { |attr| attr["type"] == Entity::ENTITY_REFERENCE_TYPE }
+                                              .map { |attr| attr["entity_id"].to_s }
+      ids.include?(source_entity.id.to_s) && ids.include?(target_entity.id.to_s)
+    end
+    private_class_method :links?
 
     OPERATIONS = %w[find create update list count].freeze
 
@@ -81,7 +89,7 @@ module FlowchartRuntime
       raise Error, "source entity is required" unless source_entity
       raise Error, "association is required" if association.blank?
 
-      target = EntityResolver.named(association, customer_id: ctx[:customer_id])
+      target = EntityResolver.find(association, customer_id: ctx[:customer_id])
       bridge = detect_bridge(source_entity, target)
       raise Error, "bridge entity is required" unless bridge
 
@@ -95,11 +103,11 @@ module FlowchartRuntime
     private_class_method :from_association
 
     def source_reference_slug
-      reference_slug_for(source_entity)
+      participant_slug(source_entity, :first)
     end
 
     def target_reference_slug
-      reference_slug_for(target_entity)
+      participant_slug(target_entity, :last)
     end
 
     def find(ctx, source:, conditions: nil, order_by: nil, order_direction: "asc", **)
@@ -166,12 +174,18 @@ module FlowchartRuntime
       Entries.apply_conditions(relation, conditions, ctx)
     end
 
-    def reference_slug_for(entity)
+    # The bridge's participant field holding +entity+'s record ids. A bridge
+    # linking an entity to itself has two such fields: the declaring (source)
+    # end comes first, the target end last.
+    def participant_slug(entity, position)
       schema = bridge_entity.respond_to?(:property_schema_json) ? Array(bridge_entity.property_schema_json) : []
-      matched = schema.find do |attr|
-        attr.is_a?(Hash) && attr["type"] == Entity::ENTITY_REFERENCE_TYPE && attr["entity_id"].to_s == entity.id.to_s
+      slugs = schema.filter_map do |attr|
+        next unless attr.is_a?(Hash) && attr["type"] == Entity::ENTITY_REFERENCE_TYPE
+        next unless attr["entity_id"].to_s == entity.id.to_s
+
+        attr["name_slug"].to_s.presence
       end
-      matched&.fetch("name_slug", nil).presence || EntityEntry.attribute_slug_for(entity.name)
+      slugs.public_send(position) || raise(Error, "bridge entity has no reference to entity #{entity.id}")
     end
   end
 end

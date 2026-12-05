@@ -213,6 +213,24 @@ RSpec.describe CodeGenerators::ConfigSchema do
     end
   end
 
+  describe "reference role" do
+    it "takes only a record id for entity, association and constant sources, never a name" do
+      s = schema do
+        reference :entity, source: :entities
+        reference :association, source: :entity_associations
+        reference :constant, source: :constants
+        reference :templateKey, source: :sms_templates
+      end
+      by_id = { "entity" => 12, "association" => "7", "constant" => " 3 ", "templateKey" => "verify_code" }
+      by_name = { "entity" => "Booking", "association" => "Course", "constant" => "OrderStatus", "templateKey" => "verify_code" }
+
+      expect(s.validate_config(by_id)).to eq([])
+      expect(s.validate_config(by_name).map { |error| [error.field, error.code] })
+        .to eq([%w[entity invalid_integer], %w[association invalid_integer], %w[constant invalid_integer]].map { |f, c| [f, c.to_sym] })
+      expect(s.validate_config(by_id.merge("entity" => "0", "constant" => "12abc")).map(&:field)).to eq(%w[entity constant])
+    end
+  end
+
   describe "Phase3FixtureGenerator" do
     it "declares every role" do
       roles = Phase3FixtureGenerator._config_schema.fields.map(&:role)
@@ -238,4 +256,3 @@ RSpec.describe CodeGenerators::ConfigSchema do
       .to eq(english.fetch("en").fetch("flowchart_actions").fetch("shared").fetch("fields").keys)
   end
 end
-

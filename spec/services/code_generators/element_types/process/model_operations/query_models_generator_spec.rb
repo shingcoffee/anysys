@@ -65,13 +65,18 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::QueryMode
 
   it "emits another entity and own record scope" do
     expect(generated_step(described_class.sample_input.merge(
-      "entity" => "Booking",
+      "entity" => "42",
       "recordScope" => "own",
       "orderBy" => "created_at"
-    ))).to include('entity: "Booking"', 'record_scope: "own"', 'order_by: "created_at"')
-    expect(generated_step(described_class.sample_input.merge("entity" => "Booking"))).to include(
+    ))).to include('entity: "42"', 'record_scope: "own"', 'order_by: "created_at"')
+    expect(generated_step(described_class.sample_input.merge("entity" => "42"))).to include(
       "FlowchartRuntime::Step.attempt"
     )
+  end
+
+  it "rejects an entity given by name instead of id" do
+    expect(errors(described_class.sample_input.merge("entity" => "Booking")).map(&:code)).to include(:invalid_integer)
+    expect(errors(described_class.sample_input.merge("entity" => "42")).map(&:code)).not_to include(:invalid_integer)
   end
 
   it "emits pagination when pageSize is set" do
@@ -185,13 +190,15 @@ RSpec.describe CodeGenerators::ElementTypes::Process::ModelOperations::QueryMode
       mine = create(:entity_entry, :with_data, entity: bookings, customer: customer, entry_data: { "email" => "a@x.io", "status" => "active" })
       create(:entity_entry, :with_data, entity: bookings, customer: customer, entry_data: { "email" => "b@x.io", "status" => "closed" })
       create(:entity_entry, :with_data, entity: bookings, customer: other, entry_data: { "email" => "c@x.io", "status" => "active" })
+      twin = create(:entity, customer: customer, name: "Booking", property_schema: other_schema.to_json)
+      create(:entity_entry, :with_data, entity: twin, customer: customer, entry_data: { "email" => "d@x.io", "status" => "active" })
       source = entry(customer: customer, data: { "email" => "src@x.io", "status" => "active" })
       ctx = { bound_entity: entity, customer_id: customer.id, model: source }
 
       result = CodeGenerators::TestRunner.execute(
         described_class,
         config: {
-          "entity" => "Booking",
+          "entity" => bookings.id.to_s,
           "returns" => "records",
           "resultVar" => "models",
           "conditions" => {

@@ -55,14 +55,15 @@ module EntityDefinitions
       end
 
       def set_details
-        remember("details", @document["name"], pointer)
+        remember("details", "entity", pointer)
+        @document["name"] = @change["name"] if @change.key?("name")
         @document["display_label"] = @change["display_label"] if @change.key?("display_label")
         @document["description"] = @change["description"] if @change.key?("description")
         @document["extended_model"] = @change["extends"] if @change.key?("extends")
       end
 
       def set_settings
-        remember("settings", @document["name"], pointer)
+        remember("settings", "entity", pointer)
         @document["icon"] = @change["icon"] if @change.key?("icon")
         @document["color"] = @change["color"] if @change.key?("color")
         @document["default_properties"] = stringify(@change["default_values"]) if @change.key?("default_values")
@@ -193,21 +194,20 @@ module EntityDefinitions
 
         by_id = groups.index_by { |group| group["id"].to_s }
         @document["attribute_groups"] = order.map { |id| by_id[id] }
-        remember("groups", @document["name"], join("order"))
+        remember("groups", "entity", join("order"))
       end
 
       def add_association
         stored = association_to_stored(@change["association"])
-        name = stored["associated_entity_name"].to_s
-        remember("association", name, join("association"))
+        remember("association", EntityKey.for(id: stored["associated_entity_id"], ref: stored["associated_entity_ref"]), join("association"))
         associations << stored
       end
 
       def update_association
-        name = @change["related_entity"].to_s
-        remember("association", name, join("set"))
-        index = find_assoc_index(name)
-        return missing_association(name) unless index
+        id = @change["related_entity_id"]
+        remember("association", EntityKey.for(id: id), join("set"))
+        index = find_assoc_index(id)
+        return missing_association(id) unless index
 
         stored = associations[index]
         patch = stringify(@change["set"])
@@ -221,22 +221,22 @@ module EntityDefinitions
       end
 
       def remove_association
-        name = @change["related_entity"].to_s
-        remember("association", name, join("related_entity"))
-        index = find_assoc_index(name)
-        return missing_association(name) unless index
+        id = @change["related_entity_id"]
+        remember("association", EntityKey.for(id: id), join("related_entity_id"))
+        index = find_assoc_index(id)
+        return missing_association(id) unless index
 
         associations.delete_at(index)
       end
 
       def add_bridge_attribute
-        name = @change["related_entity"].to_s
-        index = find_assoc_index(name)
-        return missing_association(name) unless index
+        id = @change["related_entity_id"]
+        index = find_assoc_index(id)
+        return missing_association(id) unless index
 
         stored = mapper.attribute_to_stored(@change["attribute"])
         slug = stored["name_slug"].to_s
-        remember("bridge", "#{name}:#{slug}", join("attribute"))
+        remember("bridge", "#{EntityKey.for(id: id)}:#{slug}", join("attribute"))
         extras = extras_of(associations[index])
         inserted = insert_into(extras, stored, @change["position"], &:name_slug)
         return unless inserted
@@ -245,11 +245,11 @@ module EntityDefinitions
       end
 
       def update_bridge_attribute
-        name = @change["related_entity"].to_s
+        id = @change["related_entity_id"]
         slug = @change["slug"].to_s
-        remember("bridge", "#{name}:#{slug}", join("set"))
-        assoc_index = find_assoc_index(name)
-        return missing_association(name) unless assoc_index
+        remember("bridge", "#{EntityKey.for(id: id)}:#{slug}", join("set"))
+        assoc_index = find_assoc_index(id)
+        return missing_association(id) unless assoc_index
 
         extras = extras_of(associations[assoc_index])
         attr_index = extras.index { |attr| attr["name_slug"].to_s == slug }
@@ -265,17 +265,17 @@ module EntityDefinitions
       end
 
       def remove_bridge_attribute
-        name = @change["related_entity"].to_s
+        id = @change["related_entity_id"]
         slug = @change["slug"].to_s
-        remember("bridge", "#{name}:#{slug}", join("slug"))
-        assoc_index = find_assoc_index(name)
-        return missing_association(name) unless assoc_index
+        remember("bridge", "#{EntityKey.for(id: id)}:#{slug}", join("slug"))
+        assoc_index = find_assoc_index(id)
+        return missing_association(id) unless assoc_index
 
         extras = extras_of(associations[assoc_index])
         attr_index = extras.index { |attr| attr["name_slug"].to_s == slug }
         return missing_attribute(slug, dictionary: extras.map { |attr| attr["name_slug"].to_s }) unless attr_index
 
-        if bridge_attribute_in_use?(name, slug)
+        if bridge_attribute_in_use?(id, slug)
           add_violation(join("slug"), "attribute.in_use", "slug" => slug)
           return
         end
@@ -308,8 +308,10 @@ module EntityDefinitions
         groups.index { |group| group["id"].to_s == key.to_s }
       end
 
-      def find_assoc_index(name)
-        associations.index { |assoc| assoc["associated_entity_name"].to_s == name }
+      def find_assoc_index(id)
+        return nil if id.blank?
+
+        associations.index { |assoc| assoc["associated_entity_id"].to_s == id.to_s }
       end
 
       def insert_into(list, item, position, &id_of)
@@ -347,12 +349,12 @@ module EntityDefinitions
 
       # An aggregate's source_slug and filter name attributes of the bridge it
       # aggregates through, so they pin bridge attributes, not siblings.
-      def bridge_attribute_in_use?(related_entity, slug)
+      def bridge_attribute_in_use?(related_entity_id, slug)
         attributes.any? do |attr|
           next false unless attr["type"].to_s == Entity::COMPUTED_TYPE
 
           config = attr["config"].is_a?(Hash) ? attr["config"].stringify_keys : {}
-          next false unless config["target_entity_name"].to_s == related_entity
+          next false unless config["target_entity_id"].to_s == related_entity_id.to_s
           next false unless config["bridge_role"].to_s.presence.in?([nil, "source"])
 
           config["source_slug"].to_s == slug || config.dig("filter", "slug").to_s == slug
@@ -399,14 +401,8 @@ module EntityDefinitions
         )
       end
 
-      def missing_association(name)
-        candidates = Operations::Violation.candidates(name, associations.map { |assoc| assoc["associated_entity_name"].to_s })
-        add_violation(
-          join("related_entity"),
-          "association.not_found",
-          { "name" => name, "candidates" => candidates },
-          candidates.empty? ? "ask_user" : "fix_payload"
-        )
+      def missing_association(id)
+        add_violation(join("related_entity_id"), "association.not_found", "name" => mapper.entity_name(id) || id.to_s)
       end
 
       # A patch that changes kind or html_type leaves the attribute's old

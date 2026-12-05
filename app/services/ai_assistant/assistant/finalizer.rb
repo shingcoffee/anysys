@@ -50,8 +50,8 @@ module AiAssistant
       def generate_pages
         return [] unless @turn.entity_result&.applied
 
-        names_for(@turn.entity_result, :created, :updated).filter_map do |name|
-          entity = lookup_named(Entity, [name])
+        ids_for(@turn.entity_result, :created_ids, :updated_ids).uniq.filter_map do |id|
+          entity = lookup(Entity, [id])
           next unless entity
 
           generate_page(entity)
@@ -95,11 +95,8 @@ module AiAssistant
 
       def selected_record(page_results)
         page = page_results.filter_map(&:page).last
-        entity = lookup_named(Entity, names_for(@turn.entity_result, :created, :updated))
-        flowchart = lookup_named(
-          Flowchart,
-          names_for(@turn.flowchart_result, :created, :updated)
-        )
+        entity = lookup(Entity, ids_for(@turn.entity_result, :created_ids, :updated_ids))
+        flowchart = lookup(Flowchart, ids_for(@turn.flowchart_result, :created_id, :updated_id))
         effect_record = Array(@turn.effects).filter_map { |effect| effect[:record] || effect["record"] }.last
         Artifact.pick(
           website_page: website_page,
@@ -138,14 +135,15 @@ module AiAssistant
         )
       end
 
-      def lookup_named(model, names)
-        name = Array(names).map(&:to_s).reject(&:blank?).last
-        return if name.blank?
+      # The record the last of `ids` names, within this tenant.
+      def lookup(model, ids)
+        id = Array(ids).grep(Integer).last
+        return if id.nil?
 
-        model.where(customer_id: @conversation.customer_id, name: name).first
+        model.find_by(customer_id: @conversation.customer_id, id: id)
       end
 
-      def names_for(result, *keys)
+      def ids_for(result, *keys)
         return [] unless result
 
         keys.flat_map do |key|

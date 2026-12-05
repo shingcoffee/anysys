@@ -71,7 +71,7 @@ module AiAssistant
 
           case key
           when "list_catalog" then list_catalog
-          when "generate_page" then guarded_write { generate_page(args["entity_name"]) }
+          when "generate_page" then guarded_write { generate_page(args["entity_id"]) }
           when "verify_artifact" then verify_artifact(args)
           else
             {
@@ -213,18 +213,20 @@ module AiAssistant
             "ok" => true,
             "entities" => catalog_entities.map { |entity| mapper.from_entity(entity) },
             "pages" => catalog_pages,
-            "processing" => FlowchartDefinitions::Catalog.for_customer(@customer.id)
+            "processing" => FlowchartDefinitions::Catalog.for_pages(@customer.id)
           }
         end
 
         # The workspace's own launched form pages, named the way
-        # set_page_processing takes them.
+        # set_page_processing takes them. Entity and processing names are
+        # labels; the ids identify them.
         def catalog_pages
           pages = Page.where(customer_id: @customer.id, launched: true).joins(current_version: :content)
                       .where("#{Page::CONFIG_ENTITY_ID_SQL} IS NOT NULL").includes(:flowchart).order(:action_key).limit(CATALOG_PAGE_LIMIT).to_a
           Page.preload_entities(pages).select(&:entity).map do |page|
             { "action_key" => page.action_key, "name" => page.name, "audiences" => page.visible_audiences,
-              "entity" => page.entity.name, "processing" => page.flowchart&.name }
+              "entity_id" => page.entity.id, "entity" => page.entity.name,
+              "processing_id" => page.flowchart_id, "processing" => page.flowchart&.name }
           end
         end
 
@@ -232,14 +234,15 @@ module AiAssistant
           Entity.where(customer_id: @customer.id).non_bridge.by_name.includes(current_version: :content)
         end
 
-        def generate_page(entity_name)
-          entity = Entity.where(customer_id: @customer.id, name: entity_name.to_s).first
+        def generate_page(entity_id)
+          id = entity_id.is_a?(Integer) ? entity_id : Integer(entity_id.to_s, 10, exception: false)
+          entity = id && Entity.find_by(customer_id: @customer.id, id: id)
           unless entity
             return {
               "ok" => false,
               "error" => I18n.t(
-                "ai_assistant.assistant.apply_errors.target_not_found",
-                name: entity_name
+                "ai_assistant.assistant.tools.entity_not_found",
+                id: entity_id
               )
             }
           end

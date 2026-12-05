@@ -5,7 +5,17 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "Entity identity the customer reads on the page. Unique per tenant including trash. Must not start with assoc_. Slug is derived and read-only."
+      "description": "Name the customer reads. Not unique and may be renamed; entities are identified by id."
+    },
+    "entityId": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Id of an existing entity in this workspace, from the entity catalog or get_entity."
+    },
+    "entityRef": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$",
+      "description": "The ref of another entity in this same create_entity call."
     },
     "slug": {
       "type": "string",
@@ -27,11 +37,16 @@
       "required": [
         "name"
       ],
-      "description": "One entity to create. Associations, option sources, and aggregates may name other entities in this same call.",
+      "description": "One entity to create. Associations, option sources, and aggregates reference existing entities by id and entities in this same call by ref.",
       "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "description": "Optional handle, unique within this call, that other items use to reference this entity (related_entity_ref, entity_ref). Needed only when one does. Not stored."
+        },
         "name": {
           "$ref": "#/$defs/entityName",
-          "description": "Entity identity the customer reads on the page. Unique per tenant including trash. Must not start with assoc_. Slug is derived and read-only."
+          "description": "Name the customer reads. Not unique and may be renamed; entities are identified by id."
         },
         "display_label": {
           "type": "string",
@@ -816,15 +831,18 @@
             "description": "One static choice. A string is stored as both label and value."
           }
         },
-        "constant": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Constant name. Required when source is constant. Customer-owned constants win over shared namesakes."
+        "constant_id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Id of a constant whose options fill the list. Required when source is constant."
         },
-        "entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Entity whose entries fill the list. Required when source is entity_entries. May name an entity in this same call."
+        "entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Existing entity whose entries fill the list."
+        },
+        "entity_ref": {
+          "$ref": "#/$defs/entityRef",
+          "description": "ref of an entity in this call whose entries fill the list."
         },
         "label_field": {
           "type": "string",
@@ -852,7 +870,7 @@
           }
         },
         {
-          "description": "source constant requires constant.",
+          "description": "source constant requires constant_id.",
           "if": {
             "properties": {
               "source": {
@@ -866,12 +884,12 @@
           },
           "then": {
             "required": [
-              "constant"
+              "constant_id"
             ]
           }
         },
         {
-          "description": "source entity_entries requires entity and label_field.",
+          "description": "source entity_entries requires label_field and exactly one of entity_id or entity_ref.",
           "if": {
             "properties": {
               "source": {
@@ -885,9 +903,25 @@
           },
           "then": {
             "required": [
-              "entity",
               "label_field"
-            ]
+            ],
+            "if": {
+              "required": [
+                "entity_id"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "entity_ref"
+                ]
+              }
+            },
+            "else": {
+              "required": [
+                "entity_ref"
+              ]
+            }
           }
         }
       ]
@@ -946,15 +980,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "related_entity",
         "function"
       ],
       "description": "Computed aggregate through an association bridge. Required when kind is computed.",
       "properties": {
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Entity this aggregate walks to. May name an entity in this same call. An association must exist in the declared direction."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Existing entity this aggregate walks to."
+        },
+        "related_entity_ref": {
+          "$ref": "#/$defs/entityRef",
+          "description": "ref of an entity in this call to walk to. An association must exist in the declared direction."
         },
         "function": {
           "type": "string",
@@ -981,7 +1017,29 @@
           "x-vocabulary": "aggregate_directions",
           "description": "Which side owns the association. Default source."
         }
-      }
+      },
+      "allOf": [
+        {
+          "description": "Give exactly one of related_entity_id or related_entity_ref.",
+          "if": {
+            "required": [
+              "related_entity_id"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "related_entity_ref"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "related_entity_ref"
+            ]
+          }
+        }
+      ]
     },
     "aggregateFilter": {
       "type": "object",
@@ -1017,15 +1075,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "related_entity",
         "display_field"
       ],
       "description": "A link to another entity. The bridge entity is created automatically. Cannot point at this entity.",
       "properties": {
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Target entity name. May name an entity in this same call."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Existing target entity."
+        },
+        "related_entity_ref": {
+          "$ref": "#/$defs/entityRef",
+          "description": "ref of a target entity in this call."
         },
         "display_field": {
           "type": "string",
@@ -1045,12 +1105,34 @@
             "description": "An extra input field stored on the association bridge. Always kind input. Same create defaults as attribute."
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "description": "Give exactly one of related_entity_id or related_entity_ref.",
+          "if": {
+            "required": [
+              "related_entity_id"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "related_entity_ref"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "related_entity_ref"
+            ]
+          }
+        }
+      ]
     },
     "associationPatch": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Partial association update (JSON Merge Patch). related_entity identifies the row and is not patchable. Arrays replace wholesale.",
+      "description": "Partial association update (JSON Merge Patch). related_entity_id identifies the row and is not patchable. Arrays replace wholesale.",
       "properties": {
         "display_field": {
           "type": "string",
@@ -1253,15 +1335,18 @@
             "description": "One static choice. A string is stored as both label and value."
           }
         },
-        "constant": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Constant name. Required when source is constant. Customer-owned constants win over shared namesakes."
+        "constant_id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Id of a constant whose options fill the list. Required when source is constant."
         },
-        "entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Entity whose entries fill the list. Required when source is entity_entries. May name an entity in this same call."
+        "entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Existing entity whose entries fill the list."
+        },
+        "entity_ref": {
+          "$ref": "#/$defs/entityRef",
+          "description": "ref of an entity in this call whose entries fill the list."
         },
         "label_field": {
           "type": "string",
@@ -1270,7 +1355,7 @@
       },
       "allOf": [
         {
-          "description": "source entity_entries requires entity and label_field.",
+          "description": "source entity_entries requires label_field and exactly one of entity_id or entity_ref.",
           "if": {
             "properties": {
               "source": {
@@ -1284,9 +1369,25 @@
           },
           "then": {
             "required": [
-              "entity",
               "label_field"
-            ]
+            ],
+            "if": {
+              "required": [
+                "entity_id"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "entity_ref"
+                ]
+              }
+            },
+            "else": {
+              "required": [
+                "entity_ref"
+              ]
+            }
           }
         }
       ]
@@ -1324,15 +1425,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "related_entity",
         "function"
       ],
       "description": "Computed aggregate. Same fields as aggregate.",
       "properties": {
-        "related_entity": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Entity this aggregate walks to. May name an entity in this same call. An association must exist in the declared direction."
+        "related_entity_id": {
+          "$ref": "#/$defs/entityId",
+          "description": "Existing entity this aggregate walks to."
+        },
+        "related_entity_ref": {
+          "$ref": "#/$defs/entityRef",
+          "description": "ref of an entity in this call to walk to. An association must exist in the declared direction."
         },
         "function": {
           "type": "string",
@@ -1357,7 +1460,29 @@
           "default": "source",
           "description": "Which side owns the association: source or target. Default source."
         }
-      }
+      },
+      "allOf": [
+        {
+          "description": "Give exactly one of related_entity_id or related_entity_ref.",
+          "if": {
+            "required": [
+              "related_entity_id"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "related_entity_ref"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "related_entity_ref"
+            ]
+          }
+        }
+      ]
     }
   }
 }

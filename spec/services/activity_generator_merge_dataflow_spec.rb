@@ -37,6 +37,7 @@ RSpec.describe ActivityGenerator, "merge data flow (B1/B2)" do
     flowchart = instance_double(
       Flowchart,
       id: 901,
+      uuid: SecureRandom.uuid,
       name: name,
       customer_id: 1,
       shared?: false,
@@ -50,8 +51,7 @@ RSpec.describe ActivityGenerator, "merge data flow (B1/B2)" do
     expect(code).to be_present
     namespace = Module.new
     namespace.module_eval(code)
-    class_name = ActivityGenerator::NameDeriver.new.derive_activity_class_name(name)
-    [code, namespace.const_get(class_name)]
+    [code, namespace.const_get(described_class.activity_class_name(flowchart))]
   end
 
   def call(klass, ctx = {})

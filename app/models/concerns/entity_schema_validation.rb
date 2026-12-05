@@ -12,7 +12,6 @@ module EntitySchemaValidation
     validate :validate_attribute_groups_shape
     validate :validate_attribute_group_uniqueness
     validate :validate_attribute_group_references
-    validate :validate_no_bridge_entity_conflicts
     validate :validate_no_duplicate_associations
     validate :validate_no_self_referential_associations
     validate :validate_association_display_field_present
@@ -162,39 +161,6 @@ module EntitySchemaValidation
     end
   end
 
-  def validate_no_bridge_entity_conflicts
-    return if bridge_entity?
-
-    associations = associations_list
-    return if associations.empty?
-
-    conflicts = []
-    associations.each do |assoc|
-      target_entity_id = assoc["target_entity_id"]
-      next unless target_entity_id
-
-      target_entity = Entity.where(customer_id: customer_id).or(Entity.shared).find_by(id: target_entity_id.to_s)
-      next unless target_entity
-
-      bridge_name = generate_bridge_name(name, target_entity.name)
-      existing_bridge_id = assoc["bridge_entity_id"]&.to_s
-      conflicting_entity = Entity.unscope(:where)
-                                 .where(customer_id: customer_id, name: bridge_name)
-                                 .where.not(id: existing_bridge_id)
-                                 .first
-      next unless conflicting_entity
-
-      status_info = conflicting_entity.inactive? ? I18n.t("maint_core.errors.validations.in_trash_suffix") : ""
-      conflicts << I18n.t("maint_core.errors.validations.bridge_entity_conflict",
-                           bridge_name: bridge_name, target_name: target_entity.display_label,
-                           conflicting_name: conflicting_entity.display_label, status_info: status_info)
-    end
-
-    if conflicts.any?
-      errors.add(:associations, I18n.t("maint_core.errors.validations.bridge_entity_conflicts_summary", conflicts: conflicts.join(". ")))
-    end
-  end
-
   def validate_no_duplicate_associations
     return if bridge_entity?
 
@@ -268,7 +234,19 @@ module EntitySchemaValidation
                     .exists?(id: tid)
         errors.add(:associations, I18n.t("maint_core.errors.validations.association_target_not_found", target_id: tid))
       end
+      errors.add(:associations, :invalid) if foreign_bridge?(assoc["bridge_entity_id"])
     end
+  end
+
+  # A cached bridge id must name this tenant's own bridge; one that has since
+  # been hard-deleted is rebuilt by the bridge sync instead.
+  def foreign_bridge?(bridge_id)
+    id = bridge_id.to_s.strip
+    return false if id.blank?
+
+    Entity.unscoped.where(id: id)
+          .where("entities.customer_id IS NOT ? OR entities.category != ?", customer_id, Entity.categories[:bridge])
+          .exists?
   end
 
   # Definition edits only: a status-only save (trash, restore) never fails on
@@ -295,9 +273,10 @@ module EntitySchemaValidation
     end
 
     attr, from_association = flagged.first
-    # EntityDefinitions::Persist saves a named target first and resolves its id
-    # in a second save, which runs this check against the resolved reference.
-    return if attr.dig("config", EntityDefinitions::ChoiceList::ENTITY_NAME_KEY).present?
+    # EntityDefinitions::Persist saves a target referenced within the batch first
+    # and resolves its id in a second save, which runs this check against the
+    # resolved reference.
+    return if attr.dig("config", EntityDefinitions::ChoiceList::ENTITY_REF_KEY).present?
     return if owner_flag_allowed?(attr, from_association: from_association)
 
     errors.add(:property_schema, I18n.t("maint_core.errors.validations.entity_owner_reference_invalid",

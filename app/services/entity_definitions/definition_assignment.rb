@@ -16,9 +16,10 @@ module EntityDefinitions
   # Everything here is pure record mutation. The host supplies the parts that
   # are not:
   #
-  #   #tenant_id            — the customer these definitions belong to
-  #   #fail!(messages)      — how a definition that cannot be applied is raised
-  #   #resolve_entity(name) — name → entity record, however the host looks up
+  #   #tenant_id                     — the customer these definitions belong to
+  #   #fail!(messages)               — how a definition that cannot be applied is raised
+  #   #resolve_entity(id:, ref:)     — an existing entity id, or the ref of a
+  #                                    definition in the same batch → entity record
   module DefinitionAssignment
     include AttributeMerge
 
@@ -122,15 +123,29 @@ module EntityDefinitions
       result
     end
 
-    # The authored association list with every entity name resolved to an id.
-    # Replaces the stored list wholesale — an association the document leaves
-    # out is an association that goes away.
+    # An entity reference as a definition carries it: an existing id or the
+    # ref of another definition in the batch. Nil when it is neither.
+    def target_for(id, ref)
+      ref = ref.to_s.strip
+      return resolve_entity(id: nil, ref: ref) if ref.present?
+      return nil if id.blank?
+
+      resolve_entity(id: id.to_i, ref: nil)
+    end
+
+    def target_label(id, ref)
+      ref.to_s.strip.presence || id.to_s.presence || "?"
+    end
+
+    # The authored association list with every entity reference resolved to
+    # an id. Replaces the stored list wholesale — an association the document
+    # leaves out is an association that goes away.
     def stored_associations(record, associations)
       Array(associations).map do |assoc|
-        target_name = assoc["associated_entity_name"].to_s.strip
-        fail!(I18n.t("maint_core.errors.validations.association_missing_display_field", target_name: target_name.presence || "?")) if assoc["display_field"].to_s.strip.blank? || assoc["display_field_label"].to_s.strip.blank?
-        target = resolve_entity(target_name)
-        fail!(I18n.t("ai_assistant.assistant.apply_errors.target_not_found", name: target_name)) if target.nil?
+        label = target_label(assoc["associated_entity_id"], assoc["associated_entity_ref"])
+        fail!(I18n.t("maint_core.errors.validations.association_missing_display_field", target_name: label)) if assoc["display_field"].to_s.strip.blank? || assoc["display_field_label"].to_s.strip.blank?
+        target = target_for(assoc["associated_entity_id"], assoc["associated_entity_ref"])
+        fail!(I18n.t("ai_assistant.assistant.apply_errors.target_not_found", name: label)) if target.nil?
         # `target.id.present?` matters: a target that does not exist yet has no
         # id, and neither does an unsaved record, so comparing the two raw
         # would read "nil == nil" as an entity pointing at itself.
@@ -154,9 +169,10 @@ module EntityDefinitions
     # its own live bridge on save, and what lets a Computed attribute find
     # the bridge it aggregates through.
     def carry_bridges(existing, assigned)
-      previous = Array(existing).grep(Hash).index_by { |row| row["target_entity_name"].to_s }
+      previous = Array(existing).grep(Hash).reject { |row| row["target_entity_id"].blank? }
+                                .index_by { |row| row["target_entity_id"].to_s }
       assigned.map do |row|
-        kept = previous[row["target_entity_name"].to_s]
+        kept = previous[row["target_entity_id"].to_s]
         kept ? row.merge(kept.slice("bridge_entity_id", "bridge_entity_name", "bridge_entity_display_label")) : row
       end
     end
@@ -165,13 +181,16 @@ module EntityDefinitions
       config = field["config"]
       fail!(I18n.t("maint_core.errors.validations.computed_config_invalid", name: field["name"])) unless config.is_a?(Hash)
 
-      target_name = config["target_entity_name"].to_s.strip
       role = config["bridge_role"].to_s.presence || "source"
-      assoc = find_computed_association(record, target_name, role)
-      fail!(I18n.t("ai_assistant.assistant.apply_errors.computed_bridge_missing", name: field["name"], target: target_name)) if assoc.nil? || assoc["bridge_entity_id"].blank?
+      target = target_for(config["target_entity_id"], config["target_entity_ref"])
+      assoc = target && find_computed_association(record, target, role)
+      if assoc.nil? || assoc["bridge_entity_id"].blank?
+        target_name = target&.name.presence || target_label(config["target_entity_id"], config["target_entity_ref"])
+        fail!(I18n.t("ai_assistant.assistant.apply_errors.computed_bridge_missing", name: field["name"], target: target_name))
+      end
 
       field.merge(
-        "config" => config.except("target_entity_name").merge(
+        "config" => config.except("target_entity_id", "target_entity_ref").merge(
           "bridge_entity_id" => assoc["bridge_entity_id"],
           "bridge_role" => role
         ),
@@ -183,17 +202,15 @@ module EntityDefinitions
     # `source` — this entity's association to the related entity.
     # `target` — the related entity's association whose target is this entity
     # (the reverse of ComputedOptions.forward_options; see reverse_options).
-    def find_computed_association(record, target_name, role)
+    def find_computed_association(record, related, role)
       if role == "target"
-        related = resolve_entity(target_name)
-        return nil unless related.respond_to?(:associations_list)
+        return nil unless related.respond_to?(:associations_list) && record.id.present?
 
-        Array(related.associations_list).find do |row|
-          row["target_entity_name"].to_s == record.name ||
-            (record.id.present? && row["target_entity_id"].to_s == record.id.to_s)
-        end
+        Array(related.associations_list).find { |row| row["target_entity_id"].to_s == record.id.to_s }
       else
-        Array(record.associations_list).find { |row| row["target_entity_name"].to_s == target_name }
+        return nil if related.id.blank?
+
+        Array(record.associations_list).find { |row| row["target_entity_id"].to_s == related.id.to_s }
       end
     end
   end

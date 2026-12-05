@@ -541,7 +541,7 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
       end
 
       let!(:enrollment_bridge) do
-        create(:entity, name: "Enrollment", customer: customer, property_schema: [
+        create(:entity, name: "Enrollment", customer: customer, category: :bridge, property_schema: [
           { "name" => "Student", "name_slug" => "student", "type" => "EntityReference", "entity_id" => student_entity.id },
           { "name" => "Course",  "name_slug" => "course",  "type" => "EntityReference", "entity_id" => course_entity.id },
           { "name" => "Grade",   "name_slug" => "grade",   "html_type" => "text" }
@@ -549,7 +549,7 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
       end
 
       let!(:mentorship_bridge) do
-        create(:entity, name: "Mentorship", customer: customer, property_schema: [
+        create(:entity, name: "Mentorship", customer: customer, category: :bridge, property_schema: [
           { "name" => "Student", "name_slug" => "student", "type" => "EntityReference", "entity_id" => student_entity.id },
           { "name" => "Teacher", "name_slug" => "teacher", "type" => "EntityReference", "entity_id" => teacher_entity.id },
           { "name" => "Subject", "name_slug" => "subject", "html_type" => "text" }
@@ -821,6 +821,27 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
       expect(response).to have_http_status(:ok)
       expect(Nokogiri::HTML(response.body).at_css('[data-searchable-section="identity"]')).to be_nil
       expect(identity_items(response.body)).to be_empty
+    end
+
+    it "keys each bridge section by its bridge entity id when associated entities share a name" do
+      schema = [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json
+      course = create(:entity, customer: customer, name: "Course", property_schema: schema)
+      first, second = Array.new(2) { create(:entity, customer: customer, name: "Topic", property_schema: schema) }
+      course.associations_json = [first, second].map do |target|
+        { "target_entity_id" => target.id, "target_entity_name" => target.name, "display_field" => "title",
+          "display_field_label" => "Title", "additional_attributes" => [] }
+      end
+      course.save!
+      course.sync_bridge_entities!
+      bridge_ids = course.reload.associations_list.map { |assoc| assoc["bridge_entity_id"].to_s }
+      page_record = create(:page, customer: customer, entity: course)
+
+      get "/#{customer.id}/admin/maintenance/pages/#{page_record.id}/edit"
+
+      items = Nokogiri::HTML(response.body).css('[data-source="bridge"]')
+      expect(items.map { |item| item["data-source-section"] }.uniq).to match_array(bridge_ids)
+      expect(items.map { |item| item["data-source-section-label"] }.uniq).to eq(["Topic"])
+      expect(bridge_ids.uniq.size).to eq(2)
     end
 
     it "renders identity labels from I18n in zh-CN" do

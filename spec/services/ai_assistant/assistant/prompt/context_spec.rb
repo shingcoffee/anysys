@@ -96,7 +96,7 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
             "name" => "Academics",
             "description" => nil,
             "color" => "blue",
-            "entities" => ["Course"]
+            "entities" => [{ "id" => course.id, "name" => "Course" }]
           }
         ]
       )
@@ -106,6 +106,35 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
       create(:entity_domain, customer: create(:customer), name: "Foreign")
 
       expect(context.domain_catalog).to eq([])
+    end
+  end
+
+  describe "#entity_catalog" do
+    let!(:course) { create(:entity, customer: customer, name: "Course") }
+    let!(:room) { create(:entity, :with_name_status_schema, customer: customer, name: "Room") }
+    let!(:lesson) do
+      room_choice = { "name" => "Room", "name_slug" => "room", "html_type" => "select",
+                      "config" => { "options_source" => "entity_entries", "entity_id" => room.id.to_s, "label_field" => "name" } }
+      create(:entity, customer: customer, name: "Lesson", property_schema: [room_choice].to_json)
+    end
+
+    def scoped(ids) = described_class.new(conversation: conversation, mode: :flowchart, catalog_entity_ids: ids)
+
+    it "lists every entity of the tenant when unscoped" do
+      create(:entity, customer: create(:customer), name: "Foreign")
+
+      expect(context.entity_catalog.pluck("name")).to contain_exactly("Course", "Lesson", "Room")
+    end
+
+    it "lists only the scoped entities and the ones they reference" do
+      expect(scoped([lesson.id]).entity_catalog.pluck("name")).to eq(%w[Lesson Room])
+      expect(scoped([course.id]).entity_catalog.pluck("name")).to eq(%w[Course])
+    end
+
+    it "never lists another tenant's entity" do
+      foreign = create(:entity, customer: create(:customer), name: "Foreign")
+
+      expect(scoped([foreign.id, course.id]).entity_catalog.pluck("name")).to eq(%w[Course])
     end
   end
 
@@ -198,4 +227,3 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
     end
   end
 end
-

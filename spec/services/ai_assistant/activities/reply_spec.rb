@@ -38,7 +38,8 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   def update_entity_tool(name, changes: [{ "op" => "add_attribute", "attribute" => { "name" => "Notes", "html_type" => "textarea" } }])
-    { "tool" => "update_entity", "arguments" => { "updates" => [{ "entity" => name, "changes" => changes }] } }.to_json
+    entity_id = Entity.find_by!(customer_id: customer.id, name: name).id
+    { "tool" => "update_entity", "arguments" => { "updates" => [{ "entity_id" => entity_id, "changes" => changes }] } }.to_json
   end
 
   def envelope_payload(reply, intent: "chat")
@@ -638,7 +639,7 @@ RSpec.describe AiAssistant::Activities::Reply do
       property_schema: [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }].to_json
     )
     stub_vendor_chat(
-      { "tool" => "get_entity", "arguments" => { "entity" => "Student" } }.to_json,
+      { "tool" => "get_entity", "arguments" => { "entity_id" => Entity.find_by!(customer_id: customer.id, name: "Student").id } }.to_json,
       envelope_payload("Student already has an Email field."),
       flowchart_chat_payload
     )
@@ -845,11 +846,11 @@ RSpec.describe AiAssistant::Activities::Reply do
     payload = {
       "tool" => "create_entity",
       "arguments" => { "domain" => domain.name, "entities" => [
-        { "name" => "Course", "attributes" => [{ "name" => "Title" }] },
+        { "ref" => "course", "name" => "Course", "attributes" => [{ "name" => "Title" }] },
         {
           "name" => "Student", "attributes" => [{ "name" => "Name" }],
           "associations" => [{
-            "related_entity" => "Course", "display_field" => "title",
+            "related_entity_ref" => "course", "display_field" => "title",
             "bridge_attributes" => [{ "name" => "Grade" }]
           }]
         }

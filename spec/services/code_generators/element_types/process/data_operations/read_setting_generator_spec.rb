@@ -78,9 +78,19 @@ RSpec.describe CodeGenerators::ElementTypes::Process::DataOperations::ReadSettin
       expect(foreign[:constant_options]).to eq(%w[Open Closed])
     end
 
-    it "reads a constant by name" do
+    it "rejects a constant given by name" do
+      result = CodeGenerators::TestRunner.execute(described_class, config: { "constant" => shared.name, "returns" => "options" }, ctx: {})
+      expect(result[:validation_errors].map(&:code)).to eq([:invalid_integer])
+    end
+
+    it "reads the constant it is given by id when another one has the same name" do
+      twin = create(:constant, :shared, name: shared.name, options: %w[Low High])
       ctx = { customer_id: customer.id, errors: [] }
-      expect(CodeGenerators::TestRunner.execute(described_class, config: { "constant" => shared.name, "returns" => "options" }, ctx: ctx)[:outcome]).to be(true)
+      expect(CodeGenerators::TestRunner.execute(described_class, config: { "constant" => twin.id.to_s, "returns" => "options" }, ctx: ctx)[:outcome]).to be(true)
+      expect(ctx[:constant_options]).to eq(%w[Low High])
+
+      ctx = { customer_id: customer.id, errors: [] }
+      expect(CodeGenerators::TestRunner.execute(described_class, config: { "constant" => shared.id, "returns" => "options" }, ctx: ctx)[:outcome]).to be(true)
       expect(ctx[:constant_options]).to eq(%w[Draft Live])
     end
 

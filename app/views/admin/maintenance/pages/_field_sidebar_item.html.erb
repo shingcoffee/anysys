@@ -1,5 +1,6 @@
 <%# Sidebar field item for the page builder.
-     Locals: prop (Hash), search_text (String), bridge (Boolean, optional), source (String), source_section (String) %>
+     Locals: prop (Hash), search_text (String), bridge (Boolean, optional), source (String), source_section (String),
+             source_section_label (String, optional) %>
 <% has_html_type = prop['html_type'].present? %>
 <% icon_colors = html_type_icon_color(prop['html_type']) %>
 <div class="entity-field-item<%= ' entity-field-item--disabled' unless has_html_type %> flex items-center gap-2 px-1.5 py-[5px] rounded-md <%= has_html_type ? 'cursor-grab hover:bg-gray-50 active:bg-gray-100' : 'cursor-not-allowed opacity-50' %> transition-all duration-150 group"
@@ -13,6 +14,9 @@
      data-property-html-type="<%= prop['html_type'] %>"
      data-source="<%= local_assigns[:source] || 'entity' %>"
      data-source-section="<%= local_assigns[:source_section] || '' %>"
+     <% if local_assigns[:source_section_label].present? %>
+       data-source-section-label="<%= local_assigns[:source_section_label] %>"
+     <% end %>
      <% if prop.dig('config', 'options').is_a?(Array) && prop.dig('config', 'options').any? %>
        data-field-options="<%= prop.dig('config', 'options').to_json %>"
      <% end %>

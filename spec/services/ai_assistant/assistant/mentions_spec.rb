@@ -45,13 +45,13 @@ RSpec.describe AiAssistant::Assistant::Mentions do
     end
 
     it "prefers an entity's display label for the menu" do
-      create(:entity, customer: customer, name: "Student", display_label: "Students")
+      student = create(:entity, customer: customer, name: "Student", display_label: "Students")
 
       candidate = described_class.candidates(customer_id: customer.id).first
 
       expect(candidate.name).to eq("Student")
       expect(candidate.label).to eq("Students")
-      expect(candidate.as_json).to eq("kind" => "entity", "name" => "Student", "label" => "Students")
+      expect(candidate.as_json).to eq("kind" => "entity", "id" => student.id, "name" => "Student", "label" => "Students")
     end
 
     # A bridge is created by the app when two entities are associated. The
@@ -167,6 +167,61 @@ RSpec.describe AiAssistant::Assistant::Mentions do
 
       expect(names("@Foreign needs a field")).to eq([])
       expect(names("@Student needs a field", tenant: other)).to eq([])
+    end
+
+    context "when several entities share the name" do
+      let!(:first) { create(:entity, customer: customer, name: "Invoice") }
+      let!(:second) { create(:entity, customer: customer, name: "Invoice") }
+
+      it "resolves the one the admin picked from the menu, by its id" do
+        mentions = described_class.resolve(body: "@Invoice needs a due date", customer_id: customer.id,
+                                           picked: [{ "kind" => "entity", "id" => second.id }])
+
+        expect(mentions.map(&:record)).to eq([second])
+      end
+
+      it "resolves none of them when the admin typed the name by hand" do
+        expect(resolve("@Invoice needs a due date")).to eq([])
+      end
+
+      it "ignores a pick whose name the message no longer contains" do
+        mentions = described_class.resolve(body: "@Student needs a phone", customer_id: customer.id,
+                                           picked: [{ "kind" => "entity", "id" => second.id }])
+
+        expect(mentions.map(&:name)).to eq(["Student"])
+      end
+
+      it "ignores a pick of another tenant's record" do
+        foreign = create(:entity, customer: other, name: "Invoice")
+
+        mentions = described_class.resolve(body: "@Invoice needs a due date", customer_id: customer.id,
+                                           picked: [{ "kind" => "entity", "id" => foreign.id }])
+
+        expect(mentions).to eq([])
+      end
+
+      it "reads the picks a user message stored" do
+        message = build(:ai_assistant_message, body: "@Invoice needs a due date",
+                                               metadata: { "mentions" => [{ "kind" => "entity", "id" => first.id }] })
+
+        expect(described_class.for_message(message, customer_id: customer.id).map(&:record)).to eq([first])
+      end
+    end
+  end
+
+  describe ".sanitize_picks" do
+    it "keeps known kinds with positive ids from the composer's JSON, without repeats" do
+      raw = [{ kind: "entity", id: "4" }, { "kind" => "entity", "id" => 4 }, { "kind" => "page", "id" => 5 },
+             { "kind" => "flowchart", "id" => 0 }, "junk", { "kind" => "flowchart", "id" => 7 }].to_json
+
+      expect(described_class.sanitize_picks(raw)).to eq([{ "kind" => "entity", "id" => 4 }, { "kind" => "flowchart", "id" => 7 }])
+    end
+
+    it "drops what is not JSON and caps the list" do
+      expect(described_class.sanitize_picks("not json")).to eq([])
+      expect(described_class.sanitize_picks(nil)).to eq([])
+      many = Array.new(30) { |index| { "kind" => "entity", "id" => index + 1 } }
+      expect(described_class.sanitize_picks(many).size).to eq(described_class::MAX_PICKS)
     end
   end
 end

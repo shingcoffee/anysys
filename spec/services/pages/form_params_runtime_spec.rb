@@ -77,8 +77,8 @@ RSpec.describe Pages::FormParams do
       { "pages" => [{ "fields" => [
         { "id" => "email", "property_slug" => "email", "source" => "base_model", "source_section" => "User" },
         { "id" => "role", "property_slug" => "role", "source" => "base_model", "source_section" => "User" },
-        { "id" => "score", "property_slug" => "score", "source" => "bridge", "source_section" => bridge.name },
-        { "id" => "internal", "property_slug" => "internal", "source" => "bridge", "source_section" => bridge.name }
+        { "id" => "score", "property_slug" => "score", "source" => "bridge", "source_section" => bridge.id.to_s },
+        { "id" => "internal", "property_slug" => "internal", "source" => "bridge", "source_section" => bridge.id.to_s }
       ] }] }
     end
 
@@ -90,26 +90,35 @@ RSpec.describe Pages::FormParams do
     it "excludes unsupported base fields and filters associations by declaration, schema and audience" do
       expect(permit(
         base: { user: { email: "safe@example.com", role: "owner", evil: "1" }, other: { email: "forged" } },
-        assoc: { enrollment: { score: "90", internal: "secret", evil: "1" }, other: { score: "1" } }
-      )).to eq("entity" => {}, "assoc" => { "enrollment" => { "score" => "90" } })
+        assoc: { bridge.id.to_s => { score: "90", internal: "secret", evil: "1" }, other: { score: "1" } }
+      )).to eq("entity" => {}, "assoc" => { bridge.id.to_s => { "score" => "90" } })
     end
 
     it "returns the primary attributes and bridge sections separately from permit_parts" do
       parts = described_class.permit_parts(
         page: page, entity: entity, audience: "public",
-        params: ActionController::Parameters.new(entity: { email: "a@example.com" }, assoc: { enrollment: { score: "90" } })
+        params: ActionController::Parameters.new(entity: { email: "a@example.com" }, assoc: { bridge.id.to_s => { score: "90" } })
       )
-      expect(parts).to eq([{}, { "enrollment" => { "score" => "90" } }])
+      expect(parts).to eq([{}, { bridge.id.to_s => { "score" => "90" } }])
     end
 
     it "rejects nested scalar values within allowed namespaces" do
-      result = permit(base: { user: { email: ["forged"] } }, assoc: { enrollment: { score: { value: "1" } } })
-      expect(result).to eq("entity" => {}, "assoc" => { "enrollment" => {} })
+      result = permit(base: { user: { email: ["forged"] } }, assoc: { bridge.id.to_s => { score: { value: "1" } } })
+      expect(result).to eq("entity" => {}, "assoc" => { bridge.id.to_s => {} })
+    end
+
+    it "drops a section posted under the bridge entity name" do
+      expect(permit(assoc: { enrollment: { score: "90" } })).to eq("entity" => {}, "assoc" => { bridge.id.to_s => {} })
+    end
+
+    it "drops fields whose section names the bridge instead of its id" do
+      config["pages"].first["fields"].each { |field| field["source_section"] = bridge.name if field["source"] == "bridge" }
+      expect(permit(assoc: { enrollment: { score: "90" } })).to eq({})
     end
 
     it "rejects a foreign-tenant bridge even if its id is in association metadata" do
       bridge.update_column(:customer_id, create(:customer).id)
-      expect(permit(assoc: { enrollment: { score: "99" } })).to eq({})
+      expect(permit(assoc: { bridge.id.to_s => { score: "99" } })).to eq({})
     end
 
     it "does not expose a base input merely because its slug also exists in the entity schema" do

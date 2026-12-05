@@ -42,7 +42,6 @@
         name_taken: "名称已存在"
       validations:
         flowchart_edit_launched: "已发布的流程图无法编辑，请先下线。"
-        flowchart_rename_launched: "请先下线流程图，再重命名。"
         flowchart_delete_used_by_pages:
           one: "有 %{count} 个页面使用该流程图处理提交，请先为其改绑其他流程图。"
           other: "有 %{count} 个页面使用该流程图处理提交，请先为其改绑其他流程图。"
@@ -78,12 +77,9 @@
         attribute_group_icon_not_allowed: "%{label}：图标“%{icon}”不可用"
         attribute_group_color_not_allowed: "%{label}：颜色“%{color}”不可用"
         attribute_group_ordinal: "分组 #%{n}"
-        in_trash_suffix: "（在回收站中）"
         attribute_groups_duplicate_ids: "id 重复：%{ids}"
         attribute_groups_duplicate_names: "名称重复：%{names}"
         attribute_unknown_group_id: "属性“%{name}”的 group_id“%{group_id}”未知"
-        bridge_entity_conflict: "关联“%{target_name}”所需的桥接实体“%{bridge_name}”与已存在的实体“%{conflicting_name}”冲突%{status_info}"
-        bridge_entity_conflicts_summary: "%{conflicts}。请重命名此实体或冲突实体后再保存。"
         associations_duplicate_target_display_field: "目标 + 显示字段组合重复：%{dupes}"
         association_self_reference: "关联不能指向自身实体"
         association_missing_display_field: "指向“%{target_name}”的关联缺少显示字段"
@@ -342,6 +338,7 @@
         empty_action: "创建第一个实体"
       copy_name: "%{name} 副本"
       bridge_description: "连接 %{source} 与 %{target} 的桥接实体"
+      bridge_second_participant: "%{name}（2）"
       new:
         title: "创建实体"
         subtitle: "定义自定义数据对象——字段、校验、分组及与其他实体的关系。"
@@ -649,7 +646,6 @@
 
     flowcharts:
       structure_errors:
-        class_name_collision: "流程图类名 %{name} 与子流程冲突，请重命名本流程图或子流程。"
         process_multiple_actions: "处理“%{label}”只能包含一个操作，请拆分为每个操作一个处理。"
         multiple_outgoing: "元素“%{label}”最多只能有一条出向连接"
       config_problems:

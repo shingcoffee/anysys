@@ -32,7 +32,11 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
 
   # Every definition in these examples targets the one entity under test.
   def update(definition)
-    [{ "name" => "Student" }.merge(definition)]
+    [{ "id" => student_id, "name" => "Student" }.merge(definition)]
+  end
+
+  def student_id
+    Entity.unscope(where: :status).where(customer: customer, name: "Student").pick(:id)
   end
 
   def attribute_row(field, before, after, name: "Email", breaking: false)
@@ -130,14 +134,14 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     end
 
     it "keeps one entry per changed entity and skips the ones that did not change" do
-      student!(description: "Before")
-      create(:entity, customer: customer, name: "Course", description: "Unchanged",
-             property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+      student = student!(description: "Before")
+      course = create(:entity, customer: customer, name: "Course", description: "Unchanged",
+                               property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
 
       plan = plan_for(
         [
-          { "name" => "Student", "description" => "After" },
-          { "name" => "Course", "description" => "Unchanged" }
+          { "id" => student.id, "name" => "Student", "description" => "After" },
+          { "id" => course.id, "name" => "Course", "description" => "Unchanged" }
         ]
       )
 
@@ -193,13 +197,24 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       expect(described_class::BREAKING_IDENTITY_KEYS).to eq(%w[extended_model])
     end
 
+    it "emits a modified row when the definition renames the entity it identifies by id" do
+      student!(display_label: "Student")
+
+      expect(rows_for(update("name" => "Learner", "display_label" => "Student"))).to eq(
+        [{
+          "kind" => "identity", "action" => "modified", "field" => "name",
+          "before" => "Student", "after" => "Learner", "breaking" => false
+        }]
+      )
+    end
+
     # Derived from the snapshot rather than from a list somebody maintains, so
     # a key added to the definition is reviewable the day it is added. `name`
-    # is absent because a different name is a different entity, never an edit.
+    # is a plain label the definition may rename; the record's id is its identity.
     it "declares the identity fields it can emit without enumerating them twice" do
       expect(described_class.identity_fields).to include("icon", "color", "description", "referenced_template")
-      expect(described_class.identity_fields).to include("display_label", "extended_model")
-      expect(described_class.identity_fields).not_to include("name", "name_slug")
+      expect(described_class.identity_fields).to include("name", "display_label", "extended_model")
+      expect(described_class.identity_fields).not_to include("name_slug")
       expect(described_class.identity_fields).not_to include("property_schema", "associations")
     end
 
@@ -742,10 +757,10 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       def entity_source(name) = { "kind" => "entity", "entity_name" => name }
 
       it "reports binding a static list to another entity's entries, and marks it breaking" do
-        course!
+        course = course!
         bound_status!("options" => [{ "value" => "cs101", "label" => "CS 101" }])
 
-        rows = rows_for(status_update("options_source" => "entity_entries", "options_entity_name" => "Course"))
+        rows = rows_for(status_update("options_source" => "entity_entries", "entity_id" => course.id.to_s))
 
         expect(rows).to eq(
           [attribute_row("options_source", static_source, entity_source("Course"), name: "Status", breaking: true)]
@@ -753,10 +768,10 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       end
 
       it "does not also emit an options row for a rebound list" do
-        course!
+        course = course!
         bound_status!("options" => [{ "value" => "cs101", "label" => "CS 101" }])
 
-        rows = rows_for(status_update("options_source" => "entity_entries", "options_entity_name" => "Course"))
+        rows = rows_for(status_update("options_source" => "entity_entries", "entity_id" => course.id.to_s))
 
         expect(rows.map { |row| row["field"] }).to eq(["options_source"])
       end
@@ -774,11 +789,11 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
 
       it "reports pointing the list at a different entity" do
         course = course!
-        create(:entity, customer: customer, name: "Program",
-             property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+        program = create(:entity, customer: customer, name: "Program",
+                                  property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
         bound_status!("options_source" => "entity_entries", "entity_id" => course.id.to_s, "label_field" => "title")
 
-        rows = rows_for(status_update("options_source" => "entity_entries", "options_entity_name" => "Program"))
+        rows = rows_for(status_update("options_source" => "entity_entries", "entity_id" => program.id.to_s))
 
         expect(rows.first).to include(
           "before" => entity_source("Course"), "after" => entity_source("Program"), "breaking" => true
@@ -796,7 +811,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
         rows = rows_for(
           status_update(
             "options_source" => "entity_entries",
-            "options_entity_name" => "Course",
+            "entity_id" => course.id.to_s,
             "label_field" => "title"
           )
         )
@@ -817,7 +832,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
         )
 
         rows = rows_for(
-          status_update("options_source" => "entity_entries", "options_entity_name" => "Course", "label_field" => "title")
+          status_update("options_source" => "entity_entries", "entity_id" => course.id.to_s, "label_field" => "title")
         )
 
         expect(rows).to eq(
@@ -844,7 +859,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
           "label_field" => "code"
         )
 
-        rows = rows_for(status_update("options_source" => "entity_entries", "options_entity_name" => "Course"))
+        rows = rows_for(status_update("options_source" => "entity_entries", "entity_id" => course.id.to_s))
 
         expect(rows).to eq(
           [{
@@ -944,13 +959,13 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       course = create(:entity, customer: customer, name: "Course",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
       student_associated_to!(course)
-      create(:entity, customer: customer, name: "Program",
+      program = create(:entity, customer: customer, name: "Program",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
 
       rows = rows_for(
         update(
           "associations" => [{
-            "associated_entity_name" => "Program",
+            "associated_entity_id" => program.id,
             "display_field" => "name",
             "display_field_label" => "Name"
           }]
@@ -969,14 +984,14 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       course = create(:entity, customer: customer, name: "Course",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
       student_associated_to!(course)
-      create(:entity, customer: customer, name: "Program",
+      program = create(:entity, customer: customer, name: "Program",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
 
       rows = rows_for(
         update(
           "associations" => [
-            { "associated_entity_name" => "Course", "display_field" => "name", "display_field_label" => "Name" },
-            { "associated_entity_name" => "Program", "display_field" => "name", "display_field_label" => "Name" }
+            { "associated_entity_id" => course.id, "display_field" => "name", "display_field_label" => "Name" },
+            { "associated_entity_id" => program.id, "display_field" => "name", "display_field_label" => "Name" }
           ]
         )
       )
@@ -992,7 +1007,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       rows = rows_for(
         update(
           "associations" => [{
-            "associated_entity_name" => "Course",
+            "associated_entity_id" => course.id,
             "display_field" => "code",
             "display_field_label" => "Code"
           }]
@@ -1010,7 +1025,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       rows = rows_for(
         update(
           "associations" => [{
-            "associated_entity_name" => "Course",
+            "associated_entity_id" => course.id,
             "display_field" => "name",
             "display_field_label" => "Name",
             "additional_attributes" => [{ "name" => "Grade", "html_type" => "number" }]
@@ -1029,7 +1044,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       rows = rows_for(
         update(
           "associations" => [{
-            "associated_entity_name" => "Course",
+            "associated_entity_id" => course.id,
             "display_field" => "name",
             "display_field_label" => "Name",
             "additional_attributes" => []
@@ -1040,25 +1055,25 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       expect(rows).to eq([])
     end
 
-    # The model is shown associations keyed by target_entity_name and echoes
-    # that key back. Normalizer renames it before the plan runs, so the row
-    # still names Course rather than reporting the link as dropped.
-    it "names the target of an association echoed under its stored key" do
+    # Names are labels and may repeat, so an association is matched by its
+    # target's id: swapping one Course for another Course is a real change.
+    it "matches associations by target id, not by a target name two entities share" do
       course = create(:entity, customer: customer, name: "Course",
+             property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+      twin = create(:entity, customer: customer, name: "Course",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
       student_associated_to!(course)
 
       rows = rows_for(
-        update(
-          "associations" => [{
-            "target_entity_name" => "Course",
-            "display_field" => "code",
-            "display_field_label" => "Code"
-          }]
-        )
+        update("associations" => [{ "associated_entity_id" => twin.id, "display_field" => "name", "display_field_label" => "Name" }])
       )
 
-      expect(rows).to eq([{ "kind" => "association", "action" => "modified", "name" => "Course", "breaking" => false }])
+      expect(rows).to eq(
+        [
+          { "kind" => "association", "action" => "removed", "name" => "Course", "breaking" => true },
+          { "kind" => "association", "action" => "added", "name" => "Course", "breaking" => false }
+        ]
+      )
     end
 
     it "emits no association rows when the definition omits associations" do
@@ -1163,7 +1178,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     it "reviews an omitted display_label, which resets the label to the entity name" do
       student!(display_label: "Student Record")
 
-      expect(rows_for([{ "name" => "Student" }])).to eq(
+      expect(rows_for(update({}))).to eq(
         [{
           "kind" => "identity",
           "action" => "modified",
@@ -1232,8 +1247,8 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     # and semantic validation normally catch this first, so reaching the plan
     # at all takes a caller that skips them — which is exactly when failing
     # closed matters.
-    def unapplicable_association
-      { "associated_entity_name" => "Course", "display_field" => "", "display_field_label" => "" }
+    def unapplicable_association(target)
+      { "associated_entity_id" => target.id, "display_field" => "", "display_field_label" => "" }
     end
 
     # Fail closed: the gate must not open because the plan failed. The entry
@@ -1242,10 +1257,10 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     # and Persist refuses it for the same reason on the way through.
     it "reports an unplannable entry as changed and breaking, with no rows" do
       entity = student!
-      create(:entity, customer: customer, name: "Course",
+      course = create(:entity, customer: customer, name: "Course",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
 
-      plan = plan_for(update("associations" => [unapplicable_association]))
+      plan = plan_for(update("associations" => [unapplicable_association(course)]))
 
       expect(plan.entries).to eq(
         [{ "name" => "Student", "id" => entity.id, "breaking" => true, "rows" => [], "omitted_rows" => 0, "unplannable" => true }]
@@ -1255,14 +1270,14 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     end
 
     it "does not let one unplannable entity hide the changes to another" do
-      student!
-      create(:entity, customer: customer, name: "Course", description: "Before",
+      student = student!
+      course = create(:entity, customer: customer, name: "Course", description: "Before",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
 
       plan = plan_for(
         [
-          { "name" => "Student", "associations" => [unapplicable_association] },
-          { "name" => "Course", "description" => "After" }
+          { "id" => student.id, "name" => "Student", "associations" => [unapplicable_association(course)] },
+          { "id" => course.id, "name" => "Course", "description" => "After" }
         ]
       )
 
@@ -1277,24 +1292,25 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
   # most often.
   describe "convergence" do
     it "emits nothing for the catalog document the model is shown, associations and bound list included" do
-      create(:entity, customer: customer, name: "Course",
+      course = create(:entity, customer: customer, name: "Course",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
       document = {
+        "id" => student!.id,
         "name" => "Student",
         "property_schema" => [{
           "name" => "Course",
           "name_slug" => "course",
           "html_type" => "select",
-          "config" => { "options_source" => "entity_entries", "options_entity_name" => "Course", "label_field" => "name" }
+          "config" => { "options_source" => "entity_entries", "entity_id" => course.id.to_s, "label_field" => "name" }
         }],
         "associations" => [{
-          "associated_entity_name" => "Course",
+          "associated_entity_id" => course.id,
           "display_field" => "name",
           "display_field_label" => "Name",
           "additional_attributes" => [{ "name" => "Grade", "html_type" => "number" }]
         }]
       }
-      EntityDefinitions::Persist.call({ entities: [document], customer: customer })
+      expect(EntityDefinitions::Persist.call(entities: [document], customer: customer)).to be_ok
 
       echo = EntityDefinitions::Catalog.for_customer(customer.id)
 
@@ -1318,6 +1334,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
   describe "the plan predicts what Persist writes" do
     let(:document) do
       {
+        "id" => student_id,
         "name" => "Student",
         "display_label" => "Learner",
         "property_schema" => [
@@ -1347,9 +1364,9 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
         ]
       )
 
-      EntityDefinitions::Persist.call({ entities: [document], customer: customer })
+      EntityDefinitions::Persist.call(entities: [document], customer: customer)
 
-      written = Entity.find_by!(customer_id: customer.id, name: "Student")
+      written = Entity.find_by!(customer_id: customer.id, id: student_id)
       expect(written.display_label).to eq("Learner")
       expect(written.property_schema_json.map { |attr| [attr["name_slug"], attr["html_type"]] })
         .to eq([%w[email text], %w[notes textarea]])
@@ -1361,19 +1378,20 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     it "leaves nothing to plan once the document it planned has been applied" do
       expect(plan_for([document]).any?).to eq(true)
 
-      EntityDefinitions::Persist.call({ entities: [document], customer: customer })
+      EntityDefinitions::Persist.call(entities: [document], customer: customer)
 
       expect(plan_for([document]).entries).to eq([])
     end
 
     it "predicts an association change the same way, down to the bridge it keeps" do
-      create(:entity, customer: customer, name: "Course",
+      course = create(:entity, customer: customer, name: "Course",
              property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
       linked = {
+        "id" => student_id,
         "name" => "Student",
         "display_label" => "Student Record",
         "associations" => [{
-          "associated_entity_name" => "Course",
+          "associated_entity_id" => course.id,
           "display_field" => "name",
           "display_field_label" => "Name",
           "additional_attributes" => []
@@ -1384,7 +1402,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
         [{ "kind" => "association", "action" => "added", "name" => "Course", "breaking" => false }]
       )
 
-      EntityDefinitions::Persist.call({ entities: [linked], customer: customer })
+      EntityDefinitions::Persist.call(entities: [linked], customer: customer)
 
       expect(plan_for([linked]).entries).to eq([])
     end
@@ -1454,19 +1472,19 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
   describe "linking an existing entity to one the same document creates" do
     def course_link
       {
-        "associated_entity_name" => "Course",
+        "associated_entity_ref" => "course",
         "display_field" => "title",
         "display_field_label" => "Title"
       }
     end
 
     it "describes the new association instead of reporting the change as unplannable" do
-      student!
+      student = student!
 
       plan = plan_for(
         [
-          { "name" => "Course", "property_schema" => [{ "name" => "Title", "html_type" => "text" }] },
-          { "name" => "Student", "associations" => [course_link] }
+          { "ref" => "course", "name" => "Course", "property_schema" => [{ "name" => "Title", "html_type" => "text" }] },
+          { "id" => student.id, "name" => "Student", "associations" => [course_link] }
         ]
       )
 
@@ -1478,10 +1496,10 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     end
 
     it "still reports a genuine self-association as unplannable" do
-      student!
+      student = student!
 
       plan = plan_for(update("associations" => [{
-        "associated_entity_name" => "Student",
+        "associated_entity_id" => student.id,
         "display_field" => "name",
         "display_field_label" => "Name"
       }]))
@@ -1527,22 +1545,22 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
   end
 
   describe "tenant and bridge isolation" do
-    it "does not target an entity of the same name owned by another customer" do
-      create(
+    it "does not target another customer's entity by its id" do
+      foreign = create(
         :entity,
         customer: other_customer,
         name: "Student",
         property_schema: [{ "name" => "Email", "name_slug" => "email", "html_type" => "email" }].to_json
       )
 
-      plan = plan_for(update("property_schema" => [{ "name_slug" => "email", "html_type" => "text" }]))
+      plan = plan_for([{ "id" => foreign.id, "property_schema" => [{ "name_slug" => "email", "html_type" => "text" }] }])
 
       expect(plan.entries).to eq([])
       expect(plan.any?).to eq(false)
     end
 
     it "does target that same record when the plan is computed for its own tenant" do
-      create(
+      foreign = create(
         :entity,
         customer: other_customer,
         name: "Student",
@@ -1550,7 +1568,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
       )
 
       plan = plan_for(
-        update("property_schema" => [{ "name_slug" => "email", "html_type" => "text" }]),
+        [{ "id" => foreign.id, "property_schema" => [{ "name_slug" => "email", "html_type" => "text" }] }],
         tenant: other_customer
       )
 
@@ -1558,7 +1576,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
     end
 
     it "does not target a bridge entity" do
-      create(
+      bridge = create(
         :entity,
         customer: customer,
         name: "assoc_student_course",
@@ -1568,7 +1586,7 @@ RSpec.describe EntityDefinitions::Assistant::ChangePlan do
 
       plan = plan_for(
         [{
-          "name" => "assoc_student_course",
+          "id" => bridge.id,
           "property_schema" => [{ "name_slug" => "grade", "html_type" => "text" }]
         }]
       )

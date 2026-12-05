@@ -32,16 +32,20 @@ module FlowchartDefinitions
       if @normalized.name.blank?
         @errors << I18n.t("ai_assistant.assistant.apply_errors.flowchart_name_blank")
       end
-      reject_deleted_name
+      validate_target
     end
 
-    def reject_deleted_name
-      return if @normalized.name.blank? || @customer.blank?
+    # An update names its flowchart by id: it must be one of this customer's,
+    # and not deleted.
+    def validate_target
+      return if @normalized.id.nil? || @customer.blank?
 
-      existing = Flowchart.unscoped.where(customer_id: @customer.id, name: @normalized.name).first
-      return unless existing&.deleted?
-
-      @errors << I18n.t("ai_assistant.assistant.apply_errors.flowchart_inactive", name: existing.name)
+      existing = Persist.target(@normalized.id, @customer)
+      if existing.nil?
+        @errors << I18n.t("ai_assistant.assistant.apply_errors.flowchart_not_found", id: @normalized.id)
+      elsif existing.deleted?
+        @errors << I18n.t("ai_assistant.assistant.apply_errors.flowchart_inactive", name: existing.name)
+      end
     end
 
     def validate_elements

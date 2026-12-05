@@ -57,46 +57,30 @@ RSpec.describe EntitySchemaValidation, type: :concern do
     end
   end
 
-  describe 'validate_no_bridge_entity_conflicts' do
+  describe 'bridge entity names' do
     let!(:student) { Entity.create!(valid_attributes.merge(name: 'Student')) }
     let!(:course) { Entity.create!(valid_attributes.merge(name: 'Course')) }
-    let!(:conflicting) { Entity.create!(valid_attributes.merge(name: 'assoc_student_course')) }
 
-    it 'rejects when bridge name conflicts with existing entity' do
+    before { Entity.create!(valid_attributes.merge(name: 'assoc_student_course')) }
+
+    it 'does not reject an association whose generated bridge name is already taken' do
       student.associations_json = [{
         'target_entity_id' => course.id,
         'target_entity_name' => course.name,
+        'display_field' => 'name',
+        'display_field_label' => 'Name',
         'additional_attributes' => []
       }]
 
-      expect(student).not_to be_valid
-      expect(student.errors[:associations]).to be_present
+      expect(student).to be_valid
     end
 
-    it 'skips validation for bridge entities' do
-      bridge = Entity.new(
-        valid_attributes.merge(
-          name: 'assoc_test',
-          category: :bridge,
-          associations: [{ 'target_entity_id' => course.id }].to_json
-        )
-      )
-
-      expect(bridge).to be_valid
-    end
-
-    it 'includes "(in trash)" in the error message when conflicting entity is inactive' do
-      # conflicting is already named 'assoc_student_course' — same as bridge would be
-      conflicting.update_columns(status: 'inactive')
-
-      student.associations_json = [{
-        'target_entity_id'    => course.id,
-        'target_entity_name'  => course.name,
-        'additional_attributes' => []
-      }]
+    it 'still rejects a duplicate association by target id and display field' do
+      assoc = { 'target_entity_id' => course.id, 'display_field' => 'name', 'additional_attributes' => [] }
+      student.associations_json = [assoc, assoc.dup]
 
       expect(student).not_to be_valid
-      expect(student.errors[:associations].join).to include("(in trash)")
+      expect(student.errors[:associations].join).to include(course.id.to_s)
     end
   end
 
@@ -320,6 +304,24 @@ RSpec.describe EntitySchemaValidation, type: :concern do
       it "still accepts a soft-deleted target so the source can be edited to remove the reference" do
         target.update_columns(status: 'inactive')
         source.associations_json = [valid_assoc]
+        expect(source).to be_valid
+      end
+
+      it "rejects a cached bridge id that names another tenant's bridge" do
+        foreign = Entity.create!(valid_attributes.merge(customer: create(:customer), name: "assoc_source_target", category: :bridge))
+        source.associations_json = [valid_assoc.merge("bridge_entity_id" => foreign.id)]
+        expect(source).not_to be_valid
+        expect(source.errors.of_kind?(:associations, :invalid)).to be(true)
+      end
+
+      it "rejects a cached bridge id that names a plain entity" do
+        source.associations_json = [valid_assoc.merge("bridge_entity_id" => target.id)]
+        expect(source).not_to be_valid
+        expect(source.errors.of_kind?(:associations, :invalid)).to be(true)
+      end
+
+      it "accepts a cached bridge id that no longer exists, leaving the sync to rebuild it" do
+        source.associations_json = [valid_assoc.merge("bridge_entity_id" => 999_999)]
         expect(source).to be_valid
       end
 

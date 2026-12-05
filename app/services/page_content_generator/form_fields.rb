@@ -176,7 +176,7 @@ class PageContentGenerator
     #
     # Primary base model fields:  base[model_name][email]  (e.g., base[user][email])
     # Primary entity own fields:  entity[grade]
-    # Bridge entity fields:       assoc[bridge_entity_name][enrollment_date]
+    # Bridge entity fields:       assoc[bridge_entity_id][enrollment_date]
     #
     # Fields without source metadata use flat names.
     def build_nested_field_name(field, slug)
@@ -190,8 +190,7 @@ class PageContentGenerator
       when "entity"
         "entity[#{slug}]"
       when "bridge"
-        section_key = slugify_section(section)
-        "assoc[#{section_key}][#{slug}]"
+        "assoc[#{slugify_section(section)}][#{slug}]"
       when "identity"
         Pages::FormParams.identity_field?(field) ? "identity[#{slug}]" : slug
       else

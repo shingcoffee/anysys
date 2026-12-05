@@ -7,6 +7,7 @@ RSpec.describe ActivityGenerator, "Railway wiring" do
     flowchart = instance_double(
       Flowchart,
       id: id,
+      uuid: SecureRandom.uuid,
       name: name,
       customer_id: 1,
       shared?: false,
@@ -18,18 +19,14 @@ RSpec.describe ActivityGenerator, "Railway wiring" do
     )
     namespace = Module.new
     children.each do |child_id, activity|
-      child = instance_double(Flowchart, id: child_id, name: "Child#{child_id}", shared?: true, elements: [])
+      child = instance_double(Flowchart, id: child_id, uuid: SecureRandom.uuid, name: "Child#{child_id}", shared?: true, elements: [])
       allow(Flowchart).to receive(:find_by).with(id: child_id).and_return(child)
-      namespace.const_set("Child#{child_id}Activity", activity)
+      namespace.const_set(described_class.activity_class_name(child), activity)
     end
     code = described_class.new(flowchart).generate
     expect(code).to be_present, "expected generated code, got #{code.inspect}"
     namespace.module_eval(code)
-    [namespace.const_get(activity_const(name)), code]
-  end
-
-  def activity_const(name)
-    ActivityGenerator::NameDeriver.new.derive_activity_class_name(name).to_sym
+    [namespace.const_get(described_class.activity_class_name(flowchart)), code]
   end
 
   def element(id, type, properties = {}, label: id)
@@ -448,6 +445,7 @@ RSpec.describe ActivityGenerator, "Railway wiring" do
       instance_double(
         Flowchart,
         id: 14,
+        uuid: SecureRandom.uuid,
         name: "Create Student Profile",
         customer_id: entity.customer_id,
         shared?: false,

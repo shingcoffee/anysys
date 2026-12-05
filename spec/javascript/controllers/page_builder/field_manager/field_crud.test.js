@@ -516,6 +516,19 @@ describe("FieldCrudMixin._ensureSectionHeaderInFields", () => {
     fm._ensureSectionHeaderInFields("Contact Info")
     expect(ctrl.currentPage.fields).toHaveLength(1)
   })
+
+  it("keys the header by the bridge id and labels it with the section label", () => {
+    const ctrl = makeCtrl({ currentPage: { id: "p1", fields: [] } })
+    ctrl.fields = ctrl.currentPage.fields
+    const fm = new FieldManager(ctrl)
+    fm._ensureSectionHeaderInFields("42", "Contact Info")
+    expect(ctrl.currentPage.fields[0]).toMatchObject({
+      source_section: "42", source_section_label: "Contact Info", label: "Contact Info", property_slug: "contact_info"
+    })
+    // a section with the same label but another bridge id gets its own header
+    fm._ensureSectionHeaderInFields("43", "Contact Info")
+    expect(ctrl.currentPage.fields.map((f) => f.source_section)).toEqual(["42", "43"])
+  })
 })
 
 describe("FieldCrudMixin.addAllFieldsFromSection", () => {
@@ -567,13 +580,15 @@ describe("FieldCrudMixin.addAllFieldsFromSection", () => {
     const ctrl = makeCtrl({ currentPage: { id: "p1", fields: [] } })
     ctrl.fields = ctrl.currentPage.fields
     const fm = new FieldManager(ctrl)
-    const { trigger } = sectionEl("bridge-contacts", [
-      { fieldType: "text", propertyName: "Email", propertySlug: "b_email", source: "bridge", sourceSection: "Contacts" },
+    const { trigger } = sectionEl("bridge-42", [
+      { fieldType: "text", propertyName: "Email", propertySlug: "b_email", source: "bridge", sourceSection: "42", sourceSectionLabel: "Contacts" },
     ])
     fm.addAllFieldsFromSection(ev(trigger))
     const headers = ctrl.currentPage.fields.filter((f) => f.field_type === "section")
     expect(headers).toHaveLength(1)
-    expect(headers[0].source_section).toBe("Contacts")
+    expect(headers[0]).toMatchObject({ source_section: "42", label: "Contacts" })
+    const added = ctrl.currentPage.fields.find((f) => f.property_slug === "b_email")
+    expect(added).toMatchObject({ source_section: "42", source_section_label: "Contacts" })
   })
 })
 

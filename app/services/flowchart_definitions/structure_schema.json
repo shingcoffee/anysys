@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://anysys.local/schemas/flowchart-structure.json",
   "title": "Flowchart definition structured output",
-  "description": "Machine-readable contract for the dashboard AI Assistant flowchart turn. The LLM must return exactly this JSON object (no prose outside JSON). Exactly one flowchart per persistable turn. Tenant, customer_id, id, shared, uuid, and status are assigned by the server. Flowcharts are not bound to an entity: the page a flowchart is bound to supplies its entity at run time. Do not emit pixel layout; the server fills x/y/width/height.",
+  "description": "Machine-readable contract for the dashboard AI Assistant flowchart turn. The LLM must return exactly this JSON object (no prose outside JSON). Exactly one flowchart per persistable turn. Tenant, customer_id, shared, uuid, and status are assigned by the server; the flowchart id is sent only to update a catalog flowchart. Flowcharts are not bound to an entity: the page a flowchart is bound to supplies its entity at run time. Do not emit pixel layout; the server fills x/y/width/height.",
   "type": "object",
   "additionalProperties": false,
   "required": ["intent", "reply"],
@@ -10,11 +10,11 @@
     "intent": {
       "type": "string",
       "enum": ["chat", "clarify", "apply_flowchart"],
-      "description": "chat: not creating or updating a flowchart; reply may be empty when the user only needed entity work. clarify: still gathering process requirements or proposing an update that has not been confirmed; flowchart may hold a partial definition and MUST NOT be persisted. apply_flowchart: persist exactly one flowchart. Creates persist immediately. Updates (name matches a live customer-owned flowchart in this tenant) persist only when updates_confirmed is true, including launched rows (new version, status stays launched).",
+      "description": "chat: not creating or updating a flowchart; reply may be empty when the user only needed entity work. clarify: still gathering process requirements or proposing an update that has not been confirmed; flowchart may hold a partial definition and MUST NOT be persisted. apply_flowchart: persist exactly one flowchart. Creates (no flowchart id) persist immediately. Updates (the flowchart id of a live customer-owned flowchart in this tenant) persist only when updates_confirmed is true, including launched rows (new version, status stays launched).",
       "x-enum-descriptions": {
         "chat": "Not creating or updating a flowchart. reply may be empty when the user only needed entity work.",
         "clarify": "Still gathering process requirements or proposing an update that has not been confirmed. flowchart may hold a partial definition and MUST NOT be persisted. Include questions in the admin's language when a value is missing.",
-        "apply_flowchart": "Persist exactly one flowchart. Creates persist immediately. Updates (name matches a live customer-owned flowchart in this tenant) persist only when updates_confirmed is true, including launched rows (new version, status stays launched)."
+        "apply_flowchart": "Persist exactly one flowchart. Creates (no flowchart id) persist immediately. Updates (the flowchart id of a live customer-owned flowchart in this tenant) persist only when updates_confirmed is true, including launched rows (new version, status stays launched)."
       }
     },
     "reply": {
@@ -57,15 +57,20 @@
   "$defs": {
     "flowchartFill": {
       "type": "object",
-      "description": "Customer-owned flowchart. Name is the identity key: exact match on a live customer-owned flowchart in this tenant is an UPDATE (new version); otherwise CREATE as draft. Include exactly one start and at least one end, with every other element reachable from start. Element ids are unique. Do not emit x, y, width, height, customer_id, the flowchart id, uuid, shared, or status.",
+      "description": "Customer-owned flowchart. The id is the identity: the id of a live customer-owned flowchart from the flowchart catalog is an UPDATE of that flowchart (new version); no id is a CREATE of a new flowchart, even when another flowchart has the same name. Include exactly one start and at least one end, with every other element reachable from start. Element ids are unique. Do not emit x, y, width, height, customer_id, uuid, shared, or status.",
       "required": ["name", "elements", "connections"],
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Id of the catalog flowchart this updates. Omit it to create a new flowchart. Never guess one or take it from a flowchart with the same name."
+        },
         "name": {
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
-          "description": "Identity. Human-readable unique name in this tenant (e.g. Create Student)."
+          "description": "Human-readable label (e.g. Create Student). Names may repeat in this tenant; they never pick the flowchart to update."
         },
         "description": {
           "type": ["string", "null"],
