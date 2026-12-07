@@ -16,7 +16,7 @@ RSpec.describe Authentication::SignInFormComponent, type: :component do
     expect(page).to have_css('input[type="submit"][value="Sign in"]')
     expect(page).to have_css('button[type="submit"][name="intent"][value="sign_in_link"]',
                             text: "Email me a sign-in link")
-    expect(page).to have_text("or")
+    expect(page).not_to have_css('[role="separator"]')
     expect(page).not_to have_css('[formaction="/auth/sign_in_link"]')
     expect(page).to have_link(I18n.t("auth.sessions.create_account_link"), href: "/auth/sign_up")
   end
@@ -34,15 +34,34 @@ RSpec.describe Authentication::SignInFormComponent, type: :component do
     expect(page).not_to have_css("input[placeholder]")
   end
 
-  it "styles the buttons with the shared member accent pair" do
+  it "styles the fields and buttons with the member chrome" do
+    chrome = Member::Chrome.new(Websites::Theme.new)
     render_form
-    expect(page).to have_css('input[type="submit"].btn-member')
-    expect(page).to have_css('button[value="sign_in_link"].btn-member-secondary')
+    expect(page).to have_css(%(input[type="email"][class="#{chrome.auth_input_class}"]))
+    expect(page).to have_css(%(input[type="password"][class="#{chrome.auth_input_class}"]))
+    expect(page).to have_css(%(input[type="submit"][class="#{chrome.auth_button_class(:primary)}"]))
+    expect(page).to have_css(%(button[value="sign_in_link"][class="#{chrome.auth_button_class(:secondary)}"]))
+    expect(page).not_to have_css(".btn-member, .btn-member-secondary, .input-member")
   end
 
-  it "shows forgot-password by default" do
+  it "puts a decorative leading icon after each field so it can follow focus" do
     render_form
-    expect(page).to have_link(I18n.t("auth.sessions.forgot_password"))
+    expect(page).to have_css("input[type='email'].peer + svg[aria-hidden='true']", visible: :all)
+    expect(page).to have_css("input[type='password'].peer + svg[aria-hidden='true']", visible: :all)
+    expect(page).to have_css("button[value='sign_in_link'] svg[aria-hidden='true']", visible: :all)
+  end
+
+  it "prompts for sign-up before the create-account link" do
+    render_form
+    prompt = Regexp.escape(I18n.t("auth.sessions.no_account_prompt"))
+    link = Regexp.escape(I18n.t("auth.sessions.create_account_link"))
+    expect(page).to have_css("p", text: /#{prompt}\s+#{link}/)
+  end
+
+  it "shows forgot-password by default, on the remember-me row" do
+    render_form
+    expect(page).to have_css("div:has(> label input[type='checkbox']) > a",
+                             text: I18n.t("auth.sessions.forgot_password"))
   end
 
   it "hides forgot-password when asked" do

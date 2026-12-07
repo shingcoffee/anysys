@@ -1,6 +1,6 @@
 <% content_for :title, t("member.dashboards.show.title") %>
-<% content_for :member_nav, "home" %>
 <% chrome = member_chrome %>
+<% initials = "#{current_user.first_name.to_s[0]}#{current_user.last_name.to_s[0]}".upcase %>
 
 <%= render Member::PageLayoutComponent.new do |c| %>
   <% c.with_hero do %>
@@ -8,12 +8,29 @@
           greeting: @greeting,
           name:     current_user.first_name,
           subhead:  t("member.dashboards.show.subhead"),
-          status:   { label: t("common.status.active"), tone: :success }
+          status:   { label: t("common.status.active"), tone: :success },
+          initials: initials
         ) %>
-  <% end %>
 
-  <% c.with_primary do %>
-    <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <% unless current_user.mfa_required? %>
+      <section data-member-callout class="mt-8 <%= chrome.callout_class(:warning) %>">
+        <span class="<%= chrome.well_shape_class %> size-10 <%= chrome.warning_well_class %>" aria-hidden="true">
+          <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM12 9v3.5m0 3h.01"/>
+          </svg>
+        </span>
+        <div class="min-w-0 flex-1">
+          <h2 class="text-site-base font-semibold"><%= t("member.securities.show.two_factor") %></h2>
+          <p class="mt-0.5 <%= chrome.body_copy_class %>"><%= t("member.securities.show.mfa_off") %></p>
+        </div>
+        <%= link_to t("member.securities.show.setup_mfa"),
+              setup_member_security_mfa_path(current_user.customer_id),
+              data: { turbo_prefetch: false },
+              class: "#{chrome.primary_button_class} shrink-0" %>
+      </section>
+    <% end %>
+
+    <section class="mt-6 grid grid-cols-1 gap-4 <%= @payments_enabled ? "md:grid-cols-3" : "md:grid-cols-2" %>">
       <%= render Member::StatusCardComponent.new(
             label: t("member.common.profile"),
             value: t("member.dashboards.show.profile_value"),
@@ -42,47 +59,32 @@
             tone: current_user.mfa_required? ? :success : :warning
           ) %>
     </section>
+  <% end %>
 
-    <section>
-      <%= render Member::PageSectionComponent.new(title: t("member.dashboards.show.recent_activity")) do %>
-        <% if @recent_signins.empty? %>
-          <p class="<%= chrome.body_copy_class %>"><%= t("member.dashboards.show.empty") %></p>
-        <% else %>
-          <ul class="<%= chrome.table_divide_class %>">
-            <% @recent_signins.each do |row| %>
-              <li class="<%= chrome.list_row_class %>">
+  <% c.with_primary do %>
+    <%= render Member::PageSectionComponent.new(title: t("member.dashboards.show.recent_activity"), density: :flush) do %>
+      <% if @recent_signins.empty? %>
+        <p class="px-5 py-10 text-center sm:px-6 <%= chrome.body_copy_class %>"><%= t("member.dashboards.show.empty") %></p>
+      <% else %>
+        <ol class="px-5 py-2 sm:px-6">
+          <% @recent_signins.each do |row| %>
+            <li class="relative flex items-center justify-between gap-4 py-3.5">
+              <div class="flex min-w-0 items-center gap-3.5">
+                <span class="<%= chrome.well_shape_class %> <%= chrome.success_well_class %>" aria-hidden="true">
+                  <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l3 3m0 0l-3 3m3-3H2.25"/>
+                  </svg>
+                </span>
                 <div class="min-w-0">
                   <p class="text-site-sm font-medium"><%= t("member.dashboards.show.signed_in") %></p>
                   <p class="mt-0.5 truncate text-site-xs <%= chrome.muted_class %>"><%= t("member.dashboards.show.signin_meta", ago: time_ago_in_words(row[:at]), ip: row[:ip]) %></p>
                 </div>
-                <span class="badge badge-success shrink-0"><%= t("member.dashboards.show.signin_status") %></span>
-              </li>
-            <% end %>
-          </ul>
-        <% end %>
+              </div>
+              <span class="badge badge-success shrink-0"><%= t("member.dashboards.show.signin_status") %></span>
+            </li>
+          <% end %>
+        </ol>
       <% end %>
-    </section>
-  <% end %>
-
-  <% c.with_aside do %>
-    <%= render Member::PageSectionComponent.new(title: t("member.dashboards.show.quick_links")) do %>
-      <ul class="space-y-3">
-        <li><%= link_to t("member.common.update_profile"), "/#{current_user.customer_id}/member/profile", class: chrome.text_link_class %></li>
-        <li><%= link_to t("member.common.manage_security"), "/#{current_user.customer_id}/member/security", class: chrome.text_link_class %></li>
-        <li><%= link_to t("member.common.sign_out"), "/auth/sign_out", data: { turbo_method: :delete }, class: chrome.text_link_class %></li>
-      </ul>
-    <% end %>
-
-    <%= render Member::PageSectionComponent.new(title: t("member.dashboards.show.account")) do %>
-      <div class="flex items-center gap-3">
-        <span class="<%= chrome.avatar_class %> size-12 text-site-base">
-          <%= "#{current_user.first_name[0]}#{current_user.last_name[0]}".upcase %>
-        </span>
-        <div class="min-w-0">
-          <p class="truncate text-site-sm font-medium"><%= current_user.display_name %></p>
-          <p class="truncate text-site-xs <%= chrome.muted_class %>"><%= current_user.email %></p>
-        </div>
-      </div>
     <% end %>
   <% end %>
 <% end %>

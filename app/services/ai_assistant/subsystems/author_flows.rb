@@ -6,16 +6,21 @@ module AiAssistant
     # designs the business flows (schemas/flows.json) in business terms, before
     # any entity exists. The reply is checked against the schema and
     # FlowCheck, and the problems go back to the model for repair. The model
-    # may ask the admin once; asked again, it is told to decide.
+    # may ask the admin once; asked again, it is told to decide. Given the
+    # platform owner's reply to earlier flows, it either changes them as asked
+    # or says the reply approves them as they are.
     class AuthorFlows
       Result = Struct.new(:status, :flows, :questions, :errors, keyword_init: true)
       ATTEMPTS = 3
       ENTITY_LIMIT = 40
       NO_MORE_QUESTIONS = "The admin can't be asked again. Decide from the brief and the answers, and list what you assumed under not_covered."
+      APPROVAL = 'If this reply approves your earlier flows as they are and asks for no change (such as "go ahead", ' \
+                 '"build them" or "looks good" in any language), reply with {"approved": true} only. Otherwise change ' \
+                 "the flows as it asks and reply with the whole flows object."
 
       def self.call(...) = new(...).call
 
-      # +feedback+: the platform owner's change request for earlier flows.
+      # +feedback+: the platform owner's reply to the +previous+ flows.
       def initialize(build:, chat:, may_ask: true, feedback: nil, previous: nil)
         @build = build
         @chat = chat
@@ -36,6 +41,7 @@ module AiAssistant
 
       # A Result when the reply can be used, otherwise its problems.
       def review(reply)
+        return approved if @feedback.present? && reply["approved"] == true && !reply.key?("journeys")
         return ask(reply["questions"]) if reply.key?("questions") && !reply.key?("journeys")
 
         problems = Flows.schema_errors(reply)
@@ -50,6 +56,8 @@ module AiAssistant
         Result.new(status: :questions, questions: questions, errors: [])
       end
 
+      def approved = Result.new(status: :approved, flows: @previous, questions: [], errors: [])
+
       def system_prompt
         AiAssistant::Assistant::Prompt::Document.read("subsystem_flows")
                                                .gsub("{schema}") { JSON.pretty_generate(Flows.schema) }
@@ -61,7 +69,7 @@ module AiAssistant
           section("Answers the admin gave", AnswerHistory.text(@build)),
           section("Entities this workspace already has (id: name)", existing_entities.join("\n")),
           section("Your earlier flows", @previous && "```json\n#{JSON.pretty_generate(@previous)}\n```"),
-          section("Change these flows as the platform owner asks", @feedback),
+          section("The platform owner's reply to your earlier flows", @feedback.presence && "#{@feedback.strip}\n\n#{APPROVAL}"),
           @may_ask ? nil : NO_MORE_QUESTIONS
         ].compact.join("\n\n")
       end

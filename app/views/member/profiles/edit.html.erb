@@ -1,68 +1,78 @@
 <% content_for :title, t("member.profiles.edit.title") %>
-<% content_for :member_nav, "profile" %>
 <% chrome = member_chrome %>
 
 <%= render Member::PageLayoutComponent.new do |c| %>
-  <% c.with_primary do %>
+  <% c.with_header do %>
     <%= render Member::PageHeaderComponent.new(
           title:    t("member.common.edit_profile"),
           subtitle: t("member.profiles.edit.header_subtitle"),
           eyebrow:  { label: t("member.profiles.edit.back_to_profile"), path: "/#{current_user.customer_id}/member/profile" }
         ) %>
+  <% end %>
 
-    <%= render Member::PageSectionComponent.new do %>
-      <%= form_with model: @contract,
-            url:    "/#{current_user.customer_id}/member/profile",
-            scope:  :member_profiles_update_contract,
-            method: :patch,
-            class:  "space-y-5" do |f| %>
+  <% c.with_primary do %>
+    <%= form_with model: @contract,
+          url:    "/#{current_user.customer_id}/member/profile",
+          scope:  :member_profiles_update_contract,
+          method: :patch do |f| %>
+      <%= render Member::PageSectionComponent.new(title: t("member.profiles.show.personal_info"),
+            description: t("member.profiles.show.personal_info_desc")) do |section| %>
+        <div class="space-y-5">
+          <% if @contract.errors.any? %>
+            <div class="<%= chrome.alert_class %>">
+              <ul class="list-disc space-y-1 pl-5">
+                <% @contract.errors.full_messages.each do |msg| %>
+                  <li><%= msg %></li>
+                <% end %>
+              </ul>
+            </div>
+          <% end %>
 
-        <% if @contract.errors.any? %>
-          <div class="<%= chrome.alert_class %>">
-            <ul class="list-disc space-y-1 pl-5">
-              <% @contract.errors.full_messages.each do |msg| %>
-                <li><%= msg %></li>
-              <% end %>
-            </ul>
+          <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+              <%= f.label :first_name, t("member.profiles.show.fields.first_name"), class: chrome.form_label_class(required: true) %>
+              <%= f.text_field :first_name, autocomplete: "given-name", class: chrome.input_class %>
+            </div>
+            <div>
+              <%= f.label :last_name, t("member.profiles.show.fields.last_name"), class: chrome.form_label_class(required: true) %>
+              <%= f.text_field :last_name, autocomplete: "family-name", class: chrome.input_class %>
+            </div>
           </div>
-        <% end %>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <%= f.label :first_name, t("member.profiles.show.fields.first_name"), class: chrome.form_label_class(required: true) %>
-            <%= f.text_field :first_name, class: chrome.input_class %>
+            <%= f.label :email, t("member.profiles.show.fields.email"), class: chrome.form_label_class(required: true) %>
+            <%= f.email_field :email, autocomplete: "email", class: chrome.input_class,
+                  readonly: !current_user.password_set? %>
           </div>
-          <div>
-            <%= f.label :last_name, t("member.profiles.show.fields.last_name"), class: chrome.form_label_class(required: true) %>
-            <%= f.text_field :last_name, class: chrome.input_class %>
-          </div>
+
+          <% if current_user.password_set? %>
+            <div class="border-t pt-5 <%= chrome.hairline_class %>">
+              <%= f.label :current_password, t("member.profiles.edit.current_password"), class: chrome.form_label_class %>
+              <%= f.password_field :current_password, autocomplete: "current-password", class: chrome.input_class %>
+              <p class="mt-1.5 text-site-xs <%= chrome.muted_class %>"><%= t("member.profiles.edit.current_password_hint") %></p>
+            </div>
+          <% end %>
         </div>
 
-        <div>
-          <%= f.label :email, t("member.profiles.show.fields.email"), class: chrome.form_label_class(required: true) %>
-          <%= f.email_field :email, class: chrome.input_class,
-                readonly: !current_user.password_set? %>
-        </div>
-
-        <% if current_user.password_set? %>
-          <div>
-            <%= f.label :current_password, t("member.profiles.edit.current_password"), class: chrome.form_label_class %>
-            <p class="mb-2 text-site-xs <%= chrome.muted_class %>"><%= t("member.profiles.edit.current_password_hint") %></p>
-            <%= f.password_field :current_password, autocomplete: "current-password", class: chrome.input_class %>
-          </div>
-        <% end %>
-
-        <div class="flex items-center gap-3 pt-2">
-          <%= f.submit t("member.profiles.edit.save_changes"), class: chrome.primary_button_class %>
+        <% section.with_footer do %>
           <%= link_to t("common.actions.cancel"), "/#{current_user.customer_id}/member/profile", class: chrome.secondary_button_class %>
-        </div>
+          <%= f.submit t("member.profiles.edit.save_changes"), class: chrome.primary_button_class %>
+        <% end %>
       <% end %>
     <% end %>
   <% end %>
 
   <% c.with_aside do %>
-    <%= render Member::PageSectionComponent.new(title: t("member.profiles.edit.tip")) do %>
-      <p class="<%= chrome.body_copy_class %>"><%= t("member.profiles.edit.tip_body_html") %></p>
-    <% end %>
+    <section data-member-callout class="<%= chrome.callout_class(:neutral) %> sm:flex-col sm:items-start">
+      <span class="<%= chrome.icon_well_class %>" aria-hidden="true">
+        <svg class="size-[1.125rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 001.5-.19m-1.5.19a6.01 6.01 0 01-1.5-.19m3.75 7.48a12.06 12.06 0 01-4.5 0m3.75 2.38a14.4 14.4 0 01-3 0M14.25 18v-.19c0-.98.66-1.82 1.51-2.32a7.5 7.5 0 10-7.52 0c.85.5 1.51 1.34 1.51 2.32V18"/>
+        </svg>
+      </span>
+      <div>
+        <h2 class="text-site-base font-semibold"><%= t("member.profiles.edit.tip") %></h2>
+        <p class="mt-1 <%= chrome.body_copy_class %>"><%= t("member.profiles.edit.tip_body_html") %></p>
+      </div>
+    </section>
   <% end %>
 <% end %>

@@ -19,8 +19,8 @@ RSpec.describe "Authentication::Sessions", type: :request do
   describe "GET /auth/sign_in" do
     it "renders sign in form" do
       get new_user_session_path
-      expect(response.body).to include("Welcome back.")
-      expect(response.body).to include("Sign in to continue.")
+      expect(response.body).to include("Sign in to your account.")
+      expect(response.body).not_to include("Sign in to continue.")
       expect(response.body).to include("Sign in")
       expect(response.body).not_to include("Manage your profile")
       expect(response.body).not_to include("Track payments")
@@ -110,7 +110,7 @@ RSpec.describe "Authentication::Sessions", type: :request do
       post user_session_path,
            params: { user: { email: "test@example.com", password: "wrong", customer_id: customer.id } }
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include("Welcome back.")
+      expect(response.body).to include("Sign in to your account.")
       expect(response.body).to include("Invalid email or password")
     end
 

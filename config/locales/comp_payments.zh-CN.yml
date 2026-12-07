@@ -262,6 +262,7 @@ zh-CN:
 
     member:
       payment_methods:
+        page_title: "支付方式"
         saved_cards_aria: "已保存的卡"
         default_aria: "默认支付方式"
         expires_prefix: "有效期至 "
@@ -273,6 +274,7 @@ zh-CN:
         save_card: "保存卡"
         not_configured: "此账户尚未配置银行卡支付，请联系客服。"
       subscriptions:
+        page_title: "订阅"
         table_aria: "您的订阅"
         status_aria: "状态：%{status}"
         cancel_confirm: "取消此订阅？此操作无法撤销。"

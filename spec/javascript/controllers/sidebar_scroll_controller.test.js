@@ -49,6 +49,61 @@ describe("sidebar-scroll controller", () => {
     expect(sessionStorage.getItem("sidebar-scroll:")).toBeNull()
   })
 
+  describe("reveal", () => {
+    const revealHtml = (current = `<a aria-current="page">Here</a>`) =>
+      `<nav data-controller="sidebar-scroll" data-sidebar-scroll-reveal-value="true">` +
+      `<div style="height:400px">menu</div>${current}</nav>`
+
+    const rect = (top, height) => ({ top, bottom: top + height, height })
+
+    const stubRects = (pane, item) => {
+      const original = Element.prototype.getBoundingClientRect
+      Element.prototype.getBoundingClientRect = function () {
+        return this.matches('[aria-current="page"]') ? item : pane
+      }
+      return () => { Element.prototype.getBoundingClientRect = original }
+    }
+
+    it("centres a current item that sits below the pane", async () => {
+      const restore = stubRects(rect(0, 200), rect(500, 40))
+      try {
+        const { element } = await mountController("sidebar-scroll", Controller, revealHtml())
+        expect(element.scrollTop).toBe(420)
+      } finally {
+        restore()
+      }
+    })
+
+    it("leaves the pane alone when the current item is already visible", async () => {
+      const restore = stubRects(rect(0, 200), rect(60, 40))
+      try {
+        const { element } = await mountController("sidebar-scroll", Controller, revealHtml())
+        expect(element.scrollTop).toBe(0)
+      } finally {
+        restore()
+      }
+    })
+
+    it("does nothing without a current item", async () => {
+      const { element } = await mountController("sidebar-scroll", Controller, revealHtml(""))
+      expect(element.scrollTop).toBe(0)
+    })
+
+    it("stays off unless requested", async () => {
+      const restore = stubRects(rect(0, 200), rect(500, 40))
+      try {
+        const { element } = await mountController(
+          "sidebar-scroll",
+          Controller,
+          `<nav data-controller="sidebar-scroll"><a aria-current="page">Here</a></nav>`
+        )
+        expect(element.scrollTop).toBe(0)
+      } finally {
+        restore()
+      }
+    })
+  })
+
   it("does nothing when no storage key is declared", async () => {
     const { application, element } = await mountController(
       "sidebar-scroll",

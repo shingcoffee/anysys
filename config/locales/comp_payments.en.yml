@@ -262,6 +262,7 @@ en:
 
     member:
       payment_methods:
+        page_title: "Payment methods"
         saved_cards_aria: "Saved cards"
         default_aria: "Default payment method"
         expires_prefix: "Expires "
@@ -273,6 +274,7 @@ en:
         save_card: "Save card"
         not_configured: "Card payments are not configured for this account. Please contact support."
       subscriptions:
+        page_title: "Subscriptions"
         table_aria: "Your subscriptions"
         status_aria: "Status: %{status}"
         cancel_confirm: "Cancel this subscription? This cannot be undone."

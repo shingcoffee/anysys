@@ -26,23 +26,15 @@ RSpec.describe Member::PageLayoutComponent, type: :component do
     expect(page).not_to have_css("[data-test='hero-content']")
   end
 
-  it "keeps primary at lg:col-span-8 even when aside is omitted" do
+  it "lets primary span the full column when no aside is given" do
     render_layout
 
-    expect(page).to have_css(".lg\\:col-span-8", text: "primary")
-    expect(page).not_to have_css(".lg\\:col-span-12", text: "primary")
-  end
-
-  it "renders an invisible aside placeholder when no aside slot is given" do
-    render_layout
-
-    placeholder = page.find("div.hidden.lg\\:block.lg\\:col-span-4", visible: :all)
-    expect(placeholder["aria-hidden"]).to eq("true")
-    expect(placeholder.text).to eq("")
+    expect(page).to have_text("primary")
+    expect(page).not_to have_css(".grid")
     expect(page).not_to have_css("aside")
   end
 
-  it "renders the hero slot before the grid when given" do
+  it "renders the hero slot before the primary content when given" do
     render_layout do |c|
       c.with_hero { '<div data-test="hero-content">hero</div>'.html_safe }
     end
@@ -52,26 +44,25 @@ RSpec.describe Member::PageLayoutComponent, type: :component do
     expect(hero_index).to be < primary_index
   end
 
-  it "renders the aside slot inside an <aside> with lg:col-span-4 when given" do
+  it "splits primary and aside 8/4 from xl up when an aside is given" do
     render_layout do |c|
       c.with_aside { "aside content" }
     end
 
-    expect(page).to have_css("aside.lg\\:col-span-4", text: "aside content")
-    expect(page).not_to have_css("div.hidden.lg\\:block.lg\\:col-span-4", visible: :all)
+    expect(page).to have_css(".grid.grid-cols-1.xl\\:grid-cols-12")
+    expect(page).to have_css(".xl\\:col-span-8", text: "primary")
+    expect(page).to have_css("aside.xl\\:col-span-4", text: "aside content")
   end
 
-  it "keeps primary at lg:col-span-8 when aside is given" do
+  it "renders the header slot above the hero and the columns, outside the aside grid" do
     render_layout do |c|
-      c.with_aside { "aside" }
+      c.with_header { '<header data-test="page-header">Title</header>'.html_safe }
+      c.with_hero { '<div data-test="hero-content">hero</div>'.html_safe }
+      c.with_aside { "aside content" }
     end
 
-    expect(page).to have_css(".lg\\:col-span-8", text: "primary")
-  end
-
-  it "uses a responsive grid: grid-cols-1 below lg, lg:grid-cols-12 above" do
-    render_layout
-
-    expect(page).to have_css(".grid.grid-cols-1.lg\\:grid-cols-12")
+    html = page.native.to_s
+    expect(html.index("page-header")).to be < html.index("hero-content")
+    expect(page).not_to have_css(".grid [data-test='page-header']")
   end
 end

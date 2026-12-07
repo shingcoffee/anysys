@@ -26,17 +26,20 @@ RSpec.describe "MFA Recovery", type: :request do
   describe "POST /:cid/auth/mfa_recovery" do
     before { ActionMailer::Base.deliveries.clear }
 
+    # The brand logo's gradient ids are random per render.
+    def stable_body = response.body.gsub(/(grad\d)-\h{8}/, "\\1")
+
     it "renders the same generic confirmation regardless of email outcome" do
       post "/#{cid}/auth/mfa_recovery", params: { email: member.email }
-      member_body = response.body
+      member_body = stable_body
 
       ActionMailer::Base.deliveries.clear
       post "/#{cid}/auth/mfa_recovery", params: { email: admin.email }
-      admin_body = response.body
+      admin_body = stable_body
 
       ActionMailer::Base.deliveries.clear
       post "/#{cid}/auth/mfa_recovery", params: { email: "ghost@example.com" }
-      missing_body = response.body
+      missing_body = stable_body
 
       expect(member_body).to eq(admin_body)
       expect(member_body).to eq(missing_body)

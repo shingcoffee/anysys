@@ -1,31 +1,47 @@
 <div class="relative" data-component="member-user-menu" data-controller="user-menu">
   <button type="button"
-          class="inline-flex max-w-[14rem] items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-site-sm font-medium transition-colors <%= chrome.theme.dark? ? "text-white/80 hover:bg-white/10 hover:text-white" : "text-neutral-700 hover:bg-neutral-900/[0.04] hover:text-neutral-950" %> focus-visible:outline-none focus-visible:ring-2 <%= chrome.focus_ring_class %>"
+          class="<%= chrome.nav_user_button_class(active: active?) %>"
           aria-haspopup="menu"
           aria-expanded="false"
           data-action="click->user-menu#toggle"
           data-user-menu-target="trigger">
-    <span class="<%= chrome.avatar_class %> size-8 text-site-xs"><%= initials %></span>
-    <span class="hidden min-w-0 truncate sm:inline"><%= user.display_name %></span>
-    <svg class="size-3.5 shrink-0 opacity-70" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.06l3.71-3.83a.75.75 0 111.08 1.04l-4.25 4.39a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
+    <span class="<%= chrome.avatar_class %> size-9 shrink-0 rounded-lg text-site-xs font-semibold"><%= initials %></span>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate text-site-sm font-semibold"><%= user.display_name %></span>
+      <span class="block truncate text-site-xs <%= chrome.muted_class %>"><%= user.email %></span>
+    </span>
+    <svg class="size-4 shrink-0 <%= chrome.muted_class %>" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <path fill-rule="evenodd" d="M10.53 3.47a.75.75 0 00-1.06 0L6.22 6.72a.75.75 0 001.06 1.06L10 5.06l2.72 2.72a.75.75 0 101.06-1.06l-3.25-3.25zm-4.31 9.81l3.25 3.25a.75.75 0 001.06 0l3.25-3.25a.75.75 0 10-1.06-1.06L10 14.94l-2.72-2.72a.75.75 0 00-1.06 1.06z" clip-rule="evenodd"/>
+    </svg>
   </button>
 
-  <div class="absolute right-0 top-full z-50 mt-2 hidden w-56 origin-top-right rounded-2xl py-1 ring-1 <%= chrome.menu_panel_class %>"
+  <div class="absolute inset-x-0 bottom-full z-50 mb-2 hidden rounded-xl p-1.5 ring-1 <%= chrome.menu_panel_class %>"
        role="menu"
+       aria-label="<%= t("member.sidebar.account_label") %>"
        data-user-menu-target="panel">
-    <div class="border-b px-4 py-3 <%= chrome.hairline_class %>">
-      <p class="truncate text-site-sm font-medium"><%= user.display_name %></p>
-      <p class="truncate text-site-xs <%= chrome.muted_class %>"><%= user.email %></p>
-    </div>
-    <div class="py-1">
-      <%= link_to t("member.user_menu.your_profile"), profile_path, class: chrome.menu_item_class, role: "menuitem" %>
-      <%= link_to t("member.common.security"), security_path, class: chrome.menu_item_class, role: "menuitem" %>
-    </div>
-    <div class="border-t py-1 <%= chrome.hairline_class %>">
-      <%= link_to t("member.common.sign_out"), sign_out_path,
-            data: { turbo_method: :delete },
-            class: chrome.menu_danger_class,
-            role: "menuitem" %>
-    </div>
+    <% items.each do |item| %>
+      <%= link_to item.path_for(customer),
+            class: chrome.menu_icon_item_class(current: current?(item)),
+            role: "menuitem",
+            aria: { current: (current?(item) ? "page" : nil) },
+            data: link_data do %>
+        <svg class="size-4 shrink-0 <%= chrome.muted_class %>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="<%= icon_path(item) %>"/>
+        </svg>
+        <%= item.label %>
+      <% end %>
+    <% end %>
+    <% if items.any? %>
+      <div class="my-1.5 border-t <%= chrome.hairline_class %>" role="separator"></div>
+    <% end %>
+    <%= link_to sign_out_path,
+          data: { turbo_method: :delete },
+          class: chrome.menu_icon_danger_class,
+          role: "menuitem" do %>
+      <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="<%= SIGN_OUT_ICON %>"/>
+      </svg>
+      <%= t("member.common.sign_out") %>
+    <% end %>
   </div>
 </div>

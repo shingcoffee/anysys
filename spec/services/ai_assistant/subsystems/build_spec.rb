@@ -285,9 +285,34 @@ RSpec.describe AiAssistant::Subsystems::Build do
 
       calls = run(build, flows_json(changed))
 
-      expect(calls.sole.last[:content]).to include("Change these flows as the platform owner asks\nDrop the guests step.", "Your earlier flows")
+      expect(calls.sole.last[:content]).to include("The platform owner's reply to your earlier flows\nDrop the guests step.", "Your earlier flows",
+                                                   AiAssistant::Subsystems::AuthorFlows::APPROVAL)
       expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "review")
       expect(build.results["flows"]).to eq(changed)
+    end
+
+    it "builds the flows as they are when the model reads a typed reply as approval" do
+      build = start
+      run(build, flows_json)
+      answer = say("#{I18n.t('ai_assistant.subsystems.review.question')}\ngo build them")
+      build.update!(status: "running", questions: [], answers: [{ "message_id" => answer.id, "questions" => build.questions }])
+
+      calls = run(build, { approved: true }.to_json, entities_json, apply(log_step))
+
+      expect(calls.first.last[:content]).to include("The platform owner's reply to your earlier flows\ngo build them")
+      expect(build.reload).to have_attributes(status: "finished", stage: "report")
+      expect(build.results["flows"]).to eq(venue_flows)
+      expect(build.results["review"]).to eq("status" => "approved")
+      expect(journey("record_booking")).to be_launched
+    end
+
+    it "treats an approval-only reply from the model as unusable when there was no reply to read" do
+      build = start
+
+      run(build, { approved: true }.to_json, flows_json)
+
+      expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "review")
+      expect(build.results["flows"]).to eq(venue_flows)
     end
 
     it "includes the last problem when the flows can't be repaired" do

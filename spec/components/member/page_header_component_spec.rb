@@ -16,7 +16,7 @@ RSpec.describe Member::PageHeaderComponent, type: :component do
   it "renders the title in the public site headline type" do
     render_header(title: "Payments")
     expect(page).to have_css("h1[data-member-title]")
-    expect(page.find("h1")[:class]).to include("font-site-heading", "text-site-4xl")
+    expect(page.find("h1")[:class]).to include("font-site-heading", "text-site-2xl", "sm:text-site-3xl")
   end
 
   it "renders an eyebrow link when given a hash" do
@@ -41,8 +41,8 @@ RSpec.describe Member::PageHeaderComponent, type: :component do
       ]
     )
     expect(page).to have_link("Edit", href: "/edit")
-    expect(page.find_link("Edit")[:class]).to include("rounded-full", "bg-sky-600")
-    expect(page.find_link("Cancel")[:class]).to include("rounded-full")
+    expect(page.find_link("Edit")[:class]).to include("rounded-lg", "bg-member-accent")
+    expect(page.find_link("Cancel")[:class]).to include("rounded-lg")
   end
 
   it "omits subtitle, eyebrow, meta, and actions when not given" do
@@ -50,5 +50,13 @@ RSpec.describe Member::PageHeaderComponent, type: :component do
     expect(page).to have_css("h1", text: "Just a title")
     expect(page).not_to have_css("span.badge")
     expect(page).not_to have_css("a")
+  end
+
+  it "drops a leading arrow from the eyebrow copy since it draws its own" do
+    render_header(title: "Edit profile", eyebrow: { label: "← Back to profile", path: "/1/member/profile" })
+
+    link = page.find_link(href: "/1/member/profile")
+    expect(link.text.strip).to eq("Back to profile")
+    expect(link).to have_css("svg")
   end
 end

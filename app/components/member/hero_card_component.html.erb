@@ -1,14 +1,17 @@
-<section data-member-hero class="relative isolate">
-  <div class="pointer-events-none absolute -left-8 -top-16 -z-10 h-56 w-[28rem] max-w-[90%] rounded-full blur-3xl <%= chrome.theme.glow_class %>" aria-hidden="true"></div>
-
-  <div class="flex flex-col items-start gap-5">
-    <% if status %>
-      <p class="<%= chrome.kicker_pill_class %>">
-        <span class="size-1.5 rounded-full <%= chrome.theme.accent_dot_class %>" aria-hidden="true"></span>
-        <%= status[:label] %>
-      </p>
+<section data-member-hero class="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+  <div class="flex min-w-0 items-center gap-4 sm:gap-5">
+    <% if initials.present? %>
+      <span class="<%= chrome.avatar_class %> size-14 shrink-0 text-site-lg ring-4 <%= chrome.theme.dark? ? "ring-white/[0.06]" : "ring-white" %>" aria-hidden="true"><%= initials %></span>
     <% end %>
-    <h1 class="<%= chrome.title_class %>"><%= greeting %>, <%= name %>.</h1>
-    <p class="<%= chrome.subhead_class %>"><%= subhead %></p>
+    <div class="min-w-0">
+      <h1 class="<%= chrome.title_class %>"><%= greeting %>, <%= name %>.</h1>
+      <p class="mt-1.5 <%= chrome.subhead_class %>"><%= subhead %></p>
+    </div>
   </div>
+  <% if status %>
+    <p class="<%= chrome.kicker_pill_class %> shrink-0 self-start sm:self-auto">
+      <span class="size-1.5 rounded-full <%= chrome.accent_dot_class %>" aria-hidden="true"></span>
+      <%= status[:label] %>
+    </p>
+  <% end %>
 </section>

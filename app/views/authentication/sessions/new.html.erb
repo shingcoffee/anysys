@@ -1,7 +1,6 @@
 <%= render Member::AuthShellComponent.new(
       customer: current_customer,
-      title:    t("auth.sessions.shell_title"),
-      subtitle: t("auth.sessions.shell_subtitle")
+      title:    t("auth.sessions.shell_title")
     ) do %>
 
   <% if @unconfirmed_email.present? %>

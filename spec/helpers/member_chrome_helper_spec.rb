@@ -5,27 +5,20 @@ require "rails_helper"
 RSpec.describe MemberChromeHelper, type: :helper do
   let(:customer) { create(:customer) }
 
-  it "reads the customer's public website theme" do
-    create(:website, customer: customer, theme: {
-      "appearance" => "dark",
-      "accent" => "rose",
-      "type" => "serif",
-      "density" => "compact"
-    })
-    record = customer
-    helper.define_singleton_method(:current_customer) { record }
+  it "uses the violet platform brand theme" do
+    theme = helper.member_theme
 
-    theme = helper.member_site_theme
-    expect(theme.appearance).to eq("dark")
-    expect(theme.accent).to eq("rose")
-    expect(theme.type).to eq("serif")
-    expect(theme.density).to eq("compact")
+    expect(theme.tokens).to eq(Member::Chrome::BRAND_TOKENS)
+    expect(theme.accent).to eq("violet")
+    expect(theme).not_to be_dark
   end
 
-  it "uses the public site defaults when the customer has no website" do
+  it "ignores the customer's public website theme" do
+    create(:website, customer: customer, theme: { "appearance" => "dark", "accent" => "gold", "type" => "classic" })
     record = customer
     helper.define_singleton_method(:current_customer) { record }
 
-    expect(helper.member_site_theme.tokens).to eq(Websites::Theme::DEFAULTS)
+    expect(helper.member_theme.tokens).to eq(Member::Chrome::BRAND_TOKENS)
+    expect(helper.member_chrome.theme.accent).to eq("violet")
   end
 end

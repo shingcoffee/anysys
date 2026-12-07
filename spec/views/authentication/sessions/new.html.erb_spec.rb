@@ -22,7 +22,7 @@ RSpec.describe "authentication/sessions/new.html.erb", type: :view do
   end
 
   it "renders the sign-in title" do
-    expect(rendered).to include("Welcome back.")
+    expect(rendered).to include("Sign in to your account.")
   end
 
   it "posts to the user_session path for the customer" do

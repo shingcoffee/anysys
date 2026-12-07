@@ -1,5 +1,5 @@
 <section data-member-card data-record-rows="<%= section.entity.id %>" class="<%= chrome.card_class(:default) %>">
-  <header class="mb-6 flex flex-wrap items-center justify-between gap-3 border-b pb-5 <%= chrome.hairline_class %>">
+  <header class="mb-5 flex flex-wrap items-center justify-between gap-3 border-b pb-4 <%= chrome.hairline_class %>">
     <h2 class="<%= chrome.section_title_class %>"><%= title %></h2>
     <% if section.addable? %>
       <%= link_to t("member.record_rows.add"), add_path, class: chrome.secondary_button_class %>

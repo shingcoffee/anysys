@@ -1,6 +1,6 @@
 <div class="hidden md:block overflow-x-auto">
   <table class="min-w-full <%= chrome.table_divide_class %>">
-    <thead>
+    <thead class="<%= chrome.table_head_class %>">
       <tr>
         <% columns.each do |col| %>
           <th class="<%= header_class(col) %>"><%= col[:label] %></th>

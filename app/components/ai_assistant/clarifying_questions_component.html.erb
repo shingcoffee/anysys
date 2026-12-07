@@ -37,8 +37,10 @@
 
           <% if choice?(question) %>
             <div class="flex flex-wrap gap-2">
+              <%# `relative` keeps each sr-only input's containing block inside the
+                  thread scroller; otherwise focusing it scrolls the panel blank. %>
               <% question["options"].each do |option| %>
-                <label class="max-w-full">
+                <label class="relative max-w-full">
                   <% if question["type"] == "single" %>
                     <input type="radio"
                            name="<%= field_name(question) %>"

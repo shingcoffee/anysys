@@ -16,7 +16,7 @@ RSpec.describe Member::EmptyStateComponent, type: :component do
 
   it "wraps in a centered site card" do
     render_empty(headline: "X", body: "y", icon: :sparkles)
-    expect(page).to have_css("section[data-member-card].text-center.rounded-2xl")
+    expect(page).to have_css("section[data-member-card].text-center.rounded-xl")
   end
 
   it "renders an optional CTA when both label and path are provided" do
@@ -53,5 +53,10 @@ RSpec.describe Member::EmptyStateComponent, type: :component do
   it "renders the inbox icon variant" do
     render_empty(icon: :inbox)
     expect(page).to have_css("svg path[d*='M20 13V6']")
+  end
+
+  it "renders the records glyph for entity surfaces" do
+    render_empty(icon: :rectangle_stack)
+    expect(page).to have_css("svg path[d='#{Member::SidebarComponent::ICON_PATHS[:rectangle_stack]}']")
   end
 end

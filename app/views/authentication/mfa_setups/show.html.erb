@@ -28,7 +28,7 @@
 
         <div>
           <p class="text-xs text-text-tertiary mb-1.5"><%= t("auth.mfa_setups.show.manual_key_prompt_html") %></p>
-          <code class="inline-flex items-center gap-2 font-mono text-sm tracking-[0.08em] bg-member-paper px-3 py-2 rounded-md ring-1 ring-member-border-warm text-text-primary select-all">
+          <code class="inline-block max-w-full break-all font-mono text-sm tracking-[0.08em] bg-member-paper px-3 py-2 rounded-md ring-1 ring-member-border-warm text-text-primary select-all">
             <%= current_user.otp_secret %>
           </code>
         </div>

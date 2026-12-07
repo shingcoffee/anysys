@@ -111,6 +111,8 @@
           member_since: "注册时间"
         account_actions: "账户操作"
         security_glance: "安全概览"
+        personal_info: "个人信息"
+        personal_info_desc: "您的姓名及登录所用的邮箱地址。"
         mfa_on: "两步验证已开启。"
         mfa_off: "两步验证未开启 — 建议开启。"
       errors:
@@ -160,10 +162,18 @@
     shell:
       open_navigation: "打开导航"
       close_navigation: "关闭导航"
+      skip_to_content: "跳至主要内容"
+      breadcrumb_label: "面包屑导航"
 
     sidebar:
       nav_label: "会员导航"
       primary_label: "主导航"
+      menu_label: "菜单"
+      account_label: "账户"
+      portal_label: "会员中心"
+      records_label: "记录"
+      filter_placeholder: "筛选记录"
+      filter_empty: "没有匹配的记录"
 
     surface_detail:
       back_to: "返回%{label}"

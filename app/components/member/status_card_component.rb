@@ -15,7 +15,7 @@ module Member
     attr_reader :label, :value, :icon, :cta_label, :cta_path, :tone
 
     def value_class
-      "text-site-3xl font-semibold tracking-tight tabular-nums #{chrome.value_tone_class(tone)}"
+      "text-site-xl font-semibold tracking-tight #{chrome.value_tone_class(tone)}"
     end
   end
 end

@@ -22,4 +22,18 @@ RSpec.describe Member::StatusCardComponent, type: :component do
 
     expect(page).to have_css("[data-icon='shield_check']")
   end
+
+  it "makes the whole card one link to the CTA path" do
+    render_inline(described_class.new(
+      label: "Security", value: "2FA off", icon: :shield_check,
+      cta_label: "Manage security", cta_path: "/123/member/security", tone: :warning
+    ))
+
+    card = page.find("a[data-member-card]")
+    expect(card[:href]).to eq("/123/member/security")
+    expect(card).to have_text("Security")
+    expect(card).to have_text("2FA off")
+    expect(card).to have_text("Manage security")
+    expect(page).to have_css("a", count: 1)
+  end
 end

@@ -51,7 +51,7 @@
         already_confirmed: "该账户已完成确认，请直接登录。"
 
     sessions:
-      shell_title: "欢迎回来"
+      shell_title: "登录您的账户"
       shell_subtitle: "登录以继续。"
       remember_me: "记住我"
       forgot_password: "忘记密码？"
@@ -60,6 +60,7 @@
       or: "或"
       email_placeholder: "you@example.com"
       create_account_link: "创建账户"
+      no_account_prompt: "还没有账户？"
 
     unconfirmed:
       title: "请确认您的邮箱"

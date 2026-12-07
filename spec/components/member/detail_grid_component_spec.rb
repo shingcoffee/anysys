@@ -48,6 +48,6 @@ RSpec.describe Member::DetailGridComponent, type: :component do
 
   it "uses the site label treatment on dt elements" do
     render_grid([{ label: "Name", value: ->(r) { r.name } }])
-    expect(page.find("dt")[:class]).to include("uppercase", "tracking-[0.08em]")
+    expect(page.find("dt")[:class]).to include("uppercase", "tracking-[0.06em]")
   end
 end

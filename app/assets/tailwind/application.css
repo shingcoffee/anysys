@@ -824,15 +824,15 @@
     color: var(--color-danger);
   }
 
-  /* Auth-surface utilities (sign-in, registration, MFA). The member portal
-     uses Websites::Theme — the same tokens as /:cid/site — and does not
-     apply these classes. Admin shells keep the indigo accent utilities. */
+  /* Auth-surface utilities (sign-in, registration, MFA). They mirror the
+     violet brand chrome of Member::Chrome, which the member portal uses
+     directly. Admin shells keep the indigo accent utilities. */
 
   .btn-member {
-    background: var(--color-member-accent-soft);
-    color: var(--color-member-accent-ink);
-    border: 1px solid color-mix(in oklab, var(--color-member-accent-muted) 60%, transparent);
-    box-shadow: var(--shadow-xs);
+    background: var(--color-member-accent);
+    color: #fff;
+    border: 1px solid var(--color-member-accent);
+    box-shadow: 0 1px 2px 0 color-mix(in oklab, var(--color-member-accent-ink) 20%, transparent);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -840,33 +840,32 @@
     font-weight: var(--font-weight-medium);
     font-size: var(--text-sm);
     line-height: var(--leading-tight);
-    padding: 0.5rem 0.875rem;
-    border-radius: var(--radius-md);
-    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    padding: 0.5rem 1rem;
+    border-radius: var(--radius-lg);
+    transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), border-color 150ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1);
     cursor: pointer;
     white-space: nowrap;
   }
 
   .btn-member:hover:not(:disabled) {
-    background: var(--color-member-accent-muted);
-    border-color: var(--color-member-accent-muted);
-    box-shadow: var(--shadow-sm);
+    background: var(--color-member-accent-hover);
+    border-color: var(--color-member-accent-hover);
   }
 
   .btn-member:active:not(:disabled) {
-    background: #c4b5fd; /* violet-300 — pressed; ink on it = 6.0:1 */
-    box-shadow: var(--shadow-inset);
+    background: var(--color-member-accent-active);
+    border-color: var(--color-member-accent-active);
   }
 
   .btn-member:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--color-member-paper), 0 0 0 4px var(--color-member-accent);
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px color-mix(in oklab, var(--color-member-accent) 60%, transparent);
   }
 
   .btn-member-secondary {
-    background: var(--color-member-paper-elevated);
-    color: var(--color-text-primary);
-    border: 1px solid var(--color-member-border-warm);
+    background: #fff;
+    color: var(--color-neutral-900);
+    border: 1px solid var(--color-neutral-200);
     box-shadow: var(--shadow-xs);
     display: inline-flex;
     align-items: center;
@@ -875,27 +874,25 @@
     font-weight: var(--font-weight-medium);
     font-size: var(--text-sm);
     line-height: var(--leading-tight);
-    padding: 0.5rem 0.875rem;
-    border-radius: var(--radius-md);
-    transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+    padding: 0.5rem 1rem;
+    border-radius: var(--radius-lg);
+    transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), border-color 150ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1);
     cursor: pointer;
     white-space: nowrap;
   }
 
   .btn-member-secondary:hover:not(:disabled) {
-    background: var(--color-member-accent-subtle);
-    border-color: var(--color-member-accent-muted);
-    box-shadow: var(--shadow-sm);
+    background: var(--color-neutral-50);
+    border-color: var(--color-neutral-300);
   }
 
   .btn-member-secondary:active:not(:disabled) {
-    background: var(--color-member-accent-soft);
-    box-shadow: var(--shadow-inset);
+    background: var(--color-neutral-100);
   }
 
   .btn-member-secondary:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--color-member-paper), 0 0 0 4px var(--color-member-accent);
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px color-mix(in oklab, var(--color-member-accent) 60%, transparent);
   }
 
   .nav-item-member {
@@ -976,30 +973,30 @@
 
   .input-member {
     width: 100%;
-    padding: 0.5rem 0.75rem;
+    padding: 0.5rem 0.875rem;
     font-size: var(--text-base);
     line-height: var(--leading-tight);
-    color: var(--color-text-primary);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-inset);
+    color: var(--color-neutral-950);
+    background: #fff;
+    border: 1px solid var(--color-neutral-200);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xs);
     transition: border-color var(--duration-fast) var(--ease-member),
                 box-shadow var(--duration-fast) var(--ease-member);
   }
 
   .input-member:hover:not(:focus) {
-    border-color: var(--color-border-strong);
+    border-color: var(--color-neutral-300);
   }
 
   .input-member:focus {
     border-color: var(--color-member-accent);
-    box-shadow: 0 0 0 3px var(--color-member-accent-soft), var(--shadow-inset);
+    box-shadow: 0 0 0 1px var(--color-member-accent), 0 0 0 4px color-mix(in oklab, var(--color-member-accent) 12%, transparent);
     outline: none;
   }
 
   .input-member::placeholder {
-    color: var(--color-text-muted);
+    color: var(--color-neutral-400);
   }
 
   .input-otp {

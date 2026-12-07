@@ -50,7 +50,7 @@ module Member
     end
 
     def cell_class(col)
-      ["px-5 py-4 text-site-sm", alignment_class(col)].join(" ")
+      ["px-5 py-4 text-site-sm", (col.equal?(title_column) ? "font-medium" : nil), alignment_class(col)].compact.join(" ")
     end
 
     def render_value(record, col)

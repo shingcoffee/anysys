@@ -115,12 +115,19 @@ module AiAssistant
         end
       end
 
+      # A typed reply that approves the flows as they are goes ahead; any other
+      # redesigns them and asks again.
       def revise(review, feedback)
         result = AuthorFlows.call(build: @build, chat: chat(AuthorFlows::ATTEMPTS), may_ask: false, feedback: feedback, previous: @results["flows"])
-        return stop!("flows_failed", errors: owner_view? ? result.errors : []) unless result.status == :flows
-
-        @results["flows"] = result.flows
-        ask_review(review)
+        case result.status
+        when :approved
+          review.replace("status" => "approved")
+          nil
+        when :flows
+          @results["flows"] = result.flows
+          ask_review(review)
+        else stop!("flows_failed", errors: owner_view? ? result.errors : [])
+        end
       end
 
       def ask_review(review)

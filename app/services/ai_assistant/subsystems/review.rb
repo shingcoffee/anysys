@@ -18,8 +18,9 @@ module AiAssistant
         { "prompt" => t("question"), "type" => "single", "options" => [t("approve"), t("change")] }
       end
 
-      # The admin's answer approves when it picks Build (in any locale) or
-      # skips the questions; anything else they typed is the change to make.
+      # The admin's answer approves outright when it picks Build (in any
+      # locale) or skips the questions. Anything else they typed goes back to
+      # the flows author, which tells an approval apart from a change.
       def approved?(body)
         answer = answer_of(body)
         approvals.any? { |text| text.casecmp?(answer) }

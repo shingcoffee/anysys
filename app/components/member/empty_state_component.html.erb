@@ -1,12 +1,12 @@
-<section data-member-card class="<%= chrome.card_class %> px-6 py-16 text-center">
-  <span data-icon="<%= icon %>" class="<%= chrome.icon_well_class %> mx-auto mb-5">
-    <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+<section data-member-card class="rounded-xl border border-dashed px-6 py-16 text-center <%= chrome.theme.dark? ? "border-white/15 bg-white/[0.02]" : "border-neutral-900/15 bg-white/60" %>">
+  <span data-icon="<%= icon %>" class="mx-auto mb-5 inline-flex size-12 items-center justify-center rounded-2xl ring-8 <%= chrome.accent_soft_class %> <%= chrome.theme.dark? ? "ring-white/[0.03]" : "ring-neutral-900/[0.025]" %>">
+    <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
       <path stroke-linecap="round" stroke-linejoin="round" d="<%= icon_path %>"/>
     </svg>
   </span>
   <h2 class="<%= chrome.section_title_class %>"><%= headline %></h2>
-  <p class="mx-auto mt-3 max-w-sm <%= chrome.body_copy_class %>"><%= body %></p>
+  <p class="mx-auto mt-2 max-w-sm <%= chrome.body_copy_class %>"><%= body %></p>
   <% if cta? %>
-    <%= link_to cta_label, cta_path, class: "#{chrome.primary_button_class} mt-8" %>
+    <%= link_to cta_label, cta_path, class: "#{chrome.primary_button_class} mt-6" %>
   <% end %>
 </section>

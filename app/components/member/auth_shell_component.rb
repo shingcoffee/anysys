@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
 module Member
-  # Split-pane shell for /:cid/auth/* surfaces (sign-in, sign-up, password
-  # recovery). Warm brand pane on the left, form on the right, both inside one
-  # centered card. Mobile stacks the brand pane above the form.
+  # Centered single-column shell for /auth/* surfaces (sign-in, sign-up,
+  # password recovery): the brand mark and customer name, page title and
+  # optional subtitle, then the form on one card, in the same brand chrome
+  # as /:cid/member.
   class AuthShellComponent < ApplicationComponent
-    def initialize(customer:, title:, subtitle:)
+    include UsesSiteChrome
+
+    def initialize(customer:, title:, subtitle: nil)
       @customer = customer
       @title    = title
       @subtitle = subtitle

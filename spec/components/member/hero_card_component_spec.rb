@@ -17,12 +17,24 @@ RSpec.describe Member::HeroCardComponent, type: :component do
 
   it "renders the title in the public site headline type" do
     render_hero
-    expect(page.find("h1")[:class]).to include("font-site-heading", "text-site-4xl")
+    expect(page.find("h1")[:class]).to include("font-site-heading", "text-site-2xl", "sm:text-site-3xl")
   end
 
   it "renders an optional status badge" do
     render_hero(status: { label: "Active", tone: :success })
 
     expect(page).to have_text("Active")
+  end
+
+  it "renders the member's initials beside the greeting when given" do
+    render_hero(initials: "LV")
+
+    expect(page).to have_css("[data-member-hero] span[aria-hidden='true']", exact_text: "LV")
+  end
+
+  it "omits the avatar without initials" do
+    render_hero
+
+    expect(page).not_to have_css("[data-member-hero] span[aria-hidden='true']")
   end
 end

@@ -1,0 +1,14 @@
+<%= link_to href,
+      class: link_class,
+      aria: { current: (current? ? "page" : nil) },
+      data: data do %>
+  <% if current? %>
+    <span class="<%= indicator_class %>" aria-hidden="true"></span>
+  <% end %>
+  <% unless sub? %>
+    <svg class="<%= chrome.sidebar_icon_class(current: current?) %>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" d="<%= icon_path %>"/>
+    </svg>
+  <% end %>
+  <span class="min-w-0 truncate"><%= item.label %></span>
+<% end %>

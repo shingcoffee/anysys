@@ -1,12 +1,21 @@
 <section data-member-card class="<%= section_classes %>">
   <% if title.present? %>
-    <header class="mb-6 border-b pb-5 <%= chrome.hairline_class %>">
-      <h2 class="<%= chrome.section_title_class %>"><%= title %></h2>
-      <% if description.present? %>
-        <p class="mt-2 <%= chrome.body_copy_class %>"><%= description %></p>
+    <header class="<%= header_classes %>">
+      <div class="min-w-0">
+        <h2 class="<%= chrome.section_title_class %>"><%= title %></h2>
+        <% if description.present? %>
+          <p class="mt-1 <%= chrome.body_copy_class %>"><%= description %></p>
+        <% end %>
+      </div>
+      <% if header_action? %>
+        <div class="shrink-0"><%= header_action %></div>
       <% end %>
     </header>
   <% end %>
 
   <%= content %>
+
+  <% if footer? %>
+    <div data-member-card-footer class="<%= footer_classes %>"><%= footer %></div>
+  <% end %>
 </section>

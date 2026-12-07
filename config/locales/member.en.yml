@@ -111,6 +111,8 @@ en:
           member_since: "Member since"
         account_actions: "Account actions"
         security_glance: "Security at a glance"
+        personal_info: "Personal information"
+        personal_info_desc: "Your name and the email address you sign in with."
         mfa_on: "2FA is on."
         mfa_off: "2FA is off — recommended."
       errors:
@@ -160,10 +162,18 @@ en:
     shell:
       open_navigation: "Open navigation"
       close_navigation: "Close navigation"
+      skip_to_content: "Skip to content"
+      breadcrumb_label: "Breadcrumb"
 
     sidebar:
       nav_label: "Member navigation"
       primary_label: "Primary"
+      menu_label: "Menu"
+      account_label: "Account"
+      portal_label: "Member portal"
+      records_label: "Records"
+      filter_placeholder: "Filter records"
+      filter_empty: "No matching records"
 
     surface_detail:
       back_to: "Back to %{label}"

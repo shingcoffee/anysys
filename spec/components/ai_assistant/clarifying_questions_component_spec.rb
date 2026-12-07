@@ -123,6 +123,14 @@ RSpec.describe AiAssistant::ClarifyingQuestionsComponent, type: :component do
       expect(checks.map { |input| input[:name] }.uniq).to all(end_with("[]"))
     end
 
+    it "positions each option's label so focusing its hidden input can't scroll the panel" do
+      render_card([ single_question, question ])
+
+      inputs = page.all("input[type='radio'], input[type='checkbox']", visible: :all)
+      expect(inputs).not_to be_empty
+      expect(inputs.map { |input| input.find(:xpath, "..")[:class].split }).to all(include("relative"))
+    end
+
     it "hides the number badge when there is only one question" do
       render_card([ text_question ])
 

@@ -23,7 +23,7 @@ RSpec.describe "Member sign in", type: :system do
     visit "/auth/sign_in"
 
     expect(page).to have_css("[data-shell='member-auth']")
-    expect(page).to have_text("Welcome back.")
+    expect(page).to have_text("Sign in to your account.")
 
     fill_in "Email",    with: "lin@example.com"
     fill_in "Password", with: "supersecret123"

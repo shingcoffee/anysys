@@ -1,9 +1,8 @@
 <% content_for :title, t("member.profiles.show.title") %>
-<% content_for :member_nav, "profile" %>
 <% chrome = member_chrome %>
 
 <%= render Member::PageLayoutComponent.new do |c| %>
-  <% c.with_primary do %>
+  <% c.with_header do %>
     <%= render Member::PageHeaderComponent.new(
           title:    t("member.common.profile"),
           subtitle: t("member.profiles.show.header_subtitle"),
@@ -11,11 +10,13 @@
             { label: t("member.common.edit_profile"), path: "/#{current_user.customer_id}/member/profile/edit", variant: :primary }
           ]
         ) %>
+  <% end %>
 
-    <%= render Member::PageSectionComponent.new do %>
-      <div class="mb-8 flex items-center gap-5">
-        <span class="<%= chrome.avatar_class %> size-16 text-site-xl">
-          <%= "#{current_user.first_name[0]}#{current_user.last_name[0]}".upcase %>
+  <% c.with_primary do %>
+    <%= render Member::PageSectionComponent.new(density: :flush) do %>
+      <div class="flex items-center gap-5 px-5 py-6 sm:px-6">
+        <span class="<%= chrome.avatar_class %> size-16 shrink-0 text-site-xl">
+          <%= "#{current_user.first_name.to_s[0]}#{current_user.last_name.to_s[0]}".upcase %>
         </span>
         <div class="min-w-0">
           <h2 class="truncate <%= chrome.section_title_class %>"><%= current_user.display_name %></h2>
@@ -23,46 +24,44 @@
         </div>
       </div>
 
-      <%= render Member::DetailGridComponent.new(
-            record: current_user,
-            rows: [
-              { label: t("member.profiles.show.fields.first_name"),   value: ->(u) { u.first_name } },
-              { label: t("member.profiles.show.fields.last_name"),    value: ->(u) { u.last_name } },
-              { label: t("member.profiles.show.fields.email"),        value: ->(u) { u.email } },
-              { label: t("member.profiles.show.fields.member_since"), value: ->(u) { u.created_at }, format: :date }
-            ]
-          ) %>
+      <div class="border-t px-5 pb-2 pt-5 sm:px-6 <%= chrome.hairline_class %>">
+        <h3 class="text-site-base font-semibold"><%= t("member.profiles.show.personal_info") %></h3>
+        <p class="mt-0.5 <%= chrome.body_copy_class %>"><%= t("member.profiles.show.personal_info_desc") %></p>
+      </div>
+      <dl class="px-5 sm:px-6 <%= chrome.table_divide_class %>">
+        <% [
+             [t("member.profiles.show.fields.first_name"),   current_user.first_name],
+             [t("member.profiles.show.fields.last_name"),    current_user.last_name],
+             [t("member.profiles.show.fields.email"),        current_user.email],
+             [t("member.profiles.show.fields.member_since"), Member::Formatters.format(current_user.created_at, :date)]
+           ].each do |label, value| %>
+          <div class="grid grid-cols-1 gap-1 py-4 sm:grid-cols-3 sm:gap-4">
+            <dt class="text-site-sm font-medium <%= chrome.muted_class %>"><%= label %></dt>
+            <dd class="break-words text-site-sm sm:col-span-2"><%= value.presence || t("common.labels.em_dash") %></dd>
+          </div>
+        <% end %>
+      </dl>
     <% end %>
   <% end %>
 
   <% c.with_aside do %>
-    <%= render Member::PageSectionComponent.new(title: t("member.profiles.show.account_actions")) do %>
-      <div class="flex flex-col gap-3">
-        <%= link_to t("member.common.edit_profile"), "/#{current_user.customer_id}/member/profile/edit", class: chrome.block_button_class %>
-        <%= link_to t("member.common.sign_out"), "/auth/sign_out", data: { turbo_method: :delete }, class: chrome.block_button_class(:secondary) %>
+    <%= render Member::PageSectionComponent.new(title: t("member.profiles.show.security_glance"), density: :flush) do %>
+      <%= render Member::SettingRowComponent.new(
+            title:       t("member.securities.show.two_factor"),
+            icon:        current_user.mfa_required? ? :shield_check : :shield,
+            tone:        current_user.mfa_required? ? :success : :warning,
+            description: current_user.mfa_required? ? t("member.profiles.show.mfa_on") : t("member.profiles.show.mfa_off")
+          ) %>
+      <div class="border-t p-2 <%= chrome.hairline_class %>">
+        <%= link_to "/#{current_user.customer_id}/member/security", class: chrome.nav_row_class do %>
+          <%= t("member.common.manage_security") %>
+          <svg class="size-4 transition-transform group-hover:translate-x-0.5 <%= chrome.muted_class %>" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/></svg>
+        <% end %>
       </div>
     <% end %>
 
-    <%= render Member::PageSectionComponent.new(title: t("member.profiles.show.security_glance")) do %>
-      <div class="mb-4 flex items-start gap-3">
-        <span class="<%= chrome.well_shape_class %> <%= current_user.mfa_required? ? chrome.success_well_class : chrome.warning_well_class %>">
-          <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-            <% if current_user.mfa_required? %>
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4"/>
-            <% else %>
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/>
-            <% end %>
-          </svg>
-        </span>
-        <p class="pt-2 <%= chrome.body_copy_class %>">
-          <% if current_user.mfa_required? %>
-            <%= t("member.profiles.show.mfa_on") %>
-          <% else %>
-            <%= t("member.profiles.show.mfa_off") %>
-          <% end %>
-        </p>
-      </div>
-      <%= link_to t("member.common.manage_security"), "/#{current_user.customer_id}/member/security", class: chrome.text_link_class %>
+    <%= render Member::PageSectionComponent.new(title: t("member.profiles.show.account_actions")) do %>
+      <%= link_to t("member.common.sign_out"), "/auth/sign_out", data: { turbo_method: :delete }, class: chrome.block_button_class(:secondary) %>
     <% end %>
   <% end %>
 <% end %>

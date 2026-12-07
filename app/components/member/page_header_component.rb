@@ -15,6 +15,11 @@ module Member
 
     attr_reader :title, :subtitle, :eyebrow, :meta, :actions
 
+    # Some back-link copy already starts with an arrow; the header draws its own.
+    def eyebrow_label
+      eyebrow[:label].to_s.sub(/\A\s*←\s*/, "")
+    end
+
     def variant_class(variant)
       case variant
       when :primary then chrome.primary_button_class

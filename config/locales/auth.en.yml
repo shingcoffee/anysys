@@ -51,7 +51,7 @@ en:
         already_confirmed: "This account is already confirmed. Please sign in."
 
     sessions:
-      shell_title: "Welcome back."
+      shell_title: "Sign in to your account."
       shell_subtitle: "Sign in to continue."
       remember_me: "Remember me"
       forgot_password: "Forgot password?"
@@ -60,6 +60,7 @@ en:
       or: "or"
       email_placeholder: "you@example.com"
       create_account_link: "Create an account"
+      no_account_prompt: "Don't have an account?"
 
     unconfirmed:
       title: "Please confirm your email."

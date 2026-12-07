@@ -1,0 +1,23 @@
+<div data-member-setting-row class="<%= chrome.setting_row_class %>">
+  <div class="flex min-w-0 flex-1 items-start gap-4">
+    <span class="<%= well_class %>" data-icon="<%= icon %>" aria-hidden="true">
+      <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <path stroke-linecap="round" stroke-linejoin="round" d="<%= icon_path %>"/>
+      </svg>
+    </span>
+    <div class="min-w-0 flex-1">
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 class="text-site-base font-semibold"><%= title %></h3>
+        <% if badge %>
+          <span class="badge badge-<%= badge[:tone] || :default %>"><%= badge[:label] %></span>
+        <% end %>
+      </div>
+      <% if description.present? %>
+        <div class="mt-1 <%= chrome.body_copy_class %>"><%= description %></div>
+      <% end %>
+    </div>
+  </div>
+  <% if content.present? %>
+    <div class="flex shrink-0 pl-14 sm:justify-end sm:pl-0"><%= content %></div>
+  <% end %>
+</div>
