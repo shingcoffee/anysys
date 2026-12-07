@@ -25,7 +25,10 @@ module AiAssistant
       def check_objects
         duplicates(@flows.objects.map { |row| row["name"].to_s.squish.downcase }).each { |name| add("Object #{name} is listed twice.") }
         add("Only one object can be the person.") if @flows.objects.count { |row| row["person"] == true } > 1
-        @flows.objects.each { |object| check_status(object) }
+        @flows.objects.each do |object|
+          check_status(object)
+          check_lifecycle(object)
+        end
       end
 
       def check_status(object)
@@ -34,12 +37,30 @@ module AiAssistant
         add("#{object['name']}: initial #{status['initial']} is not one of its states.") unless includes?(states, status["initial"])
       end
 
+      # Only steps move a record, so a later state no step reaches is one no
+      # record is ever in. An existing entity may be moved by other journeys.
+      def check_lifecycle(object)
+        status = @flows.status(object)
+        return if status.nil? || object["entity_id"].present?
+
+        reached = @flows.steps_on(object).flat_map { |_journey, step| [step["status_to"], step["paid_status"], *Array(step["status_choices"])] }
+        @flows.states(object).each do |state|
+          next if same?(state, status["initial"]) || includes?(reached, state)
+
+          add("#{object['name']}: no step moves a record to #{state}. Add the step that does, or leave the state out and list what sets it under not_covered.")
+        end
+      end
+
       def check_journeys
         duplicates(@flows.journeys.map { |row| row["key"].to_s }).each { |key| add("Journey key #{key} is used twice.") }
+        duplicates(@flows.journeys.map { |row| row["name"].to_s.squish.downcase }).each do |name|
+          add("Journey name #{name} is used twice; name each journey after the task it gets done.")
+        end
         @flows.journeys.each do |journey|
           check_audience(journey)
           check_start(journey)
           check_steps(journey)
+          check_rows(journey)
         end
       end
 
@@ -92,9 +113,39 @@ module AiAssistant
 
           add("#{label}: the first step can't be optional.") if index.zero? && step["optional"] == true
           check_first_step(journey, step, label) if index.zero?
+          check_fields(step, object, label)
           check_skip(journey, step, steps.first(index), label)
           check_source(journey, step, steps.first(index), object, label)
           check_status_moves(journey, step, object, label, steps.drop(index + 1))
+        end
+      end
+
+      # Only a step that confirms or pays may ask for nothing, and then its
+      # submit must still do something.
+      def check_fields(step, object, label)
+        if same?(step["label"], object["name"])
+          add("#{label}: the label only repeats #{object['name']}; say what the person does on this page, such as #{object['name']} details.")
+        end
+        return if Array(step["fields"]).any?
+        return add("#{label}: #{step['kind']} steps need at least one field people fill in.") unless step["kind"] == "update"
+        return if %w[status_to paid_status processing].any? { |key| step[key].to_s.strip.present? }
+
+        add("#{label}: it has no fields and changes nothing; give it fields, a status change, a payment or processing.")
+      end
+
+      # A record whose rows a later step adds keeps to its own fields: picking
+      # the rows' records on it too makes the record its own first row.
+      def check_rows(journey)
+        steps = @flows.steps(journey)
+        steps.each do |step|
+          next unless step["kind"] == "add"
+
+          parent = steps.find { |row| row["key"].to_s == step["parent"].to_s } or next
+          picked = Array(parent["fields"]).select { |name| includes?(Array(step["fields"]), name) && @flows.object(name) }
+          next if picked.empty?
+
+          add("Journey #{journey['key']} step #{parent['key']} picks #{picked.join(', ')}, which the #{step['object']} rows of step #{step['key']} pick; " \
+              "the #{parent['object']} step captures only the #{parent['object']}'s own fields.")
         end
       end
 

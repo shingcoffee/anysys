@@ -6,7 +6,7 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
   let(:customer) { create(:customer) }
   let(:admin) { create(:user, :admin, customer: customer) }
   let!(:domain) { create(:entity_domain, customer: customer, name: "Club Venues") }
-  let(:raw_flows) { AiAssistant::Subsystems::Flows.schema["examples"].first }
+  let(:raw_flows) { AiAssistant::Subsystems::Flows.schema["examples"].first.deep_dup }
   let(:flows) { AiAssistant::Subsystems::Flows.new(raw_flows) }
   let(:sign_in) { "self_signup" }
   let(:brief) { AiAssistant::Subsystems::Brief.new(venue_brief("people" => [{ "name" => "Member", "audience" => "member", "sign_in" => sign_in }])) }
@@ -19,6 +19,7 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
                         { "from" => "Requested", "to" => "Declined", "by" => ["admin"] },
                         { "from" => "Approved", "to" => "Paid", "by" => ["system"] }] }
   end
+  let(:status_rules) { {} }
   let(:entities) do
     input = { "domain" => domain.name, "entities" => [
       { "ref" => "member", "name" => "Member", "extends" => EntityDefinitions::Capabilities::PERSON_MODEL,
@@ -32,7 +33,7 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
         { "name" => "Booking date", "html_type" => "date" },
         { "name" => "Number of guests", "html_type" => "number" },
         { "name" => "Review notes", "html_type" => "textarea" },
-        { "name" => "Booking status", "html_type" => "select", "options" => statuses, "lifecycle" => lifecycle }
+        { "name" => "Booking status", "html_type" => "select", "options" => statuses, "lifecycle" => lifecycle }.merge(status_rules)
       ] }
     ] }
     ctx = Operations::Context.new(customer: customer, actor: admin, channel: "assistant")
@@ -81,8 +82,101 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
     expect(Journeys::LaunchChecks.new(result.journey).errors).to eq([])
   end
 
+  it "heads a step that only confirms the payment with its label, and asks for nothing" do
+    payment = page(assemble("pay_booking"), "payment")
+
+    expect(payment).to be_launched
+    expect(payment.input_fields).to eq([])
+    expect(payment.fields).to contain_exactly(include("field_type" => "section", "property_type" => "layout", "label" => "Review and pay"))
+  end
+
+  it "offers the reviewer only the states the step lets them pick, and asks them to pick one" do
+    status = page(assemble("review_booking"), "review").input_fields.find { |field| field["property_slug"] == "booking_status" }
+
+    expect(status["options"].map { |option| option["label"] }).to eq(%w[Approved Declined])
+    expect(status["required"]).to be(true)
+  end
+
+  it "lines the journeys up the way the flows list them, after the domain's earlier ones" do
+    earlier = create(:journey, customer: customer, entity_domain: domain, key: "walk_in")
+    booking = assemble("request_booking")
+    signup = assemble("member_signup", built: { "request_booking" => { "id" => booking.journey.id, "first_action_key" => booking.first_action_key } })
+
+    expect(Journey.where(entity_domain: domain).in_order).to eq([earlier, signup.journey, booking.journey])
+  end
+
+  context "when staff add a record whose status is required" do
+    let(:status_rules) { { "rules" => [{ "type" => "presence" }] } }
+    let(:raw_flows) do
+      AiAssistant::Subsystems::Flows.schema["examples"].first.deep_dup.tap do |example|
+        example["journeys"].find { |journey| journey["key"] == "request_booking" }["audience"] = "admin"
+      end
+    end
+
+    it "leaves the status off the new record's page, which starts it at its initial state" do
+      booking = page(assemble("request_booking"), "booking")
+      slugs = booking.input_fields.map { |field| field["property_slug"] }
+
+      expect(booking).to be_launched
+      expect(slugs).to include("venue", "booking_date")
+      expect(slugs).not_to include("booking_status")
+    end
+  end
+
   it "keeps the journey's description" do
     expect(assemble("request_booking").journey.description).to eq("Members request a venue for a date; the bookings team is told.")
+  end
+
+  context "when the journey's key is taken" do
+    let(:other_domain) { create(:entity_domain, customer: customer, name: "Wholesale") }
+
+    def take(key, domain) = create(:journey, customer: customer, entity_domain: domain, key: key)
+
+    it "puts this domain's name before a key another domain's journey has" do
+      take("request_booking", other_domain)
+      result = assemble("request_booking")
+
+      expect(result.journey.key).to eq("club_venues_request_booking")
+      expect(result.first_action_key).to eq("club_venues_request_booking_booking")
+    end
+
+    it "numbers a key a journey of this domain already has" do
+      take("request_booking", domain)
+
+      expect(assemble("request_booking").journey.key).to eq("request_booking_2")
+    end
+
+    it "numbers the domain's key when that is taken too" do
+      take("request_booking", other_domain)
+      take("club_venues_request_booking", other_domain)
+
+      expect(assemble("request_booking").journey.key).to eq("club_venues_request_booking_2")
+    end
+
+    it "numbers the key when the domain's name gives no usable prefix" do
+      domain.update!(name: "场地预订")
+      take("request_booking", other_domain)
+
+      expect(assemble("request_booking").journey.key).to eq("request_booking_2")
+    end
+
+    context "with the longest key flows allow" do
+      let(:long_key) { "request_a_venue_booking_for_a_club_night" }
+      let(:raw_flows) do
+        AiAssistant::Subsystems::Flows.schema["examples"].first.deep_dup.tap do |example|
+          example["journeys"].find { |journey| journey["key"] == "request_booking" }["key"] = long_key
+        end
+      end
+
+      it "numbers it, and keeps the journey and page keys valid" do
+        take(long_key, other_domain)
+        result = assemble(long_key)
+
+        expect(result.journey.key).to eq("#{long_key}_2")
+        expect(result.first_action_key).to eq("#{long_key}_2_booking")
+        expect(result.first_action_key).to match(PageVisibility::ACTION_KEY)
+      end
+    end
   end
 
   context "when an earlier step's processing may leave a later one out" do

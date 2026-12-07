@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_100300) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -1057,10 +1057,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_100300) do
     t.integer "entity_domain_id", null: false
     t.string "key", null: false
     t.string "name", null: false
+    t.integer "position", default: 0, null: false
     t.integer "status", default: 0, null: false
     t.datetime "updated_at", null: false
     t.index ["customer_id", "key"], name: "index_journeys_on_customer_id_and_key", unique: true
     t.index ["customer_id", "status"], name: "index_journeys_on_customer_id_and_status"
+    t.index ["entity_domain_id", "position"], name: "index_journeys_on_entity_domain_id_and_position"
     t.index ["entity_domain_id"], name: "index_journeys_on_entity_domain_id"
   end
 

@@ -52,6 +52,23 @@ RSpec.describe Journey do
     expect(described_class.for_customer(customer.id).by_name).to eq([alpha, beta])
   end
 
+  it "lines a domain's journeys up by their place, appending one saved without a place" do
+    shop = create(:entity_domain, customer: customer)
+    stock = create(:entity_domain, customer: customer)
+    ship = create(:journey, customer: customer, entity_domain: shop, name: "Deliver an order", position: 2)
+    order = create(:journey, customer: customer, entity_domain: shop, name: "Place an order", position: 1)
+    cancel = create(:journey, customer: customer, entity_domain: shop, name: "Cancel an order")
+    restock = create(:journey, customer: customer, entity_domain: stock, name: "Restock")
+
+    expect([cancel, restock].map(&:position)).to eq([3, 1])
+    expect(described_class.where(entity_domain: shop).in_order).to eq([order, ship, cancel])
+
+    restock.update!(entity_domain: shop)
+    expect(restock.position).to eq(4)
+    ship.update!(name: "Ship an order")
+    expect(ship.reload.position).to eq(2)
+  end
+
   it "finds journeys by their first step's page and by any of a list of audiences in SQL" do
     admin = create(:journey, customer: customer)
     member = create(:journey, customer: customer, visible_audiences: %w[member])

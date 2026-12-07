@@ -119,6 +119,89 @@ RSpec.describe AiAssistant::Subsystems::Flows do
 
       expect(check(flows)).to include("Journey record_booking step guests: a public sign-up step can't decide which steps are skipped.")
     end
+
+    it "wants a step for every state after the initial one, except on an existing entity" do
+      flows = venue_flows.deep_dup
+      flows["journeys"].second["steps"].first["status_choices"] = ["Approved"]
+      problem = "Booking: no step moves a record to Declined. Add the step that does, or leave the state out and list what sets it under not_covered."
+
+      expect(check(flows)).to eq([problem])
+
+      flows["objects"].second["entity_id"] = 42
+      expect(check(flows)).to eq([])
+    end
+
+    it "names each journey once and labels each step by what the person does" do
+      flows = venue_flows.deep_dup
+      flows["journeys"].second["name"] = " record a  BOOKING "
+      flows["journeys"].second["steps"].first["label"] = "booking"
+
+      expect(check(flows)).to eq([
+        "Journey name record a booking is used twice; name each journey after the task it gets done.",
+        "Journey review_booking step review: the label only repeats Booking; say what the person does on this page, such as Booking details."
+      ])
+    end
+
+    it "lets only a step that confirms or takes a payment go without fields" do
+      flows = venue_flows.deep_dup
+      flows["journeys"].first["steps"].each { |step| step["fields"] = [] }
+      review = flows["journeys"].second["steps"].first
+      review.merge!("fields" => [], "status_choices" => [])
+
+      expect(described_class.call(flows: AiAssistant::Subsystems::Flows.new(flows), brief: brief)).to include(
+        "Journey record_booking step booking: create steps need at least one field people fill in.",
+        "Journey record_booking step guests: add steps need at least one field people fill in.",
+        "Journey review_booking step review: it has no fields and changes nothing; give it fields, a status change, a payment or processing."
+      )
+
+      review["status_to"] = "Approved"
+      expect(check(flows)).not_to include(a_string_starting_with("Journey review_booking step review:"))
+    end
+
+    context "with a shop where members order shop items" do
+      let(:brief) { AiAssistant::Subsystems::Brief.new(venue_brief("people" => [{ "name" => "Shopper", "audience" => "member", "sign_in" => "self_signup" }])) }
+      let(:place_order) do
+        { "key" => "place_order", "name" => "Place an order", "audience" => "member",
+          "steps" => [
+            { "key" => "order", "kind" => "create", "object" => "Order", "label" => "Delivery details", "fields" => ["Delivery address", "Notes"] },
+            { "key" => "items", "kind" => "add", "object" => "Order line", "label" => "Choose items", "parent" => "order",
+              "fields" => ["Shop item", "Quantity", "Notes"], "processing" => "Refuse when the quantity is more than the stock on hand." },
+            { "key" => "pay", "kind" => "update", "object" => "Order", "label" => "Review and pay", "edits" => "order", "fields" => [],
+              "processing" => "Take payment of the order total.", "paid_status" => "Paid" }
+          ] }
+      end
+      let(:shop) do
+        { "objects" => [
+            { "name" => "Shopper", "purpose" => "A person who buys from the shop.", "person" => true },
+            { "name" => "Shop item", "purpose" => "One good for sale." },
+            { "name" => "Order", "purpose" => "One shopper's purchase.",
+              "status" => { "field" => "Order status", "states" => %w[Open Paid], "initial" => "Open" } },
+            { "name" => "Order line", "purpose" => "One shop item and quantity on an order." }
+          ],
+          "journeys" => [place_order] }
+      end
+
+      it "accepts one sitting that saves the order, adds its lines and confirms with payment" do
+        expect(described_class.call(flows: AiAssistant::Subsystems::Flows.new(shop), brief: brief)).to eq([])
+        expect(AiAssistant::Subsystems::Flows.schema_errors(shop)).to eq([])
+      end
+
+      it "refuses an order that is its own first line" do
+        place_order["steps"].first["fields"] = ["Shop item", "Quantity", "Notes"]
+
+        expect(described_class.call(flows: AiAssistant::Subsystems::Flows.new(shop), brief: brief)).to eq([
+          "Journey place_order step order picks Shop item, which the Order line rows of step items pick; " \
+          "the Order step captures only the Order's own fields."
+        ])
+      end
+
+      it "tells the step before a confirmation that the next page only asks to confirm" do
+        needs = AiAssistant::Subsystems::ProcessingBrief.needs(flows: AiAssistant::Subsystems::Flows.new(shop), brief: brief, entities: {})
+
+        expect(needs.find { |need| need["step"] == "items" }.fetch("purpose"))
+          .to include("Next page: \"Review and pay\", which changes the Order and only asks the person to confirm.")
+      end
+    end
   end
 
   describe "steps an earlier step's processing may leave out" do
@@ -282,6 +365,22 @@ RSpec.describe AiAssistant::Subsystems::Flows do
         "2. #{I18n.t('ai_assistant.subsystems.review.steps.add', label: 'Guests', record: 'Guest', fields: 'Guest name')}",
         "- #{I18n.t('ai_assistant.subsystems.review.status', record: 'Booking', states: 'Requested, Approved, Declined')}"
       )
+    end
+
+    it "shows what each step does to the status, and a confirmation without fields" do
+      %i[en zh-CN].each do |locale|
+        I18n.with_locale(locale) do
+          summary = described_class.summary(AiAssistant::Subsystems::Flows.new(AiAssistant::Subsystems::Flows.schema["examples"].first), name: "Club")
+          t = ->(key, **vars) { I18n.t("ai_assistant.subsystems.review.#{key}", **vars) }
+          review = t.call("steps.update", label: "Approve or decline", record: "Booking",
+                                          fields: ["Booking status", "Review notes"].join(t.call("separator")))
+          picks = t.call("moves.picks", states: ["Approved", "Declined"].join(t.call("separator")))
+          pay = t.call("steps_confirm", label: "Review and pay", record: "Booking")
+
+          expect(summary).to include("1. #{t.call('with_move', step: review, move: picks)}",
+                                     "1. #{t.call('with_move', step: pay, move: t.call('moves.paid', state: 'Paid'))}")
+        end
+      end
     end
   end
 end

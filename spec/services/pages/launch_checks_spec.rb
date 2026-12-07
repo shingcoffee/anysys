@@ -124,6 +124,20 @@ RSpec.describe Pages::LaunchChecks do
       ])
     end
 
+    it "counts a required attribute with a default as filled, since a new record starts there" do
+      statuses = [{ "label" => "Open", "value" => "open", "default" => true }, { "label" => "Closed", "value" => "closed" }]
+      ticket = define("Ticket", [
+        attribute("title", "Title", validators: required),
+        attribute("status", "Status", html_type: "select", validators: required, config: { "source" => "manual", "options" => statuses }),
+        attribute("channel", "Channel", validators: required),
+        attribute("priority", "Priority", validators: required)
+      ], default_properties: { "channel" => "web", "priority" => "" }.to_json)
+
+      expect(checks(form(ticket, [input("title")])).required_field_errors).to eq([
+        message(:required_field_missing, field: "Priority", audience: audience("admin"))
+      ])
+    end
+
     it "asks nothing of a page that only edits records, which keep what the form doesn't post" do
       page = form(student, [input("motto")], audiences: %w[admin member], form_settings: { "modes" => %w[update] })
 

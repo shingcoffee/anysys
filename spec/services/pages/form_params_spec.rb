@@ -58,6 +58,20 @@ RSpec.describe Pages::FormParams do
       expect(result).not_to have_key("entity")
     end
 
+    it "accepts nothing on a page that places only a heading" do
+      heading = PageTemplateApplier::LayoutElementBuilder.section_header("Review and pay")
+      confirm_page = Current.set(customer: customer) do
+        create(:page, :for_member, customer: customer, entity: entity, configuration: {
+          metadata: { entity_id: entity.id, entity_name: entity.name },
+          pages: [{ id: "page_1", order: 1, fields: [heading] }]
+        }.to_json)
+      end
+
+      result = described_class.permit(page: confirm_page, entity: entity, params: params_hash(entity: { name: "Forged" }), audience: "member")
+
+      expect(result).to eq({})
+    end
+
     it "applies RulesEngine hidden-field filtering and calculations" do
       engine = instance_double(
         Pages::RulesEngine,

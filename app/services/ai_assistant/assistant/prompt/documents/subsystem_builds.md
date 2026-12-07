@@ -10,6 +10,10 @@ conversation is the requirements brief.
   (no seats left, a duplicate request, a failed payment, a cancellation). Write these down as
   `scenarios`, each with its normal `steps` and its `exceptions`, and the limits, calculations and
   who-may-do-what as `rules`. Cover what the business needs even where the admin didn't spell it out.
+- Write each scenario as one person's whole task, the way they would tell it: everything they do
+  in one go, start to finish (a shopper's purchase: choose items, give the delivery address, pay),
+  not one scenario per screen. What someone else does next, or what happens on a later day, is its
+  own scenario; so is coming back to finish something left part-way.
 - Ask the admin, in one clarifying round, only what changes the system and you can't decide
   sensibly yourself: whether the people it serves sign in and how their accounts are made, who
   approves what, whether and when they pay, and the email addresses or web addresses to use.

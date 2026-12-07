@@ -94,7 +94,7 @@ class PageContentGenerator
 
     has_inputs = pages_config.any? { |p| page_has_input_fields?(p) }
 
-    content = if !has_inputs
+    content = if !has_inputs && !confirmation?(settings)
                 generate_content_only(pages_config)
     elsif presentation == :entry
                 generate_entry_form(pages_config, settings)
@@ -120,6 +120,12 @@ class PageContentGenerator
         f["property_type"] != "layout"
       end
     end
+  end
+
+  # A page that only takes updates is a form even when it asks for nothing:
+  # submitting it confirms the record a journey step edits.
+  def confirmation?(settings)
+    Array(settings["modes"]).map(&:to_s) == %w[update]
   end
 
   def columns_have_inputs?(column_field)

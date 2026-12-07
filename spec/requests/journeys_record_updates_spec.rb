@@ -229,4 +229,48 @@ RSpec.describe "Journeys that edit the record they start from", type: :request d
       expect(response).not_to have_http_status(:see_other)
     end
   end
+
+  describe "a member confirming their approved application on a page that asks for nothing" do
+    let!(:approved) { application(own_applicant, "Approved") }
+    let!(:confirm_page) do
+      journey_page(application_entity, action_key: "application_confirm", name: "Confirm",
+                                        fields: [PageTemplateApplier::LayoutElementBuilder.section_header("Confirm your application")],
+                                        form_settings: { modes: ["update"] }, audience_admin: false, audience_member: true)
+    end
+    let!(:confirm) { record_journey("confirm", "Confirm application", "Approved", "application_confirm", audience_admin: false, audience_member: true) }
+
+    before do
+      sign_out admin
+      sign_in member
+    end
+
+    it "shows its heading with a submit button, and finishes the run on submit without changing the record" do
+      post member_start_path(approved, "confirm")
+      token = token_of(response.location)
+      follow_redirect!
+
+      expect(doc.at_css("form[action*='entry_id=#{approved.id}'] button[type='submit']")).to be_present
+      expect(response.body).to include("Confirm your application")
+
+      expect do
+        post submit_path(confirm_page, entry_id: approved.id), params: { _run: token }
+      end.not_to change(EntityEntry, :count)
+
+      expect(approved.reload.data_json).to include("status" => "Approved", "title" => "Grant")
+      expect(response).to redirect_to(member_record_path(approved))
+      expect(run_for(token)).to be_completed
+    end
+
+    it "ignores fields posted to it, since it places none" do
+      post member_start_path(approved, "confirm")
+      token = token_of(response.location)
+
+      post submit_path(confirm_page, entry_id: approved.id),
+           params: { _run: token, entity: { title: "Forged", status: "Draft", note: "Sneaked in" } }
+
+      expect(approved.reload.data_json).to include("status" => "Approved", "title" => "Grant")
+      expect(approved.data_json).not_to have_key("note")
+      expect(run_for(token)).to be_completed
+    end
+  end
 end

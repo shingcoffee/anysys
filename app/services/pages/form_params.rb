@@ -200,10 +200,16 @@ module Pages
 
     def primary_fields = @primary_fields ||= fields.select { |field| self.class.primary_field?(field) }
 
+    def places_anything?
+      config = @page.configuration_json
+      config.is_a?(Hash) && Array(config["pages"]).grep(Hash).any? { |step| Array(step["fields"]).any? }
+    end
+
     # The page entity's attributes this audience may set here: every writable
-    # one, or only those the page places when it places any.
+    # one, or only those the page places when it places any. A page that
+    # places only headings asks for nothing, so it accepts nothing.
     def primary_schema
-      @primary_schema ||= if fields.empty?
+      @primary_schema ||= if fields.empty? && !places_anything?
         writable_schema(@entity)
       else
         writable_schema(@entity).select do |attr|

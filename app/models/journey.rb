@@ -2,7 +2,8 @@
 
 # A guided sequence of pages for one customer, built by the platform owner
 # inside one of the customer's domains. Steps point at page action keys, so
-# each audience gets its own page.
+# each audience gets its own page. `position` orders a domain's journeys the
+# way the business runs them; one saved without it joins the end of its domain.
 class Journey < ApplicationRecord
   include JsonSerializable
 
@@ -18,9 +19,11 @@ class Journey < ApplicationRecord
   validates :name, presence: true, length: { maximum: 120 }
   validates :key, format: { with: PageVisibility::ACTION_KEY }, uniqueness: { scope: :customer_id }
   validate :audience_present
+  before_save :append_to_domain, if: -> { entity_domain_id_changed? && !position_changed? }
 
   scope :for_customer, ->(customer_id) { where(customer_id: customer_id) }
   scope :by_name, -> { order(Arel.sql("LOWER(journeys.name)"), :id) }
+  scope :in_order, -> { order(:position, :id) }
   scope :starting_on, ->(action_key) { where("json_extract(journeys.definition, '$.steps[0].action_key') = ?", action_key.to_s) }
   # Started from an existing record of the entity (a record start step);
   # `action_key` narrows to the page the journey opens first.
@@ -50,6 +53,10 @@ class Journey < ApplicationRecord
   end
 
   private
+
+  def append_to_domain
+    self.position = Journey.where(customer_id: customer_id, entity_domain_id: entity_domain_id).where.not(id: id).maximum(:position).to_i + 1
+  end
 
   def audience_present
     errors.add(:base, I18n.t("journeys.launch.errors.audiences_blank")) if visible_audiences.empty?

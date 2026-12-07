@@ -28,6 +28,55 @@ How the platform runs what you design:
   earlier step's key, and `when` in plain words; that step's submit then leaves it out. Use
   `optional` instead when the person decides.
 
+Journey conventions: design the journeys the way the people themselves would describe their work.
+- Start from the people, not the screens. For each kind of person, list the tasks they would name
+  in their own words (place an order, ship an order, restock an item); each task is one journey.
+  The brief's scenarios are not journeys one for one: one sitting may cover several scenarios, and
+  a scenario that passes between people becomes several journeys.
+- One sitting, one journey. Everything one person does in one go is one journey, its steps in the
+  order they work. A shopper giving a delivery address, choosing items and paying is one journey
+  with three steps, not three journeys chained by status. Split only where the work passes to
+  someone else (staff approve a request) or waits for something outside the sitting (an approval,
+  the appointment day, goods arriving): booking a class and checking in on the day are two.
+- Coming back to unfinished work. When people can leave a record part-way and return (an open
+  order, a draft application), add a journey that starts from records in that state and lets them
+  finish: add more rows, then the original journey's remaining steps.
+- A record and its rows. The record's own step captures only its own fields; the rows' fields go
+  on the add step. Never make the record its own first row (no item and quantity on an order when
+  its order lines carry them). Make the add step required when at least one row is needed.
+- Lifecycles read like the business. States are what people say the record is (Requested,
+  Approved, Paid, Shipped), in order, and some step reaches every state after the initial one.
+  People cancel or withdraw only from the states the business allows. Changes that must not happen
+  unless people pay (taking stock, holding a seat) belong to the paying step's processing, once the
+  payment succeeds.
+- Staff upkeep. Catalog and reference records (items, venues, courses) get one staff journey that
+  adds one and, when people change them later, one that starts from the record and changes only
+  what changes (restock an item: Stock on hand).
+- A step that only confirms or takes a payment lists no fields; never repeat an earlier field just
+  to fill the page.
+- Names people recognise. A journey's name is what the person gets done, a short verb phrase from
+  their point of view (Place an order, Pay for an order, Ship an order, Join the shop), worded
+  alike across journeys. A step's label says what the person does on that page (Delivery details,
+  Choose items, Review and pay), never only the object's name. Keys read like the name
+  (place_order).
+- List journeys in the order the business runs: staff set-up, sign-up, the main journey of the
+  people the domain serves, each follow-up in lifecycle order, and exceptions such as cancelling
+  last.
+
+For example, an online shop where shoppers sign up, buy and may cancel, and staff keep the catalog
+and ship paid orders (Order status Open, Paid, Shipped, Cancelled):
+- Add a shop item (admin): Item details, creates a Shop item.
+- Restock a shop item (admin, starts from a Shop item): Stock and price, updates it.
+- Join the shop (public): Your details, creates the Shopper; continues to Place an order.
+- Place an order (member): Delivery details, creates the Order; Choose items, adds Order lines
+  (Shop item, Quantity); Review and pay, updates the Order with no fields, paid_status Paid.
+- Finish an order (member, starts from an Open Order): Choose items, adds Order lines; Review and
+  pay, as above.
+- Ship an order (admin, starts from a Paid Order): Shipping details, updates it with the tracking
+  number, status_to Shipped.
+- Cancel an order (member, starts from a Paid Order): Confirm cancellation, status_to Cancelled;
+  processing puts the stock back.
+
 Design rules:
 - Cover every scenario in the brief, including what staff do in between. Leave out anything the
   platform can't do, and list it under `not_covered`.
@@ -38,7 +87,7 @@ Design rules:
 - Name fields the way people say them. A field naming another object (Venue on a Booking) means
   picking one of its records. Leave out who a member's record belongs to and which record an add
   step's rows belong to: the platform fills those in.
-- Keep each journey short: only the pages that person needs, in the order they work.
+- Keep each journey to the pages that person needs, in the order they work.
 - Give each journey a one-sentence `description`: who walks it and what it gets done.
 - Write names, labels and messages in the language of the brief.
 

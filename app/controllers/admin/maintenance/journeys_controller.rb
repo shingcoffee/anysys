@@ -14,7 +14,7 @@ module Admin
         @tab_counts = ::EntityDomains::ResourceCounts.call(customer_id: current_customer_id)
         @sections = ::EntityDomains::JourneyLayout.call(
           customer_id: current_customer_id,
-          journeys: Journey.for_customer(current_customer_id).includes(:entity_domain).by_name.to_a
+          journeys: Journey.for_customer(current_customer_id).includes(:entity_domain).in_order.to_a
         )
       end
 

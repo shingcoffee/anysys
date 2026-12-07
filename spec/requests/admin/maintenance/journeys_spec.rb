@@ -119,6 +119,16 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
       expect(response.body).not_to include("Someone else's")
     end
 
+    it "lists a domain's journeys in the order the business runs them, not by name" do
+      create(:journey, customer: customer, entity_domain: journey_domain, name: "Ship an order", position: 3)
+      create(:journey, customer: customer, entity_domain: journey_domain, name: "Join the shop", position: 1)
+      create(:journey, customer: customer, entity_domain: journey_domain, name: "Place an order", position: 2)
+
+      get workspace_path(journey_domain)
+
+      expect(response.body.scan(/Join the shop|Place an order|Ship an order/).uniq).to eq(["Join the shop", "Place an order", "Ship an order"])
+    end
+
     it "still renders the grouped workspace when view=table" do
       create(:journey, customer: customer, entity_domain: journey_domain, name: "Enrolment")
 

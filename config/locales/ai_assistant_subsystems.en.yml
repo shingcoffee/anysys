@@ -43,6 +43,12 @@ en:
           create: "%{label}: creates a %{record} (%{fields})"
           add: "%{label}: adds %{record} rows (%{fields})"
           update: "%{label}: changes the %{record} (%{fields})"
+        steps_confirm: "%{label}: confirms the %{record}"
+        with_move: "%{step}, %{move}"
+        moves:
+          to: "then it is %{state}"
+          picks: "the person picks one of %{states}"
+          paid: "takes payment, then it is %{state}"
         starts: "Starts from a %{record} that is %{states}"
         starts_any: "Starts from any %{record}"
         statuses: "Statuses:"

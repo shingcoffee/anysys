@@ -205,9 +205,12 @@ module Pages
       attribute&.dig("name").presence || slug
     end
 
+    # A new record starts what the form leaves off at the definition's
+    # default (FormParams#starting_values), so an attribute with one is filled.
     def own_field_errors(entity, audiences)
       present = slugs(@page.input_fields.reject { |field| PRIMARY_EXCLUDED_SOURCES.include?(field["source"].to_s) })
-      missing_required(entity, audiences, present) do |attribute, audience|
+      defaulted = Entities::AttributeDefaults.call(entity, Array(entity.property_schema_json).grep(Hash).map { |attribute| attribute["name_slug"] })
+      missing_required(entity, audiences, present + defaulted.compact_blank.keys) do |attribute, audience|
         message(:required_field_missing, field: attribute_name(attribute), audience: audience_name(audience))
       end
     end
@@ -367,7 +370,7 @@ module Pages
     end
 
     # The contract's rule: a presence or acceptance validator that applies to
-    # the audience. Defaults don't count, because submissions don't apply them.
+    # the audience.
     def required_for?(attribute, audience)
       return false if attribute["name_slug"].blank? || derived?(attribute)
 

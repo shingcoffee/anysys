@@ -12,6 +12,12 @@ module Journeys
     IDENTITY_HTML_TYPES = { "email" => "email" }.freeze
     LAYOUT_TYPES = %w[columns].freeze
 
+    # How one page's fields are cut down from the entity's template.
+    Shaping = Data.define(:input, :drop, :keep, :choices, :pickers) do
+      def initialize(input:, drop:, keep:, choices:, pickers: {}) = super
+      def idle? = pickers.empty? && drop.empty? && keep.nil? && choices.empty?
+    end
+
     attr_reader :errors
 
     def initialize(customer:, errors: [])
@@ -30,8 +36,13 @@ module Journeys
 
     # A new launched page. +only+: the attribute slugs to keep, in the
     # template's order (nil keeps them all). +modes+: create and/or update.
-    def create(entity, base, audience, name: nil, inputs: [], drop: [], only: nil, modes: %w[create], signup: nil, success_message: nil)
-      page = new_page(entity, admin_form: audience == ADMIN && inputs.empty? && signup.nil? && only.nil? && modes == %w[create])
+    # +heading+: a section heading opening the form, which a page that only
+    # confirms needs, since a page launches only with something on it.
+    # +choices+: { slug => option values } a choice field offers here; the
+    # person must pick one of them.
+    def create(entity, base, audience, name: nil, inputs: [], drop: [], only: nil, modes: %w[create], signup: nil, success_message: nil,
+               heading: nil, choices: {})
+      page = new_page(entity, admin_form: audience == ADMIN && inputs.empty? && signup.nil? && only.nil? && modes == %w[create] && choices.empty?)
       return unless page
 
       config = page.configuration_json
@@ -39,7 +50,9 @@ module Journeys
       settings["modes"] = modes
       settings["inputs"] = inputs if inputs.any?
       settings["success_message"] = success_message if success_message.present?
-      config = shape_fields(config.merge("form_settings" => settings), entity, inputs.first, drop, only)
+      shaping = Shaping.new(input: inputs.first, drop: drop, keep: only&.map(&:to_s), choices: choices.transform_keys(&:to_s))
+      config = shape_fields(config.merge("form_settings" => settings), entity, shaping)
+      config = with_heading(config, heading) if heading.present?
       page.configuration_json = signup ? with_identity_fields(config) : config
       page.flowchart = signup || page.flowchart || Flowcharts::DefaultPageFlowchart.for_customer(@customer)
       page.action_key = Pages::ActionKeys.unique(base, customer_id: @customer.id)
@@ -74,28 +87,28 @@ module Journeys
 
     # A bridge stores its declaring participant as a bare id; choosing it
     # needs the labelled dropdown the record page uses (BridgeParticipants).
-    def shape_fields(config, entity, input, drop, only)
-      pickers = entity.bridge_entity? ? picker_options(entity, input) : {}
-      return config if pickers.empty? && drop.empty? && only.nil?
+    def shape_fields(config, entity, shaping)
+      shaping = shaping.with(pickers: entity.bridge_entity? ? picker_options(entity, shaping.input) : {})
+      return config if shaping.idle?
 
-      keep = only&.map(&:to_s)
       config.merge("pages" => Array(config["pages"]).map do |step|
-        step.is_a?(Hash) ? step.merge("fields" => shape(Array(step["fields"]), pickers, drop, keep)) : step
+        step.is_a?(Hash) ? step.merge("fields" => shape(Array(step["fields"]), shaping)) : step
       end)
     end
 
-    def shape(fields, pickers, drop, keep)
+    def shape(fields, shaping)
       fields.filter_map do |field|
         next field unless field.is_a?(Hash)
         if LAYOUT_TYPES.include?(field["field_type"])
-          next field.merge("columns" => Array(field["columns"]).map { |column| shape_column(column, pickers, drop, keep) })
+          next field.merge("columns" => Array(field["columns"]).map { |column| shape_column(column, shaping) })
         end
 
         slug = field["property_slug"].to_s
         next field if slug.empty?
-        next if drop.include?(slug) || (keep && !keep.include?(slug))
+        next if shaping.drop.include?(slug) || (shaping.keep && !shaping.keep.include?(slug))
+        next narrowed(field, shaping.choices[slug]) if shaping.choices.key?(slug)
 
-        options = pickers[slug]
+        options = shaping.pickers[slug]
         next field unless options
 
         field.merge("field_type" => "select", "html_type" => "select", "dynamic_options" => options,
@@ -103,16 +116,30 @@ module Journeys
       end
     end
 
-    def shape_column(column, pickers, drop, keep)
-      column.is_a?(Hash) ? column.merge("fields" => shape(Array(column["fields"]), pickers, drop, keep)) : column
+    def shape_column(column, shaping)
+      column.is_a?(Hash) ? column.merge("fields" => shape(Array(column["fields"]), shaping)) : column
+    end
+
+    def narrowed(field, values)
+      allowed = Array(values).map(&:to_s)
+      options = Array(field["options"]).grep(Hash).select { |option| allowed.include?(option["value"].presence || option["label"].to_s) }
+      field.merge("options" => options, "required" => true)
     end
 
     # The account's name and email open the form, as the page editor's
     # identity fields: register_member creates the member from them.
     def with_identity_fields(config)
+      prepend_fields(config, People::IDENTITY_KEYS.map { |key| identity_field(key) })
+    end
+
+    def with_heading(config, heading)
+      prepend_fields(config, [PageTemplateApplier::LayoutElementBuilder.section_header(heading)])
+    end
+
+    def prepend_fields(config, leading)
       pages = Array(config["pages"]).dup
       first = pages.first.is_a?(Hash) ? pages.first : { "id" => "page_1", "order" => 1, "fields" => [] }
-      fields = People::IDENTITY_KEYS.map { |key| identity_field(key) } + Array(first["fields"])
+      fields = leading + Array(first["fields"])
       pages[0] = first.merge("fields" => fields.each_with_index.map { |field, index| field.is_a?(Hash) ? field.merge("order" => index) : field })
       config.merge("pages" => pages)
     end

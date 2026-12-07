@@ -29,9 +29,7 @@ module AiAssistant
 
       def summary(flows, name:)
         lines = flows.journeys.map do |journey|
-          steps = flows.steps(journey).each_with_index.map do |step, index|
-            "#{index + 1}. #{t("steps.#{step['kind']}", label: step['label'], record: step['object'], fields: Array(step['fields']).join(t('separator')))}"
-          end
+          steps = flows.steps(journey).each_with_index.map { |step, index| "#{index + 1}. #{step_line(step)}" }
           ["**#{journey['name']}** (#{t("audiences.#{flows.audience(journey)}")})", starts(flows, journey), *steps].compact.join("\n")
         end
         statuses = flows.objects.filter_map do |object|
@@ -42,6 +40,28 @@ module AiAssistant
           t("intro", name: name), *lines, (statuses.any? ? [t("statuses"), *statuses].join("\n") : nil),
           (flows.not_covered.any? ? [t("not_covered"), *flows.not_covered.map { |item| "- #{item}" }].join("\n") : nil)
         )
+      end
+
+      def step_line(step)
+        fields = Array(step["fields"])
+        line =
+          if fields.any?
+            t("steps.#{step['kind']}", label: step["label"], record: step["object"], fields: fields.join(t("separator")))
+          else
+            t("steps_confirm", label: step["label"], record: step["object"])
+          end
+        move = status_move(step)
+        move ? t("with_move", step: line, move: move) : line
+      end
+
+      def status_move(step)
+        if step["paid_status"].present?
+          t("moves.paid", state: step["paid_status"])
+        elsif Array(step["status_choices"]).any?
+          t("moves.picks", states: step["status_choices"].join(t("separator")))
+        elsif step["status_to"].present?
+          t("moves.to", state: step["status_to"])
+        end
       end
 
       def starts(flows, journey)

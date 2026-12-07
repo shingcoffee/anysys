@@ -107,7 +107,9 @@ module AiAssistant
       def next_line(following)
         return "This is the journey's last page." unless following
 
-        "Next page: \"#{following['label']}\", which #{phrase(following)} and shows #{Array(following['fields']).join(', ')}. " \
+        fields = Array(following["fields"])
+        shows = fields.any? ? "shows #{fields.join(', ')}" : "only asks the person to confirm"
+        "Next page: \"#{following['label']}\", which #{phrase(following)} and #{shows}. " \
           "The records this page saves are carried to it automatically, so save everything it needs."
       end
 

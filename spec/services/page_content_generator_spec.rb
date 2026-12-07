@@ -1019,6 +1019,14 @@ RSpec.describe PageContentGenerator do
       expect(result).to include("render FormFields::ContentComponent")
       expect(result).not_to include("render FormFields::FormComponent")
     end
+
+    it "keeps the form on a page that only takes updates, so it confirms the edited record" do
+      configuration["form_settings"] = { "modes" => ["update"] }
+      result = described_class.new(page).generate
+
+      expect(result).to include("render FormFields::FormComponent")
+      expect(result).not_to include("render FormFields::ContentComponent")
+    end
   end
 
   describe "#generate wizard with preview_active_page (lines 166-168)" do

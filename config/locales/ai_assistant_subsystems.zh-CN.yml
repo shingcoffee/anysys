@@ -43,6 +43,12 @@ zh-CN:
           create: "%{label}：新建%{record}（%{fields}）"
           add: "%{label}：添加%{record}条目（%{fields}）"
           update: "%{label}：修改%{record}（%{fields}）"
+        steps_confirm: "%{label}：确认%{record}"
+        with_move: "%{step}，%{move}"
+        moves:
+          to: "随后变为%{state}"
+          picks: "由填写人从%{states}中选择"
+          paid: "收款后变为%{state}"
         starts: "从状态为 %{states} 的%{record}开始"
         starts_any: "从任意%{record}开始"
         statuses: "状态："

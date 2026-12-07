@@ -9,11 +9,19 @@ module AiAssistant
     # - create steps get a create page, add steps a repeatable page locking
     #   the parent record in, update steps a page editing the record an
     #   earlier step holds; each page shows the step's fields plus whatever
-    #   else a new record requires, without the member's owner reference;
+    #   else a new record requires and has no default for (so a status
+    #   starts at its initial state), without the member's owner reference;
+    # - a status the step lets the person pick offers only its choices;
     # - a step with a skip rule is one an earlier step's processing may leave
     #   out (the processing itself carries the rule, ProcessingBrief);
+    # - an update step that only confirms or takes a payment gets a page
+    #   headed by the step's label, with no fields;
     # - a public sign-up page carries the account fields and the sign-up
     #   processing, and finishes on the member journey it continues to.
+    # A key another domain's journey already has is prefixed with this
+    # domain's name, so start addresses stay readable; the journey's pages
+    # are named after the key it gets. Journeys line up in the flows' order,
+    # after the ones the domain already had.
     # Runs under the customer lock in one transaction, so a failure leaves no
     # stray pages.
     class AssembleJourney
@@ -24,6 +32,10 @@ module AiAssistant
       KINDS = { "create" => "create", "add" => "relate", "update" => "update" }.freeze
       PUBLIC = EntityAttributeAudience::PUBLIC
       ADMIN = EntityAttributeAudience::ADMIN
+      # Flows journey keys are at most 40 characters; room is left for a
+      # step key and a numbering suffix within PageVisibility::ACTION_KEY.
+      KEY_LENGTH = 40
+      PAGE_KEY_LENGTH = 59
 
       def self.call(...) = new(...).call
 
@@ -66,7 +78,7 @@ module AiAssistant
         definition = { "steps" => [*opening, *rows, finish(rows)] }
         journey = Journey.create!(
           customer: @customer, entity_domain: @domain, status: :draft, visible_audiences: [audience],
-          key: unique_key(@journey["key"]), name: @journey["name"].to_s.first(120),
+          key: journey_key, name: @journey["name"].to_s.first(120), position: position,
           description: @journey["description"].to_s.squish.presence, definition: definition.to_json
         )
         Result.new(ok: true, journey: journey, pages: @pages, first_action_key: rows.first["action_key"], errors: [])
@@ -136,12 +148,23 @@ module AiAssistant
           return
         end
 
+        only = kept(step, entity, inputs)
         @factory.create(
-          entity, "#{@journey['key']}_#{step['key']}", audience,
-          name: "#{@journey['name']}: #{step['label']}", inputs: inputs, drop: drops(entity), only: kept(step, entity, inputs),
+          entity, "#{journey_key}_#{step['key']}".first(PAGE_KEY_LENGTH).delete_suffix("_"), audience,
+          name: "#{@journey['name']}: #{step['label']}", inputs: inputs, drop: drops(entity), only: only,
           modes: step["kind"] == "update" ? %w[update] : %w[create], signup: signup,
-          success_message: last ? @journey["finish_message"].presence : nil
+          success_message: last ? @journey["finish_message"].presence : nil,
+          heading: only.empty? ? step["label"].to_s.squish.presence : nil, choices: status_choices(step, entity)
         )
+      end
+
+      def status_choices(step, entity)
+        status = @flows.status(@flows.object(step["object"]))
+        picks = Array(step["status_choices"])
+        return {} if status.nil? || picks.empty?
+
+        attribute = attribute_of(entity, status["field"]) or return {}
+        { attribute["name_slug"].to_s => picks.filter_map { |state| option_value(attribute, state) } }
       end
 
       def signup_flowchart
@@ -173,7 +196,9 @@ module AiAssistant
       end
 
       # The step's fields, the locked input, and on a new record every other
-      # field this audience must fill in.
+      # field this audience must fill in. A new record starts what the page
+      # leaves off at its default, so a required field with one (a status at
+      # its initial state) is asked for only when the step names it.
       def kept(step, entity, inputs)
         named = Array(step["fields"]).filter_map { |name| attribute_of(entity, name)&.dig("name_slug") }
         required = step["kind"] == "update" ? [] : required_slugs(entity, step)
@@ -182,12 +207,21 @@ module AiAssistant
 
       def required_slugs(entity, step)
         system = Array(step["system_fields"]).filter_map { |name| attribute_of(entity, name)&.dig("name_slug") }
+        defaulted = Entities::AttributeDefaults.call(entity, schema(entity).map { |attribute| attribute["name_slug"] }).compact_blank.keys
         schema(entity).filter_map do |attribute|
           next unless Array(attribute["validators"]).any? { |validator| validator.is_a?(Hash) && validator["type"] == "presence" }
           next unless EntityAttributeAudience.editable_by?(attribute, audience)
 
-          attribute["name_slug"] unless system.include?(attribute["name_slug"]) || attribute["owner"] == true
+          slug = attribute["name_slug"]
+          slug unless system.include?(slug) || defaulted.include?(slug.to_s) || attribute["owner"] == true
         end
+      end
+
+      # After the domain's journeys from before this build, in the flows' order.
+      def position
+        built = @built.values.filter_map { |row| row["id"] if row.is_a?(Hash) }
+        before = Journey.where(customer_id: @customer.id, entity_domain_id: @domain.id).where.not(id: built).maximum(:position).to_i
+        before + @flows.journeys.index { |row| row["key"].to_s == @journey["key"].to_s }.to_i + 1
       end
 
       def finish(rows)
@@ -210,6 +244,21 @@ module AiAssistant
       def option_value(attribute, state)
         option = Array(attribute.dig("config", "options")).grep(Hash).find { |row| [row["value"], row["label"]].any? { |text| Flows.same?(text, state) } }
         option && Entities::Lifecycle.option_value(option)
+      end
+
+      def journey_key
+        @journey_key ||= begin
+          base = @journey["key"].to_s
+          owner = Journey.where(customer_id: @customer.id).find_by(key: base)
+          base = domain_key(base) if owner && owner.entity_domain_id != @domain.id
+          unique_key(base)
+        end
+      end
+
+      def domain_key(base)
+        room = KEY_LENGTH - base.size - 1
+        prefix = room.positive? ? SectionSlug.for(@domain.name).first(room).delete_suffix("_") : ""
+        prefix.match?(/\A[a-z][a-z0-9_]{2,}\z/) ? "#{prefix}_#{base}" : base
       end
 
       def unique_key(base)
