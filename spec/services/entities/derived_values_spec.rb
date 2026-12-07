@@ -9,7 +9,7 @@ RSpec.describe Entities::DerivedValues do
   let!(:bridge) do
     create(:entity, name: "assoc_student_class", customer: customer, category: :bridge, property_schema: [
       { "name" => "Student", "name_slug" => "student", "type" => "EntityReference", "entity_id" => student.id.to_s },
-      { "name" => "Class", "name_slug" => "class", "type" => "EntityReference", "entity_id" => klass.id.to_s },
+      { "name" => "Class", "name_slug" => "class_ref", "type" => "EntityReference", "entity_id" => klass.id.to_s },
       { "name" => "Score", "name_slug" => "score", "type" => "Float", "html_type" => "number" }
     ].to_json)
   end
@@ -20,7 +20,7 @@ RSpec.describe Entities::DerivedValues do
 
   def enroll(pupil_id, score:, owner: customer)
     create(:entity_entry, entity: bridge, customer: owner,
-                          data: { "student" => pupil_id, "class" => math.id.to_s, "score" => score.to_s }.to_json)
+                          data: { "student" => pupil_id, "class_ref" => math.id.to_s, "score" => score.to_s }.to_json)
   end
 
   def computed(slug, function, source_slug: "score")

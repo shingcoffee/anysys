@@ -1,6 +1,6 @@
 # Tool and equipment rental — generated sub-system audit
 
-Findings from simulating a hire desk (catalog types + serialized units, reserve dates, deposit, pickup/return, overlap refuse) on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating a hire desk (catalog types + serialized units, reserve dates, deposit, pickup/return, overlap refuse) on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner). Playwright logged in as owner `lingercoffee@gmail.com` and newly joined members `renter.a.1796391374528@example.com` / `renter.b.1796391374528@example.com` (SKIP_AUTH is **off**; member sessions are real members).
 - First attempt: conversation `/81721200/admin/assistant?conversation=12` — **no build**. Two assistant replies failed (*“The assistant could not produce a valid reply. Try again.”*). `generate.mjs` does not send a third brief on the same conversation.
@@ -10,11 +10,15 @@ Retry with distinct record names is conversation 16 — append-only; the first-a
 
 ## Double-check conclusion
 
-True underlying defects: **P05** (request/confirm/check-out pages live on Save page record; overlapping hires persist because DefaultPageFlowchart has no refuse), **P07** (full status pickers on create/confirm).
+True underlying defects: **P05** (request/confirm pages live on Save page record; overlapping hires persist because DefaultPageFlowchart has no refuse), **P07 `status_choices`** (confirm still shows the full six-state enum), **journey `when` chrome-only** (check-out/in `?page=` ignores Deposit paid / Checked out).
 
-Not schema: empty first chat (**P15**, 1), join finish (**P11**, 4), start URL 404s (**P03**/**P04**, 6), Payments/email (**P13**, 8 / 11), cart-like caps (**P12**/**P19**, 5), seeded member ≠ Renter (**P02 as-designed**, 12), locked select without a run (**P09**, 15). Finding 16 is **not** P06 — no loop JSON was authored (inn 1 is the real `loop_body_escape` hit).
+Not schema: empty first chat (**P15**); catalog/unit status on create (**generated** — `system_fields` + no presence); early pickup as `deadline_breached` (**generated** — compare `now < pickup_date`); pay identity fields listed in `fields` (**generated**); join finish (**P11**); start URL 404s (**P03**/**P04**); Payments/email (**P13**); 9th journey cancel/refund (**gap**); seeded member ≠ Renter (**P02 as-designed**). Finding 16 is **not** P06 — no loop JSON was authored.
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor; `[as-designed]` specified behavior.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor; `[as-designed]` specified behavior.
+
+## Generated-artifact remediations (2026-12-05)
+
+Request **58**, confirm **59**, pay **60** (new; not `#46`), checkout **61**, catalog **62**, units **63**. Journeys `request_hire` and `confirm_hire` launched. Overlapping TAG-A and Maintenance TAG-C refuse. Confirm has no six-state picker. Early pickup is `now < pickup_date`. Catalog/unit create omit status (default Active/Available). Journey `when` chrome-only still **schema**. P03/P04/P11/P13 Payments off / 9th journey unchanged.
 
 ## Expected real-world cases
 
@@ -184,7 +188,7 @@ Flash: *“Your hire reservation has been submitted. Hire staff will confirm if 
 
 ### Retry findings
 
-### 2. [schema] Request and confirm processing never wrote
+### 2. [pipeline] Request and confirm processing never wrote; [schema] pages stayed Save page record
 
 Build report: empty Cursor reply on those two needs (`extraction_invalid` wording). Journeys stayed **draft** (`/journeys/request_hire` and `/journeys/confirm_hire` 404). Pages 86/87 launched on **Save page record** anyway. Overlap, unavailable-unit, and `hire@rental.example` have no bound graph. Pay / check-out / check-in **did** write.
 
@@ -296,7 +300,7 @@ Flowchart 46 does take payment (not merely Save page record). Page 88 fields are
 - Why this primitive produced this generated-subsystem failure: deposit/pay cannot complete, so checkout’s `when: Deposit paid` never becomes true. Underpayment is inexpressible. The build still bound and launched the pay journey.
 - Refactor direction: a payment step that cannot bind credentials must block launch (or stay draft). Keep an amount field if underpayment is a rule. Decide-then-persist.
 
-### 9. [schema] Checkout cannot move Confirmed → Checked out
+### 9. [generated] Checkout cannot move Confirmed → Checked out
 
 Owner started checkout via `?page=89` on Confirmed `#49` (RecordStarts hid the button because status is not Deposit paid). Flowchart `#47` `transition_state` target Checked out. `Entries::Save` applies `Entities::Lifecycle`. Browser: *“Cannot move from Confirmed to Checked out.”* Unit stayed Available. Check-in `?page=90` then refused *“This hire unit is not checked out, so it cannot be returned.”*
 
@@ -312,7 +316,7 @@ Owner started checkout via `?page=89` on Confirmed `#49` (RecordStarts hid the b
 - Why this primitive produced this generated-subsystem failure: AuthorEntities allowed only system Confirmed → Deposit paid and admin Deposit paid → Checked out. Payments never wrote Deposit paid (finding 8). Opening the launched checkout page anyway hits the lifecycle. Pickup/return never ran.
 - Refactor direction: do not expose checkout/return pages while the reservation is not in the `when` status; or keep those pages unlaunched until the prior handoff can succeed.
 
-### 10. [gap] “Early pickup” is `deadline_breached` (now **after** pickup date)
+### 10. [generated] “Early pickup” is `deadline_breached` (now **after** pickup date)
 
 Flowchart `#47`: `deadline_check` on `model.pickup_date`, `behaviorOnBreach: mark`, then refuse when `deadline_breached` is true with message *“Pickup is not allowed before the pickup date.”* Runtime: `deadline_breached` is true when **now is after deadline + grace**. A future pickup would not refuse; a past pickup date (our `#49` is 2026-12-04, server Friday afternoon UTC) would refuse as “early.” Browser never reached that decision because lifecycle failed first.
 
@@ -349,7 +353,7 @@ Request need: email the hire desk the renter, unit, and dates. Confirm/pay/check
 - Why this primitive produced this generated-subsystem failure: login (User + member role) is not the person record. Overlap probes on the seeded member never reached Save page record. Joined renters 47/48 did.
 - Refactor direction: keep the person entry as the owner; do not treat every member-role user as every person entity. (Working as designed for join; surprising for a tenant that already had members.)
 
-### 13. [schema] Catalog status and unit status are full pickers on create
+### 13. [generated] Catalog status and unit status are full pickers on create
 
 Page 91 fields include **Catalog status** (Active / Inactive / Discontinued) because it is presence-required. Page 92/93 include **Unit status**; owner created TAG-C as Maintenance on the add-unit sitting, and a renter then reserved it. Request create correctly omits Reservation status (member `editable: false`).
 
@@ -369,7 +373,7 @@ Page 91 fields include **Catalog status** (Active / Inactive / Discontinued) bec
 - Why this primitive produced this generated-subsystem failure: staff can run checkout/return graphs on the wrong lifecycle state. Draft confirm is the same hole (finding 7).
 - Refactor direction: refuse submit (or unlaunch) while the page is opened outside a run whose `when` admits the record.
 
-### 15. [by-design] Pay hire_unit is still a free select during a journey run
+### 15. [generated] Pay hire_unit is still a free select during a journey run
 
 Pay from `#49` opened `/member/pages/88?entry=49&run=…` (“Pay the deposit Step 1 of 1”) and still listed TAG-A / TAG-B / TAG-C as a required Hire unit select. Pickup/return dates were editable. The reservation is the record being updated; `form_settings.inputs` are only set on relate steps.
 
@@ -402,20 +406,21 @@ Inn confirm (`docs/subsystem-audit/2026-12-04/independent-inn.md` finding 1) aut
 | --- | --- | --- |
 | 1 | P15 | **Pipeline** — empty assistant replies, no build. Not schema. |
 | 2 | P15, P05 | Unwritten request/confirm is **pipeline**; live pages are **P05 true**. |
-| 3, 14 | P05, P18 | Overlap **persists** because DefaultPageFlowchart has no refuse (**P05 true**). Reservation type is **missing**. |
+| 3, 14 | P05, P18 | Overlap **persists** because DefaultPageFlowchart has no refuse (**P05 true**). Exclusive dates are **generated** (`query_models`). Journey `when` chrome-only is **schema** (14). |
 | 4 | P11 | **By-design** join finish onto a draft member page. |
-| 5 | P12, P19 | **Missing** sittings / cart-like header+repeat. |
+| 5 | P12, P19 | **Gap** 9th journey (cancel/refund). Catalog restock is **generated** if a slot is freed. |
 | 6 | P03, P04 | **By-design**. |
-| 7, 13 | P07 | **True** full status pickers on create/confirm. |
-| 8 | P13, P08 | Payments **missing**/needs_setup. P08 is **shape**. |
-| 9 | P08 | **Shape** plus P05 — checkout cannot `transition_state` on Save page record. |
-| 10 | P18, P08 | Generated `deadline_breached` misuse, not a schema clock primitive. |
+| 7 | P07 | **Schema** — confirm `status_choices` Confirmed\|Refused is not a widget allow-list. |
+| 13 | P07 | **Generated** catalog/unit status on create (`system_fields` + no presence). |
+| 8 | P13, P08 | Payments **gap**/needs_setup. P08 is **shape**. |
+| 9 | P08 | **Generated** — lifecycle correctly requires Deposit paid. Page reachable on Confirmed is finding 14. |
+| 10 | P18, P08 | **Generated** `deadline_breached` misuse (`now < pickup_date`). Not a schema clock primitive. |
 | 11 | P13 | **Missing** email on unwritten request processing. |
 | 12 | P02 | **As designed.** Seeded member-role ≠ Renter person. |
-| 15 | P09 | **By-design** without a journey run. |
-| 16 | P15, P06, P18 | **Misattributed P06.** No loop JSON was authored. Empty completion is **P15**. Overlap type is **missing**. Inn 1 is the real P06 hit. |
+| 15 | P09 | **Generated** — update-of-start identity fields were listed in `fields`. The walk **had** a `JourneyRun`. |
+| 16 | P15, P06, P18 | **Misattributed P06.** No loop JSON was authored. Empty completion is **P15**. Overlap graph is **generated**. Inn 1a is the generated loop; 1b is P05. |
 
-Durable hits: **P05**, **P07**. Overlap rows persisting is DefaultPageFlowchart, not `loop_body_escape`.
+Durable schema hits still open: **P05 coupling**, **P07 `status_choices`** (omitted on confirm), **journey `when` chrome-only** (14). Overlap persist, create-status, early pickup inversion, and shared pay `#46` on the hire page are remitted (page **88** → **60**).
 
 ### Retry transcript (short)
 

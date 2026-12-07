@@ -12,7 +12,7 @@ RSpec.describe Entities::ComputedCompiler do
     create(:entity, name: "assoc_student_class", customer: customer, category: :bridge,
       property_schema: [
         { "name" => "Student", "name_slug" => "student", "type" => "EntityReference", "entity_id" => student.id.to_s },
-        { "name" => "Class", "name_slug" => "class", "type" => "EntityReference", "entity_id" => klass.id.to_s },
+        { "name" => "Class", "name_slug" => "class_ref", "type" => "EntityReference", "entity_id" => klass.id.to_s },
         { "name" => "Score", "name_slug" => "score", "type" => "Float", "html_type" => "number" },
         { "name" => "Status", "name_slug" => "status", "type" => "String", "html_type" => "text" }
       ].to_json)
@@ -104,7 +104,7 @@ RSpec.describe Entities::ComputedCompiler do
 
     it "joins on the target slug when bridge_role is target" do
       sql = compile(field(function: "avg", role: "target"))
-      expect(sql).to include(join_predicate("b0", "class"))
+      expect(sql).to include(join_predicate("b0", "class_ref"))
       expect(sql).not_to include("'$.student'")
     end
 

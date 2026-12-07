@@ -177,6 +177,14 @@ RSpec.describe EntityEntry, type: :model do
       expect(described_class.attribute_slug_for('User')).to eq('user_ref')
       expect(described_class.attribute_slug_for('Unit price')).to eq('unit_price')
     end
+
+    it 'slugs names the entry or its contract answer to as methods clear of them' do
+      expect(described_class.method_attribute_slugs).to include('model', 'class', 'errors', 'save', 'schema', 'initialize')
+      expect(described_class.method_attribute_slugs).not_to include('format', 'select', 'test', 'status', 'name')
+      expect(described_class.attribute_slug_for('Model')).to eq('model_ref')
+      expect(described_class.attribute_slug_for('Class')).to eq('class_ref')
+      expect(described_class.attribute_slug_for('Format')).to eq('format')
+    end
   end
 
   describe 'JSON data access' do
@@ -551,7 +559,7 @@ RSpec.describe EntityEntry, type: :model do
         create(:entity, name: "assoc_computed_host_class", customer: customer, category: :bridge,
           property_schema: [
             { "name" => "Host", "name_slug" => "computed_host", "type" => "EntityReference", "entity_id" => computed_entity.id.to_s },
-            { "name" => "Class", "name_slug" => "class", "type" => "EntityReference", "entity_id" => klass.id.to_s },
+            { "name" => "Class", "name_slug" => "class_ref", "type" => "EntityReference", "entity_id" => klass.id.to_s },
             { "name" => "Score", "name_slug" => "score", "type" => "Float", "html_type" => "number" }
           ].to_json)
       end
@@ -574,9 +582,9 @@ RSpec.describe EntityEntry, type: :model do
         computed_entity.save(validate: false)
         computed_entity.reload
         create(:entity_entry, entity: bridge, customer: customer,
-          data: { "computed_host" => john.id.to_s, "class" => math.id.to_s, "score" => "90" }.to_json)
+          data: { "computed_host" => john.id.to_s, "class_ref" => math.id.to_s, "score" => "90" }.to_json)
         create(:entity_entry, entity: bridge, customer: customer,
-          data: { "computed_host" => john.id.to_s, "class" => math.id.to_s, "score" => "85" }.to_json)
+          data: { "computed_host" => john.id.to_s, "class_ref" => math.id.to_s, "score" => "85" }.to_json)
         john.reload
       end
 
@@ -602,7 +610,7 @@ RSpec.describe EntityEntry, type: :model do
 
       def score!(host, score)
         create(:entity_entry, entity: bridge, customer: customer,
-                              data: { "computed_host" => host.id.to_s, "class" => math.id.to_s, "score" => score }.to_json)
+                              data: { "computed_host" => host.id.to_s, "class_ref" => math.id.to_s, "score" => score }.to_json)
       end
 
       it "has nothing to derive before a new record is saved, and derives once it is" do

@@ -1,6 +1,6 @@
 # Independent auto shop — generated sub-system audit
 
-Findings from simulating an independent auto repair shop on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating an independent auto repair shop on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner `lingercoffee@gmail.com`; real sessions — this server is **not** SKIP_AUTH)
 - Conversation: `/81721200/admin/assistant?conversation=10`
@@ -11,11 +11,15 @@ Findings from simulating an independent auto repair shop on the AI Assistant sub
 
 ## Double-check conclusion
 
-True underlying defects: **Reform `model`** (Vehicle / Shop vehicle slug `model` crashes `Form#model` — findings 2 and R2-8), **P01** (Wholesale Product reuse), **P05** (request/work/pay live on Save page record; LaunchChecks treat DefaultPageFlowchart as live), **P07** (full Repair status on approve/create).
+True underlying defects: **Reform `model`** (Vehicle / Shop vehicle slug `model` crashes `Form#model` — findings 2 and R2-8), **P05** (request/work/pay live on Save page record; LaunchChecks treat DefaultPageFlowchart as live), **P07 `status_choices`** (approve still shows the full Repair enum).
 
-Not schema: start URL 404s (**P03**/**P04**, 5 / R2-5), locked select without a run (**P09**, 8), join creating a Customer person (**P02 as-designed**, 9), restock sitting (**P12**, 10 / R2-6). R2-1 is **pipeline** (`provider_unavailable`). R2-8 is **not** P02/P09/P17.
+Not schema: Wholesale Product reuse (**generated** — omit `entity_id`); restock sitting (**generated** record-start `add` if a slot is freed; 9th is a cap **gap**); start URL 404s (**P03**/**P04**); locked select without a run (**P09**); join creating a Customer person (**P02 as-designed**). R2-1 is **pipeline** (`provider_unavailable`). R2-8 is **not** P02/P09/P17.
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor; `[as-designed]` specified behavior.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor; `[as-designed]` specified behavior.
+
+## Generated-artifact remediations (2026-12-05)
+
+Renamed Vehicle `#27` and Shop vehicle `#42` **Model** → **Vehicle model** (`vehicle_model`). Member create succeeds. Garage request **105**, approve via `estimate_decision` **109**, work **110**, restock admin page **135** (no 9th journey). First-attempt request **106**, complete-work **113**, pay **114**. First-attempt approve page **67** still save-only FC **39**. Product `#7` schema untouched. Reform slug `model` remains a schema hole if anyone uses that slug. P03/P04/P09/P05 coupling unchanged.
 
 ## Expected real-world cases
 
@@ -173,7 +177,7 @@ A signed-in Customer (user 5, person 18) posted Make Honda / Model Civic / Year 
 
 **Platform primitive:** not in P01–P19 — Reform reserved slug (`Form#model` vs attribute slug `model`). Layer = entity schema / Reform contract. Code path = `EntityEntry.attribute_slug_for("Model")` → `model` because `reserved_attribute_slugs` is only AR columns + associations (`app/models/entity_entry.rb`), not Reform’s `Form#model`. `create_entity` / `AuthorEntities` accepted the slug. `EntityEntryContract` then treats `model` as the entry and calls `model.customer_id`. Why: a car’s “Model” is a natural field name; Reform already uses `model` for the record. Refactor: reserve Reform internals (`model`, `contract`, …) in `reserved_attribute_slugs` (or `SemanticValidator`) and rewrite to `model_ref` / `vehicle_model` at create time; or stop using `model` as the record handle inside the contract.
 
-### 3. [schema] Parts catalog is the wholesale Product, and the shop has no way to stock it
+### 3. [generated] Parts catalog is the wholesale Product, and the shop has no way to stock it
 
 `AuthorEntities` reused Product id 7 (`created: false`). Estimate line `product` options_source is that catalog (SKU, list price, “Food and beverage”, stock_on_hand). Auto Repair has no add-part journey. Owner create through the wholesale Product form also refused with the generic processing error; the insert ran inside the PageRun savepoint and rolled back. Stock on hand stayed 0.
 
@@ -217,7 +221,7 @@ Vehicle is `People::Ownership` kind `:owned` (`customer_ref` → Customer). Seed
 
 **Platform primitive:** **P02** (`person-extends-user`) + **P11** (`join-finish-to-member-action`). Layer = member sign-up / ownership. Code path = `Flowcharts::SignUpPageFlowchart` (register_member + save_model); `Pages::Submit#link_account`; `People::Ownership` on Vehicle create. Why: join is identity-only (name/email) while Customer requires phone/address; ownership then demands a person row on every Vehicle create. Refactor: sign-up must always persist `user_id` on the person; seeded/admin-created members need a Customer person or a staff “link profile” step; don’t presence-validate address fields that the join page does not collect.
 
-### 10. [gap] Staff cannot create a Repair either
+### 10. [generated] Staff cannot create a Repair either
 
 Repair’s launched pages are all member create (draft journey) or admin **update**. Owner “Create Entry — Repair” shows “No entry form yet.” Combined with findings 1–2, the database had **0 repairs** after public join + member submit + owner Product attempt. `write_estimate` cannot start.
 
@@ -240,18 +244,18 @@ Request processing (email `service@autos.example`, refuse an open repair on the 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
 | 1 | P15, P05 | Unwritten request/work/pay is **pipeline**; live pages **P05 true**. |
-| 2 | Reform `model` | **True** contract defect (not in P01–P19). |
-| 3 | P01 | **True** Wholesale Product reuse. |
-| 4, 12 | P05, P07 | **P05 true** (work on Save page record). LaunchChecks treating DefaultPageFlowchart as live is the same coupling. |
+| 2 | Reform `model` | **Schema** contract defect (not in P01–P19). Schema-valid slug `model` still crashes. |
+| 3 | P01 | **Generated** — omit `entity_id`; names are labels. Retry 2 created Spare part. |
+| 4, 12 | P05, P07 | **P05 true** (work on Save page record). LaunchChecks treating DefaultPageFlowchart as live is the same coupling. Approve `status_choices` is the **schema** widget allow-list hole. |
 | 5 | P03, P04 | **By-design**. |
-| 6 | P07 | **True** full Repair status on approve/create. |
-| 7 | P08, P18 | P08 **shape** (rollback). Stock is **missing** reservation. |
+| 6 | P07 | **Schema** on approve (`status_choices` is not a widget allow-list). Create omitted status (**generated**-fixable / already omitted). |
+| 7 | P08, P18 | P08 **shape** (rollback). Stock refuse is **generated** (`adjust_number` / `fail_with_error`). |
 | 8 | P09 | **By-design** without a run. |
 | 9 | P02, P11 | Join identity vs Customer fields is **as designed** for P02; finish is **P11**. |
-| 10 | P17, P12 | **Mostly P12** — no staff create sitting. P17 is the omit-owner assemble failure, which this sitting never reached. |
+| 10 | P17, P12 | **Generated** — list the owner in admin step `fields` (P17). Restock/create sitting is record-start `add` if a slot is freed; 9th is a cap **gap**. |
 | 11 | P15, P13 | Unwritten email/uniqueness is **pipeline**; email is **missing** handoff. |
 
-Retry 2 table is under that section. Durable first-attempt hits: **P01**, **Reform `model`**, **P05**, **P07**.
+Retry 2 table is under that section. Durable first-attempt schema hits still open: **Reform `model` slug** (these two entities renamed), **P05 coupling**, **P07 `status_choices`**. Create crash and live Save page record on rebound pages are remitted. P01 Product reuse was not mutated.
 
 ## Assistant transcript (short)
 
@@ -269,7 +273,7 @@ Brief forbade wholesale **Product** and named inventory **Spare part**. `AuthorE
 
 ## Retry 2 — Garage customer / Shop vehicle / Repair job / Spare part / Spare part line (conversation 17 / build 14)
 
-**Not fixed in this pass.** First-attempt and Retry (conversation 14) findings above stay as recorded. This section is only the all-names retry.
+First-attempt and Retry (conversation 14) findings above stay as recorded. Retry 2 generated artifacts were remitted 2026-12-05 (see the remediations section). This section is only the all-names retry.
 
 - Conversation: `/81721200/admin/assistant?conversation=17` (`independent-auto-shop-retry-2`)
 - Build: `#14` **failed** at stage `processing` (`Independent Garage`, domain id **11**)
@@ -437,7 +441,7 @@ Owner 404 on public `join` and on every member/admin retry-2 key. Member 404 on 
 - Why this primitive produced this generated-subsystem failure: the review listed start URLs that cannot open. Owner cannot preview join or request. Staff estimate/work/collect are record-start only, and there are zero Repair job rows to start from.
 - Refactor direction: GET/HEAD admin preview of another audience’s start; a filtered record index at the start URL for record-start journeys; 404 copy that names draft vs audience vs record-start.
 
-### R2-6. [gap] Restocking Spare part has no sitting
+### R2-6. [generated] Restocking Spare part has no sitting
 
 `not_covered`: “Adding or restocking Spare part catalog items; staff pick Spare parts already on file when writing an estimate.” Eight journeys filled the cap (join, request, request-for-vehicle, estimate, approve, work order, ready, collect). Spare part `#43` exists with Stock on hand, but there is no create/restock journey and **zero** Spare part rows. Estimate parts would pick an empty catalog even if processing had written.
 
@@ -457,7 +461,7 @@ Flows purposes say: refuse work before approval; refuse Spare part quantity > st
 - Why this primitive produced this generated-subsystem failure: a renamed Spare part line still has no allocate/decrement. Save page record on pages 99 / 102 / 104 will persist quantity and collection notes without covering stock.
 - Refactor direction: a first-class stock/reservation step that Save page record cannot skip; treat unbound exception purposes as launch-blocking (already the case) **and** surface that the exception is absent.
 
-### R2-8. [schema] Linked Garage customer still cannot save a Shop vehicle; Spare part has no create form
+### R2-8. [schema] Linked Garage customer still cannot save a Shop vehicle; [generated] Spare part has no create form
 
 Join created Garage customer `#55` with `user_id: 20`. Shop vehicle `#42` requires owner **Garage customer** (presence) but page 95 only posts Make / Model / Year / Registration. Member submit on the launched page used DefaultPageFlowchart and returned the generic processing error; **0** Shop vehicle rows. Owner “Create Entry — Spare part” has no launched create page at all (`Pages::ActionResolver` falls through; template: “No entry form yet”). Collect is an **admin** journey (`collect_vehicle`); the brief’s customer-pickup sitting never exists as a member action.
 
@@ -472,15 +476,15 @@ Join created Garage customer `#55` with `user_id: 20`. Shop vehicle `#42` requir
 | Finding | Mapped as | Verdict |
 | --- | --- | --- |
 | R2-1 | P15 | **Pipeline / vendor.** `unreachable` then `provider_unavailable`. Not schema. |
-| R2-2 | P05 | **True primitive coupling.** Pages launch on Save page record while journeys stay draft. |
+| R2-2 | P05 | **Schema.** Pages launch on Save page record while journeys stay draft. |
 | R2-3 | P11 | Leftover first-attempt join is leftover launched data. Finish-to-member-action is the join contract. |
-| R2-4 | P07 | **True assembler/schema hit** — full Repair job status on create. |
+| R2-4 | P07 | **Schema** on approve (`status_choices` is not a widget allow-list). Request create status is **generated**-fixable (`system_fields` + no presence). Combined with P05 the picker is the only “processing.” |
 | R2-5 | P03, P04 | **By-design** audience-strict and record-start `/journeys/:key`. Draft journeys 404 even with an action key. |
-| R2-6 | P12 | **Missing sitting** (journey cap / `not_covered`), not a broken existing type. |
-| R2-7 | P15, P18 | Exceptions unwritten because processing never ran (pipeline). Occupancy/stock is a missing reservation type. |
-| R2-8 | was P02+P09+P17 | **Misattributed.** Shop vehicle submit is Reform slug `model` (finding 2 again). Spare part has no page (**P12**). Join/P02 succeeded. |
+| R2-6 | P12 | **Generated** restock sitting (record-start `add` if a slot is freed). 9th sitting is a cap **gap**. |
+| R2-7 | P15, P18 | Exceptions unwritten because processing never ran (**pipeline**). Stock refuse is **generated** (`adjust_number`). |
+| R2-8 | was P02+P09+P17 | **Misattributed.** Shop vehicle submit is Reform slug `model` (**schema**, finding 2 again). Spare part has no page (**generated**/P12). Join/P02 succeeded. |
 
-Durable Retry 2 primitive hits to keep: **P05** (R2-2), **P07** (R2-4), Reform `model` slug (finding 2 / R2-8), **P12** (R2-6 / R2-8 catalog).
+Durable Retry 2 schema hits still open: **P05 coupling**, **P07 `status_choices`** (approve omits enum instead), Reform `model` slug if reused. R2-2 Save page record and R2-8 create crash are remitted (rename + FC **103/105**). Restock is admin page **135** (no 9th journey).
 
 ### Retry 2 assistant transcript (short)
 

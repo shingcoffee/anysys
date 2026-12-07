@@ -1,6 +1,6 @@
 # Campus library — generated sub-system audit
 
-Findings from simulating a university library on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating a university library on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner, SKIP_AUTH=1 so the browser is always the owner)
 - Conversation: `/81721200/admin/assistant?conversation=2`
@@ -9,11 +9,15 @@ Findings from simulating a university library on the AI Assistant sub-system gen
 
 ## Double-check conclusion
 
-True underlying defects: **P05** (pages live on Save page record while borrow/hold/return stay draft), **P06** (check-in `transitions` rejected), **P07** (full Loan/Copy status on desk forms).
+True underlying defects: **P05** (pages live on Save page record while journeys stay draft; LaunchChecks treat DefaultPageFlowchart as live). Lost/damaged **`status_choices` is not a widget allow-list** (finding 6).
 
-Not schema: owner 404 on member starts (**P03**, finding 3), hold email (**P13**, 7), missing catalog sittings (**P12**, 8–9, 12), “save then refuse persists” (**P08** — PageRun rolls back, finding 10). Processing empty replies are **pipeline** (**P15**), not flowchart schema.
+Not schema: check-in `transitions` (**generated** — `{key,value}` or empty + lifecycle), Loan status on desk create (**generated** — `system_fields` + `status_to`), owner 404 on member starts (**P03**), hold email (**P13** needs_setup), browse/search (**inexpressible** kind), add-copies-to-title (**generated** record-start `add` if a slot is freed), “save then refuse persists” (**P08** — PageRun rolls back). Unwritten borrow/hold/lost graphs are **pipeline (expressible)** — desk checkout already bound the same rules.
 
-Labels: `[schema]` real entity/page/journey/flowchart defect; `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` missing type/sitting; `[pipeline]` author/vendor.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if entities/journeys/pages/flowcharts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor.
+
+## Generated-artifact remediations (2026-12-05)
+
+Bound new flowcharts (pages → ids): borrow **145**, desk checkout **146**, hold **147**, check-in **148**, renew **149**, lost/damaged **86**. Journeys `borrow_copy`, `place_hold`, `return_copy`, `record_lost_damaged` launched. Loan status omitted on desk create; lost/damaged omits Copy status (notes → Lost/Damaged). Duplicate On-loan and 10-item cap refuse. Add-copies sitting skipped (already 8 journeys). Member borrow still cannot name a Copy (`hold_to_fill` nesting). P05 coupling, P07 widget filter, P03/P04, browse/search, scheduled overdue clock unchanged.
 
 ## Expected real-world cases
 
@@ -172,7 +176,7 @@ Those pages still **launched**, but they are bound to generic **Save page record
 - Why this primitive produced this generated-subsystem failure: a failed flowchart pass still leaves a live form on **Save page record**. The journey stays draft, but staff who open the page skip every library rule.
 - Refactor direction: launch the page only after custom processing binds, or refuse submit while the bound flowchart is still the default save-only template.
 
-### 2. [schema] Core member flows are unusable end-to-end
+### 2. [pipeline] Core member flows are unusable end-to-end
 
 Without custom processing, a student cannot safely:
 
@@ -212,7 +216,7 @@ The public page UUID **does** render: `/81721200/page/64d4e9fc-b871-43fe-9369-90
 - Why this primitive produced this generated-subsystem failure: SKIP_AUTH is always the owner, so launched public/member start URLs 404 even when the journey is live. Auditing (and staff preview) cannot walk the advertised URL.
 - Refactor direction: add an admin preview of another audience's start (GET/HEAD only), or resolve a counterpart page instead of 404.
 
-### 4. [schema] Check-in processing cannot express “mark Available + skip hold step”
+### 4. [generated] Check-in processing cannot express “mark Available + skip hold step”
 
 The generated Check-in flowchart failed validation on `transition_state` (`transitions must be a list of key/value pairs`). Until that generator accepts the shape the processing author emits, **returns cannot close the loan or email the student**. Fill-hold processing exists, but the journey that would skip/run it is draft.
 
@@ -231,7 +235,7 @@ The generated Check-in flowchart failed validation on `transition_state` (`trans
 - Why this primitive produced this generated-subsystem failure: the model emitted `transition_state` in a shape the generator rejects (object/map, not key/value list). Two compile repairs were not enough, so check-in never bound and the return journey stayed draft.
 - Refactor direction: accept empty `transitions` (lifecycle fallback) as the default for page-record status moves, and add a structural rewrite pass that normalizes mappings before giving up.
 
-### 5. [schema] Desk checkout form lets staff pick Loan status
+### 5. [generated] Desk checkout form lets staff pick Loan status
 
 Preview of Desk checkout shows Copy*, Student*, and **Loan status*** (Active / Returned / Lost / Damaged). Checkout processing is supposed to set dates and copy status; exposing Loan status on the create form lets staff save a Returned/Lost loan on day one and skip the flowchart’s “set on loan” path depending on order of steps.
 
@@ -266,7 +270,7 @@ The flow brief said `status_choices: Lost, Damaged`. The live page still lists A
 - Why this primitive produced this generated-subsystem failure: even when the flow named Lost/Damaged, the widget is the entity lifecycle enum. With default save-only processing, any Copy status is writable.
 - Refactor direction: materialize `status_choices` as the page select's options (and as a submit allow-list), not only as prose in the processing brief.
 
-### 7. [gap] Hold-ready email is designed but cannot send
+### 7. [by-design] Hold-ready email is designed but cannot send
 
 Fill-a-waiting-hold processing is bound and lists `needs_setup`: *Email delivery so hold-ready notices can be sent from library@campus.example*. The address was copied from the prompt; the Email module still needs an active credential. Until then, Ready notices are a no-op.
 
@@ -304,7 +308,7 @@ The prompt asked students to search the catalog then hold or borrow. Generated m
 - Why this primitive produced this generated-subsystem failure: a catalog search is not a create/add/update sitting. The eight journey slots filled with join/borrow/hold/renew/catalog/return/desk/lost, so search landed nowhere.
 - Refactor direction: add a read/browse journey kind (and a page that is not a Save form), or a catalog surface that is not a journey step.
 
-### 9. [gap] Cannot add copies to a title that already exists
+### 9. [generated] Cannot add copies to a title that already exists
 
 The build itself listed this under not_covered. Catalog journey always creates a **new** Title then Copies. There is no “add copy to this title” journey, so replenishing stock later is out of band.
 
@@ -367,17 +371,20 @@ The build left “staff recording an overdue” uncovered. Nothing sets a loan o
 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
-| 1 | P05, P15 | **P05 true** (pages live on Save page record). Processing empty reply is **pipeline**. |
-| 2 | P11 | **By-design** join finish, made unusable because borrow/hold stayed draft (finding 1). |
+| 1 | P05, P15 | **Mitigated** — borrow/desk/hold/lost rebound to **145/146/147/86**. P05 coupling remains. |
+| 2 | P11, P15 | **Pipeline** for borrow/hold; join finish **by-design**. Hold processing now runs. |
 | 3 | P03 | **By-design** audience-strict `/journeys/:key`. |
-| 4 | P06 | **True** compiler: check-in `transitions` shape rejected. |
-| 5, 6 | P07 | **True** assembler: full Copy/Loan status on the form. |
-| 7 | P13 | **Missing** email handoff / needs_setup. |
-| 8, 9, 12 | P12 | **Missing** sittings / scheduled overdue. |
-| 10 | P08 | **Shape.** PageRun rolls back a failed run. |
-| 11 | P05 | **True** — failed Borrow still saves on DefaultPageFlowchart. |
+| 4 | P06 | **Remitted** — check-in **148** empty `transitions` + lifecycle. |
+| 5 | P07 | **Remitted** — Loan status omitted on desk create; processing sets Active. |
+| 6 | P07 | **Mitigated** — Copy status omitted; notes regex → Lost/Damaged. Widget allow-list still **schema**. |
+| 7 | P13 | **By-design** needs_setup / credentials out of band. |
+| 8 | P12 | **Gap** — no browse/search/list kind. |
+| 9 | P12 | **Unchanged** — already 8 journeys; no add-copies sitting. |
+| 10 | P08 | **Remitted** — decide-then-save on renew **149**. |
+| 11 | P05 | **Mitigated** — borrow is not DefaultPageFlowchart. Member still cannot name a Copy (`hold_to_fill`). |
+| 12 | P12 | **Gap** as a scheduled clock sitting. Submit-time overdue compare is now on desk checkout. |
 
-Durable hits: **P05**, **P06**, **P07**. Owner 404s on member starts are not schema bugs.
+Durable schema hits still open: **P05 coupling**, **P07 `status_choices`**. Generated create-status / check-in mapping / live Save page record symptoms are remitted.
 
 ## Assistant transcript (short)
 

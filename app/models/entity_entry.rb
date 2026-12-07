@@ -58,12 +58,31 @@ class EntityEntry < ApplicationRecord
 
   def self.reserved_attribute_slug?(slug) = EntityEntry.reserved_attribute_slugs.include?(slug.to_s)
 
+  # The entry and its contract also answer to their own methods: the contract
+  # reaches the entry through `model`, and every object needs `class`. An
+  # attribute accessor by one of these names would replace the method, so, as
+  # ActiveRecord does for columns, no attribute may take one. Kernel's private
+  # helpers (format, select, test, ...) are left free, and columns and
+  # associations keep their own rule above.
+  def self.method_attribute_slugs
+    @method_attribute_slugs ||= begin
+      EntityEntry.define_attribute_methods
+      [EntityEntry, EntityEntryContract].flat_map do |klass|
+        klass.instance_methods + klass.private_instance_methods.reject { |name| klass.instance_method(name).owner == Kernel }
+      end.map(&:to_s).to_set.subtract(EntityEntry.reserved_attribute_slugs).freeze
+    end
+  end
+
+  def self.taken_attribute_slug?(slug)
+    reserved_attribute_slug?(slug) || EntityEntry.method_attribute_slugs.include?(slug.to_s)
+  end
+
   # The slug an attribute named +name+ gets when none is given, such as a
   # bridge's participant named after its entity: "_ref" keeps a name like
-  # "Customer" clear of the reserved ones.
+  # "Customer" or "Model" clear of the taken ones.
   def self.attribute_slug_for(name)
     slug = name.to_s.parameterize(separator: "_")
-    reserved_attribute_slug?(slug) ? "#{slug}_ref" : slug
+    taken_attribute_slug?(slug) ? "#{slug}_ref" : slug
   end
 
   # Provenance: stamp the entity definition version_number in effect at creation.

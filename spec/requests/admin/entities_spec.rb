@@ -375,7 +375,7 @@ RSpec.describe "Admin::Entities", type: :request do
       bridge = create(:entity, name: "assoc_count_student_count_class", customer: customer, category: :bridge,
         property_schema: [
           { "name" => "Student", "name_slug" => "student", "type" => "EntityReference", "entity_id" => student.id.to_s },
-          { "name" => "Class", "name_slug" => "class", "type" => "EntityReference", "entity_id" => klass.id.to_s },
+          { "name" => "Class", "name_slug" => "class_ref", "type" => "EntityReference", "entity_id" => klass.id.to_s },
           { "name" => "Score", "name_slug" => "score", "type" => "Float", "html_type" => "number" }
         ].to_json)
       student.property_schema_json = [
@@ -388,7 +388,7 @@ RSpec.describe "Admin::Entities", type: :request do
       pupil = create(:entity_entry, entity: student, customer: customer, data: {}.to_json)
       math = create(:entity_entry, entity: klass, customer: customer, data: {}.to_json)
       create(:entity_entry, entity: bridge, customer: customer,
-             data: { "student" => pupil.id, "class" => math.id.to_s, "score" => "70" }.to_json)
+             data: { "student" => pupil.id, "class_ref" => math.id.to_s, "score" => "70" }.to_json)
 
       prefer_display_columns!(student, %w[enrolments])
 

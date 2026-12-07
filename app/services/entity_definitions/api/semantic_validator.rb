@@ -239,7 +239,7 @@ module EntityDefinitions
         slug = attribute_slug(attr)
         if RESERVED_SLUGS.include?(slug) || slug.blank? || !slug.match?(/\A\w+\z/)
           add(attr_pointer(attr, "slug"), "attribute.reserved_slug", "slug" => slug)
-        elsif EntityEntry.reserved_attribute_slug?(slug)
+        elsif EntityEntry.taken_attribute_slug?(slug)
           add(attr_pointer(attr, "slug"), "attribute.reserved_by_record", "slug" => slug, "suggestion" => EntityEntry.attribute_slug_for(slug))
         end
 

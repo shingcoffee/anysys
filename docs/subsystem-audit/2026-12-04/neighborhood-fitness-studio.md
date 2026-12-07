@@ -1,6 +1,6 @@
 # Neighborhood fitness studio — generated sub-system audit
 
-Findings from simulating a neighborhood fitness studio on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating a neighborhood fitness studio on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05** (retry Class booking). Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner). Playwright logged in as owner `lingercoffee@gmail.com` and member `audit.member@example.com` (SKIP_AUTH is **off**; member session is a real member).
 - Conversation: `/81721200/admin/assistant?conversation=9`
@@ -11,11 +11,15 @@ Retry with distinct record names (Class booking / Studio class / Studio member) 
 
 ## Double-check conclusion
 
-True underlying defects: **P01** (inn `Booking` reuse aborted the first build; empty domain 404), **P05** (retry book/waitlist pages live on Save page record), **P07** (Booking status on create).
+True underlying defects: **P05** (retry waitlist/cancel/promote pages live on Save page record), **empty-domain Directory** (first-attempt `/admin/domains/8` 404s with no memberships).
 
-Not schema: audience/record-start 404s (**P03**/**P04**, 12), join finish (**P11**, 14), waitlist/session/punch-card (**P18**/**P12** missing), seeded member-role ≠ Studio member (**P02 as-designed**, 17). Empty replies / unwritten waitlist processing are **pipeline** (**P15**).
+Not schema: inn `Booking` reuse (**generated** — omit `entity_id`); Confirm cancellation/promotion as stored fields (**generated** — leave them out of entity `fields`); Booking status on create (**generated** — `system_fields` + no presence); staff Booked→Cancelled (**generated** — declare the admin lifecycle edge); waitlist/session/punch-card as palette graphs (**generated**); audience/record-start 404s (**P03**/**P04**); join finish (**P11**); seeded member-role ≠ Studio member (**P02 as-designed**). Empty replies / unwritten waitlist processing are **pipeline** (**P15**).
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor; `[as-designed]` specified behavior.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor; `[as-designed]` specified behavior.
+
+## Generated-artifact remediations (2026-12-05)
+
+Retry surfaces only: waitlist **120**, member cancel **121**, promote **122**, staff cancel **123**. Journeys `join_waitlist` **62**, `cancel_booking` **63**, `promote_waitlist` **65** launched. Waitlist refuses unless the class is full; staff cancel moves Booked→Cancelled (admin lifecycle edge added on Class booking `#36`). Book create (page **79**) omits Class booking status; still bound to **43**. Dated session and punch-card skipped. Empty-domain Directory (first-attempt abort) still **schema**. P03/P04/P11/P02 unchanged.
 
 ## Expected real-world cases
 
@@ -138,7 +142,7 @@ Owner `lingercoffee@gmail.com`, member `audit.member@example.com`, anonymous pub
 
 ## Findings
 
-### 1. [schema] Inn Bookings `Booking` reused by name; the studio build aborted
+### 1. [generated] Inn Bookings `Booking` reused by name; the studio build aborted
 
 `AuthorEntities#named` picks any tenant (or shared) entity whose **lowercase name** is `booking`. Customer-owned rows are reused **with gaps**; Coverage then fails the **entire** entity stage. Inn Bookings `#18` matched. Studio needs `Class`, `Confirm cancellation`, `Confirm promotion`, `Waitlist position`, and Booking status options `Waitlisted` / `Released`. The inn row has room/stay fields and status `Requested`…`Cancelled`.
 
@@ -169,7 +173,7 @@ The platform **tests this abort as intended** (`spec/services/ai_assistant/subsy
 - Why this primitive produced this generated-subsystem failure: one noun (`Booking`) is a global key, not a (domain, name) pair. Inn stay-booking and studio class-booking cannot coexist. Class and Member were never created; no pages, journeys, or processing exist.
 - Refactor direction: reuse customer-owned entities only when Coverage is empty (same as shared); otherwise create a domain-scoped entity (or require a distinct name) and keep authoring sibling objects. Do not fail the whole stage on one colliding name.
 
-### 2. [schema] Sibling records are never authored once one reuse has gaps
+### 2. [generated] Sibling records are never authored once one reuse has gaps
 
 Because `#call` returns before `#author`, **Class** and **Member** are not designed even though no entity of those names exists. Domain `#8` is left with zero memberships. Preflight counts “fresh” objects by the same lowercase name lookup, so it thought Booking was not new.
 
@@ -186,7 +190,7 @@ Because `#call` returns before `#author`, **Class** and **Member** are not desig
 - Why this primitive produced this generated-subsystem failure: a colliding Booking poisoned Class, Member, every journey, and every exception path.
 - Refactor direction: author non-colliding needs even when one reuse is unusable; report the collision as a named failure, not a total stop.
 
-### 3. [schema] “Confirm cancellation” and “Confirm promotion” are required Booking fields
+### 3. [generated] “Confirm cancellation” and “Confirm promotion” are required Booking fields
 
 Coverage asked the inn Booking to **add the field Confirm cancellation** and **Confirm promotion**. Those strings are step `fields` on update sittings (UI confirmations), not stored attributes. `EntityNeeds` unions `Flows#captured_fields` (every `step["fields"]` except the status field) into the entity schema.
 
@@ -209,7 +213,7 @@ Coverage asked the inn Booking to **add the field Confirm cancellation** and **C
 - Why this primitive produced this generated-subsystem failure: page-only confirm checkboxes widened the Coverage gap list against the inn Booking. Even a fresh studio Booking would have been designed with those columns.
 - Refactor direction: treat confirm/acknowledge labels as page-only controls (not `property_schema`); keep entity needs to business attributes (`Class`, waitlist position, lifecycle).
 
-### 4. [gap] Waitlist is a Booking status plus an integer, not a first-class list
+### 4. [generated] Waitlist is a Booking status plus an integer, not a first-class list
 
 The platform has no waitlist type. AuthorFlows modeled:
 
@@ -274,7 +278,7 @@ Message `#48` (failed): “The assistant could not produce a valid reply. Try ag
 - Why this primitive produced this generated-subsystem failure: the first turn dropped on the floor. Retry recovered **into** the colliding-Booking abort; AuthorProcessing never ran, so `loop_body_escape` was not observed on this build.
 - Refactor direction: retry empty/invalid completions inside the turn/processing author (as entity RepairLoop already does) instead of a failed chat bubble the operator must nudge.
 
-### 7. [schema] Happy path and every exception 404 — AssembleJourney / processing / launch never ran
+### 7. [generated] Happy path and every exception 404 — AssembleJourney / processing / launch never ran
 
 Because entities failed, the rest of `Build::STAGES` did not run:
 
@@ -448,7 +452,7 @@ Owner `lingercoffee@gmail.com`, joined member `fit.a.1796390907766@example.com` 
 
 ### Retry findings
 
-### 9. [pipeline] Waitlist, member-cancel, and promote processing never wrote
+### 9. [pipeline] Waitlist, member-cancel, and promote processing never wrote; [schema] pages stayed Save page record
 
 Build report: empty Cursor reply on those three needs (`extraction_invalid` wording: *“The assistant could not produce a valid reply. Try again.”*). Journeys stayed **draft** (`/journeys/join_waitlist` and `/journeys/cancel_booking` 404). Pages 80/81/83 launched on **Save page record** anyway. Late-cancel &lt; 2 hours and staff promote have no bound graph. Book `#43` refuses full (`class_full`) instead of opening waitlist; **not_covered** says so.
 
@@ -467,7 +471,7 @@ Build report: empty Cursor reply on those three needs (`extraction_invalid` word
 - Why this primitive produced this generated-subsystem failure: Daycare was still in processing when this build authored flowcharts. Three of six needs died on the first empty reply. Members can still POST the waitlist action URL (finding 15) with no capacity rule. They cannot walk cancel-from-record at all (`RecordStarts` only lists launched journeys).
 - Refactor direction: `RepairLoop` on the first flowchart completion (as entities already retry); do not launch a page whose custom processing failed; keep the action URL offline while the bound graph is Save page record.
 
-### 10. [schema] Book create is a full status picker; Save Model runs before refuse
+### 10. [generated] Book create is a full status picker; [shape] Save Model runs before refuse
 
 Page 79 fields: Studio class + **Class booking status** (presence). A member can post Waitlisted or Cancelled on “Book a class”. Flowchart 43 is Build → Validate → **Save** → load/count/`fail_with_error`. Browser: duplicate / full / started **do** refuse after save; the savepoint rolled the extra row back (still one Booked Yoga). The widget still invites skipping the graph.
 
@@ -484,7 +488,7 @@ Page 79 fields: Studio class + **Class booking status** (presence). A member can
 - Why this primitive produced this generated-subsystem failure: Booked/Waitlisted/Cancelled is the lifecycle, so it is required on create. Processing then overwrites to Booked or refuses. Operators see a status they should not pick.
 - Refactor direction: omit lifecycle status on create unless `status_choices`; decide-then-save for refuse pages.
 
-### 11. [gap] “Already started” is weekday + clock, not a dated session
+### 11. [generated] “Already started” is weekday + clock, not a dated session
 
 Friday 00:01 Spin refused on Friday afternoon with *“This class has already started, so it cannot be booked.”* The expression compares **today’s** weekday to the timetable weekday. There is no class-date, so “next Friday” cannot be booked on Friday after 00:01, and a Saturday class is never “started” on Friday.
 
@@ -514,7 +518,7 @@ Owner 404 on launched public join and member book. Member 404 on public join aft
 - Why this primitive produced this generated-subsystem failure: owner cannot preview join/book. Staff cancel is advertised at a 404 URL. Same pattern as shop/clinic/inn.
 - Refactor direction: GET/HEAD preview of another audience’s start; record-start URL should be a filtered index or omitted from `/journeys/:key`.
 
-### 13. [gap] Punch-card / drop-in is only Membership type
+### 13. [generated] Punch-card / drop-in is only Membership type
 
 Join collects first name, last name, email. New Studio member rows store `membership_type: Drop-in` with no remaining-class count and no consume-on-book. Dues are **not_covered**. Seven journeys (under the cap of eight); reminders and auto-promote used the leftover **not_covered** slots.
 
@@ -549,7 +553,7 @@ Join finish targets `book_class_booking`. After confirm, Fit Alpha landed on `/8
 - Why this primitive produced this generated-subsystem failure: the overflow path the book graph points at (“join the waitlist instead”) is an unguarded create. A waitlisted row can exist without ever having been full, and without a promote graph that can legally move Waitlisted → Booked from a staff sitting that launched.
 - Refactor direction: unlaunch (or refuse submit on) pages whose processing need failed; waitlist allocate should be the same primitive as book (P18).
 
-### 16. [schema] Staff cancel cannot move Booked → Cancelled
+### 16. [generated] Staff cancel cannot move Booked → Cancelled
 
 Owner started `cancel_studio_class` from Yoga `#25` (run on page 84). Flowchart `#45` lists seats then `update_model` `class_booking_status = "Cancelled"`. `Entries::Save` applies `Entities::Lifecycle`. Generated transitions on Class booking:
 
@@ -593,19 +597,20 @@ First attempt (1–8) aborted at entities. Retry (9–17) finished with Class bo
 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
-| 1, 2, 5 | P01 | **True** — inn `Booking` reuse + `existing_gaps` abort; empty domain 404 is create-only membership. |
-| 3 | P07 | **True** if a page had been assembled; first attempt never got there. |
-| 4, 11, 13 | P18, P12 | **Missing** waitlist / dated session / punch-card types. |
+| 1, 2 | P01 | **Generated** — omit `entity_id`; names are labels. Retry Class booking already created. |
+| 5 | empty-domain Directory | **Schema** — domains with no memberships are omitted; `/admin/domains/8` raises `RecordNotFound`. |
+| 3 | P07 | **Generated** — confirm checkboxes are page-only; do not put them in entity `fields`. First attempt never assembled a page. |
+| 4, 11, 13 | P18, P12 | **Generated** — waitlist/capacity as `count_records`; dated session as a date field; punch-card as remaining quantity + `adjust_number`. 9th sitting is a cap **gap**. |
 | 6, 8 | P15 | **Pipeline** empty reply / unwritten purposes. |
-| 7 | P01 | Consequence of abort — AssembleJourney never ran. |
-| 9, 15 | P15, P05 | Unwritten waitlist/cancel/promote is **pipeline**; live book page is **P05 true**. |
-| 10 | P07, P08 | **P07 true** (status picker). P08 is **shape** (rollback). |
+| 7 | P01 | **Generated** consequence of abort — AssembleJourney never ran. |
+| 9, 15 | P15, P05 | Unwritten waitlist/cancel/promote is **pipeline**; live waitlist action URL is **P05 true**. |
+| 10 | P07, P08 | **Generated** create status (`system_fields` + no presence). P08 is **shape** (rollback). |
 | 12 | P03, P04 | **By-design**. |
 | 14 | P11, P13 | **By-design** join finish; email is **missing** handoff. |
-| 16 | P08 | **Shape** — staff cancel cannot `transition_state` on Save page record (P05), not persist-after-refuse. |
+| 16 | P08 | **Generated** — declare admin `Booked → Cancelled` on the entity. Not persist-after-refuse. |
 | 17 | P02 | **As designed.** Member-role User is not a Studio member person row. |
 
-Durable hits: **P01**, **P05**, **P07**.
+Durable schema hits still open: **P05 coupling**, **empty-domain Directory** (first-attempt abort). Waitlist/cancel/promote Save page record, create-status, and staff Booked→Cancelled are remitted on the retry.
 
 ### Retry transcript (short)
 

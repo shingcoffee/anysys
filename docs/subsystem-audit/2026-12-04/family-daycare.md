@@ -1,6 +1,6 @@
 # Family daycare — generated sub-system audit
 
-Findings from simulating a family daycare (guardian + child who is not a login + authorized pickup + capacity/waitlist + checkout authorization) on the AI Assistant sub-system generator. **Not fixed in this pass.** Auth was on; owner, member, and anonymous were exercised.
+Findings from simulating a family daycare (guardian + child who is not a login + authorized pickup + capacity/waitlist + checkout authorization) on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05** on retry 3 (Daycare Enrollment). Schema / by-design holes remain. **No production code was changed.** Auth was on; owner, member, and anonymous were exercised.
 
 - Customer: `81721200`
 - Conversation: `/81721200/admin/assistant?conversation=11`
@@ -12,11 +12,15 @@ Findings from simulating a family daycare (guardian + child who is not a login +
 
 ## Double-check conclusion
 
-True underlying defects: **P01** (inn Room reuse; Coverage abort on leftover Child/Attendance; empty Nursery domain), **P05** (check-in/enroll pages live on Save page record), **P07** (Visit/Attendance status on create).
+True underlying defects: **P05** (check-in/enroll pages live on Save page record), **empty-domain Directory** (failed entity stage leaves Nursery `/admin/domains/:id` as `RecordNotFound`).
 
-Not schema: Child not extending User (**P02 as-designed**, 3), record-start and audience 404s (**P04**/**P03**, 4–5 / 20–21), locked select without a run (**P09**, 6), public = sign-up (**P10**, 12 / 25), waitlist/authorization list (**missing**, 8–9 / 23–24). Retry 3 finding 19 is an **observation** (P01 escaped). Finding 17 is **pipeline**. Finding 24 is **not** P02.
+Not schema: inn Room reuse and leftover Child/Attendance abort (**generated** — omit `entity_id`; AuthorFlows leftover names are **llm** riding that); Visit/Attendance status on create (**generated** — `system_fields` + no presence); waitlist/authorization/occupancy (**generated** `query_models` / `count_records`); Child not extending User (**P02 as-designed**); record-start and audience 404s (**P04**/**P03**); locked select without a run (**P09**); public = sign-up (**P10**). Retry 3 finding 19 is an **observation** (P01 escaped). Finding 17 is **pipeline**. Finding 24 is **not** P02.
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor; `[as-designed]` specified; `[llm]` planner name; `[observation]` not a failure.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor; `[as-designed]` specified; `[llm]` planner name; `[observation]` not a failure.
+
+## Generated-artifact remediations (2026-12-05)
+
+Retry 3 only (Carer `#46`–Visit `#50`): enroll occupancy **134**, waitlist place **135**, check-in **136**, checkout collector **119**. Check-in over capacity refused; unauthorized collector refused. Status widgets removed on create. Inn Room `#17` not mutated. Empty Nursery Directory 404 still **schema**. First-attempt Family Daycare pages were not the remittance target. P03/P04/P09/P10 unchanged.
 
 ## Expected real-world cases
 
@@ -177,7 +181,7 @@ Four of six `AuthorProcessing` needs failed with an empty Cursor reply. `enroll_
 - Why this primitive produced this generated-subsystem failure: the sittings that must refuse unauthorized pickup, double check-in, and a still-full room are live save-only forms. The advertised journeys 404 because they are draft.
 - Refactor direction: do not launch (or do not accept submit on) a page while it is still DefaultPageFlowchart; `RepairLoop` the first flowchart completion the way entities retry.
 
-### 2. [schema] Daycare Room is the inn guest Room; capacity does not exist
+### 2. [generated] Daycare Room is the inn guest Room; capacity does not exist
 
 `AuthorEntities#named` reused customer-owned **Room** `#17` (Inn Bookings). Coverage did not abort because flows never listed a Capacity field on Room — occupancy is invented later in processing as `ctx.chosen_room.capacity`. Child.room `entity_id` is 17. The enroll Room select offers **Audit sample**. The only written capacity check is `enrolled_count >= chosen_room.capacity` on flowcharts 40 and 42. Inn Room has no such attribute, so “room full → waitlist” cannot hold.
 
@@ -262,7 +266,7 @@ Pickup step `inputs: { child: child }` and check-in `inputs: { child: record }` 
 - Why this primitive produced this generated-subsystem failure: staff/member can pick **any** child (or none — empty options) on pickup and check-in when opening the page/preview. Checkout authorization cannot assume the child is the one from the record-start.
 - Refactor direction: render `form_settings.inputs` as a read-only record chip even without a run; keep the submit-time merge.
 
-### 7. [schema] Check-in is a status picker; checkout and promote cannot move status at all
+### 7. [generated] Check-in is a status picker; checkout and promote cannot move status at all
 
 `AssembleJourney#kept` unions step fields with presence-required slugs on **create**. Attendance presence fields put **Attendance status**, **Collector**, and **Health check** on check-in. Preview shows Checked in / Checked out. Processing that should force today’s date, refuse waitlisted children, and refuse a second open check-in never bound.
 
@@ -281,7 +285,7 @@ Update steps do **not** pull required slugs. Checkout preview is Collector only;
 - Why this primitive produced this generated-subsystem failure: check-in is an attendance-status enum. Promote/checkout have no status widget and no bound transition, so Waitlisted/Checked in stick.
 - Refactor direction: lifecycle status off create unless the step lists `status_choices`; on update, materialize `status_to` as the processing (or a filtered widget), not an omitted field plus a failed flowchart.
 
-### 8. [gap] No first-class authorization list
+### 8. [generated] No first-class authorization list
 
 Enrollment “requires at least one authorized pickup person”; checkout “only an authorized pickup person may collect”. The platform has no authorization-list / allow-list type. The build used: (a) a repeating relate of Pickup person, (b) an Authorized checkbox, (c) Collector as a reference to entity 32. Pickup-page processing that should refuse zero pickup people failed. Confirm processing **does** count pickup rows (flowchart 42) — but only if the guardian reaches confirm, which child-details skips when it thinks the room is full. Checkout processing that should match collector to that child’s authorized people failed, so Collector is any pickup row (or empty).
 
@@ -291,7 +295,7 @@ Enrollment “requires at least one authorized pickup person”; checkout “onl
 - Why this primitive produced this generated-subsystem failure: unauthorized pickup cannot be refused at the primitive layer. A generated graph is the only filter, and it did not write.
 - Refactor direction: a child-scoped authorization list (named people, not logins) that checkout must use; Save page record cannot pick an unbound collector.
 
-### 9. [gap] Waitlist is Enrollment status, not a queue
+### 9. [generated] Waitlist is Enrollment status, not a queue
 
 Child defaults to Waitlisted; confirm `transition_state` to Enrolled; offer-place is a staff update of a Waitlisted row. There is no ordered waitlist, no capacity on Room, no automatic promote. `not_covered` did not even name waitlist — the flows treated it as a status. Fitness Studio hit the same gap and then aborted on Booking reuse; daycare got further and still has no queue.
 
@@ -352,19 +356,21 @@ Public finish `target.action_key` is `enroll_child_child`. That journey is draft
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
 | 1 | P05, P15 | **P05 true.** Pickup/check-in processing unwritten is **pipeline**. |
-| 2 | P01, P18 | **P01 true** (inn Room). Capacity/waitlist is **missing**. |
+| 2 | P01, P18 | **Generated** inn Room reuse (omit `entity_id`). Capacity/waitlist is **generated** (`count_records`). |
 | 3 | P02 | **As designed.** Child/pickup are not login people. Not “one person entity per customer.” |
 | 4 | P04 | **By-design** record-start URL; checkout key suffix is customer-wide uniqueness. |
 | 5 | P03 | **By-design**. |
 | 6 | P09 | **By-design** without a run. |
-| 7 | P07 | **True** status picker on check-in; update steps drop status widgets. |
-| 8, 9 | — | **Missing** authorization list / ordered waitlist. |
+| 7 | P07 | **Generated** status picker on check-in (`system_fields` + no presence); update steps drop status unless listed in `fields`. |
+| 8, 9 | — | **Generated** authorization list / waitlist as `query_models` / status + position. Not a missing type that made the rows persist. |
 | 10 | P08 | **Shape.** Rollback on refuse. |
-| 11 | P11, P07, P12 | Join finish **by-design**; extra field **P07**; add-room **missing**. |
+| 11 | P11, P07, P12 | Join finish **by-design**; extra immunization field **generated**; add-room is record-start `add` if a slot is freed. |
 | 12 | P10, P17 | Public = sign-up **by-design**. P17 did not fire (no admin owned-create sitting). |
-| 13–16 | P01 | **True** — AuthorFlows emitted leftover names; Coverage aborted; empty Nursery domain. Prefix ignore is **llm** riding **P01**. |
+| 13 | P01 | **llm** — AuthorFlows emitted leftover English nouns. |
+| 14–15 | P01 | **Generated** — omit `entity_id`; names are labels. Coverage abort only fires when that id is set. |
+| 16 | empty-domain Directory | **Schema** — failed entity stage leaves Nursery with no memberships; `/admin/domains/:id` raises `RecordNotFound`. |
 
-Retry 3 table is under that section. Durable first-attempt hits: **P01**, **P05**, **P07**.
+Retry 3 table is under that section. Durable first-attempt schema hits still open: **P05 coupling**, **empty-domain Directory** (Nursery). First-attempt Room reuse was not forked.
 
 ## Assistant transcript (short)
 
@@ -541,7 +547,7 @@ Retry 1 at least named the classroom **Nursery room** in flows. Retry 2 **revert
 - Why this primitive produced this generated-subsystem failure: the workspace already had Room, Guardian, Child, Pickup person, Attendance. The flows author treated “Nursery child” as the same thing as Child and reused the colliding identity. Distinct-name retries are prose; they are not a contract on `objects[].name`.
 - Refactor direction: bind object names to the brief’s required names (or forbid reuse of listed foreign-domain names); stop listing other domains’ entities in the flows prompt; uniqueness keyed by `(customer, domain)` so a later fork does not need a new English noun.
 
-### 14. [schema] Coverage `existing_gaps` aborted on inn Room `#17`, first-attempt Child `#31`, and Attendance `#33`
+### 14. [generated] Coverage `existing_gaps` aborted on inn Room `#17`, first-attempt Child `#31`, and Attendance `#33`
 
 After review approval, `AuthorEntities#call` ran Coverage on `reusable(need)` hits. Customer-owned rows are always reused, gaps and all. The abort text is `entity_gaps` plus the Coverage field problems:
 
@@ -567,7 +573,7 @@ No `create_entity` ran. Nursery room with capacity was never inserted. Same abor
 - Why this primitive produced this generated-subsystem failure: a guesthouse room and a first-attempt daycare child/visit block a second daycare build that used the same English nouns. The model is told to pick another name *after* the abort; the review that would have been the place to reject Guardian/Room/Child already displayed those names and was auto-approved.
 - Refactor direction: do not reuse a customer-owned entity that is not a member of this domain; fork when Coverage is non-empty; or fail the **flows** stage when an object name matches a foreign-domain entity.
 
-### 15. [schema] Guardian `#30` and Pickup person `#32` would have been silently reused
+### 15. [generated] Guardian `#30` and Pickup person `#32` would have been silently reused
 
 Those two rows were **not** in the abort. Guardian already extends `Authentication::User` and has Phone; Pickup person already has Name and Phone. Coverage was empty, so `reusable` would have kept `#30` / `#32` (Family Daycare members, not Nursery). If Room / Child / Attendance had been named distinctly enough to create, this retry’s person and collector would still have been the first attempt’s Guardian and Pickup person — the collision retry 2 was meant to prevent.
 
@@ -602,7 +608,7 @@ Ran while Independent Garage `#14` was in processing. Entity abort did not wait 
 
 ## Retry 3 — Carer / Classroom / Kid / Collector / Visit (conversation 19 / build 17, failed)
 
-**Not fixed in this pass.** First attempt, Nursery-room retry, and Retry 2 stay as recorded. No fourth generate was started: AuthorFlows emitted the instructed object **names**.
+First attempt, Nursery-room retry, and Retry 2 stay as recorded. Retry 3 generated artifacts were remitted 2026-12-05 (see the remediations section). No fourth generate was started: AuthorFlows emitted the instructed object **names**.
 
 - Conversation: `/81721200/admin/assistant?conversation=19` (`family-daycare-retry-3`)
 - Build: `#17` **failed** at stage `processing` (`Daycare Enrollment`, domain id **13**)
@@ -831,7 +837,7 @@ Owner and member GET `/journeys/carer_signup` → 404. Anonymous GET of that key
 - Why this primitive produced this generated-subsystem failure: owner cannot preview join/enroll from the advertised start URL. The live public door is still the first-attempt Guardian form. Members can POST the launched enroll page without walking the draft journey (and without Collector/confirm processing as a unit).
 - Refactor direction: GET/HEAD admin preview of another audience’s start; finish onto a member home that does not depend on another journey having launched; do not leave two public join UUIDs for the same daycare.
 
-### 22. [schema] Relate locked Kid is still an editable select; check-in is a status picker
+### 22. [by-design] Relate locked Kid is still an editable select; [generated] check-in is a status picker
 
 Pickup steps `inputs: { kid: kid|record }` and check-in `inputs: { kid: record }` are stored on journeys 85 / 84 / 88 and as `form_settings.inputs` on pages 107, 109, and 112. Playwright preview: `entity[kid]` is a required `<select>` with `disabled: false` / `readOnly: false`. Without a `JourneyRun`, bindings are empty.
 
@@ -850,7 +856,7 @@ Pickup steps `inputs: { kid: kid|record }` and check-in `inputs: { kid: record }
 - Why this primitive produced this generated-subsystem failure: staff/member can pick **any** Kid (or none) on Collector and check-in when opening the page/preview. Check-in is a Visit-status enum. Promote/confirm have no status widget and no bound transition, so Pending/Waitlisted stick.
 - Refactor direction: render `form_settings.inputs` as a read-only record chip even without a run; lifecycle status off create unless the step lists `status_choices`.
 
-### 23. [gap] Classroom now has Capacity; waitlist and occupancy are still not primitives
+### 23. [generated] Classroom now has Capacity; waitlist and occupancy are still not primitives
 
 Unlike finding 2 (inn Room `#17` has no Capacity), Classroom `#47` **does** have Capacity. Occupancy is still a generated `Kid` count that AuthorProcessing never wrote (finding 17). Kid defaults to Pending; confirm would `transition_state` to Enrolled or Waitlisted; offer-place is a staff update of a Waitlisted row. There is no ordered waitlist and no automatic promote. `not_covered` did not name waitlist — the flows treated it as Kid status. Save page record on page 110 persists Capacity as an ordinary number; DefaultPageFlowchart does not refuse a full room.
 
@@ -860,7 +866,7 @@ Unlike finding 2 (inn Room `#17` has no Capacity), Classroom `#47` **does** have
 - Why this primitive produced this generated-subsystem failure: renaming created a capacity-bearing Classroom and an add-classroom sitting, but “Classroom full → waitlist” still depends on a graph that `provider_unavailable` never wrote. Staff promote is a Classroom field on Save page record (finding 22).
 - Refactor direction: ordered waitlist + capacity as a primitive that Save page record cannot skip; book/enroll vs waitlist as one sitting with a skip, not a status default.
 
-### 24. [gap] No first-class authorization list; Collector is an unfiltered select
+### 24. [generated] No first-class authorization list; [gap] Collector is an unfiltered select
 
 Enrollment “requires at least one Collector”; checkout “only a Collector for that Kid may collect”. The platform has no authorization-list type. The build used: (a) a repeating relate of Collector, (b) Collector status Active/Revoked, (c) Visit.collector as a reference to entity 49. Pickup-page processing that should refuse zero Collectors never ran. Checkout processing that should match collector to that Kid’s Collectors never ran, so Collector is any Collector row (or empty). Kid and Collector are not person objects (`person?` false) — that part of the brief worked.
 
@@ -892,16 +898,16 @@ Findings 17–25 are not all defects of flowchart / entity / journey schema:
 | Finding | Mapped as | Verdict |
 | --- | --- | --- |
 | 17 | P15 | **Pipeline / vendor.** `ModelCall` `unreachable` then `provider_unavailable`. Not schema. |
-| 18 | P05 | **True primitive coupling.** Pages launch on Save page record while journeys stay draft. |
+| 18 | P05 | **Schema.** Pages launch on Save page record while journeys stay draft. |
 | 19 | P01, P02 | **Not a bug.** Unique names escaped reuse. Carer `label_field: name` recovered via entity-author retries. |
 | 20 | P04 | **By-design** `/journeys/:key` for a record-start. Key suffixes are customer-wide uniqueness, not a schema hole. |
 | 21 | P03, P11 | **By-design** audience-strict start. Leftover Guardian join is leftover launched data. Finish-to-member-action is the join contract. |
-| 22 | P09, P07 | P09 writable select **without a run** is by-design. **P07 create-field union is a real assembler/schema hit** (status pickers on create). |
-| 23 | P18 | **Missing feature** (occupancy / ordered waitlist), not a broken existing type. Classroom `#47` does have Capacity. |
-| 24 | P02 | **Misattributed.** Authorization list is a missing type. P02 is login User-extension; Kid/Collector correctly are not persons. |
+| 22 | P09, P07 | P09 writable select **without a run** is **by-design**. Check-in status picker is **generated** (`system_fields` + no presence). |
+| 23 | P18 | **Generated** occupancy / waitlist as `count_records`. Classroom `#47` already has Capacity. 9th sitting is a cap **gap**. |
+| 24 | P02 | **Misattributed.** Authorization list is **generated** (`query_models` on Collector). Unfiltered Collector dropdown is a **gap** (no options filter). P02 is login User-extension; Kid/Collector correctly are not persons. |
 | 25 | P10, P14 | **By-design** public = sign-up; processing brief skips public journeys. |
 
-Durable Retry 3 primitive hits to keep: **P05** (18) and **P07** (22). P01 reuse did not fire on this build.
+Durable Retry 3 schema hit still open: **P05 coupling**. Check-in/enroll Save page record, create-status, occupancy, and collector authorization are remitted (FC **134–136**, **119**). P01 reuse did not fire on this build.
 
 ### Retry 3 transcript (short)
 

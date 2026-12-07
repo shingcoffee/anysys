@@ -39,7 +39,7 @@ RSpec.describe "Computed fields integration", type: :model do
   def enroll(pupil, course, score:, status: nil, host: customer, junction: bridge)
     data = {
       "student" => pupil.id.to_s,
-      "class" => course.id.to_s,
+      "class_ref" => course.id.to_s,
       "score" => score.to_s
     }
     data["status"] = status unless status.nil?

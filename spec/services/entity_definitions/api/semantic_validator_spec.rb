@@ -239,6 +239,13 @@ RSpec.describe EntityDefinitions::Api::SemanticValidator do
       expect(I18n.t("operations.violations.attribute.reserved_by_record", **violation.details.symbolize_keys)).to include("customer_ref")
     end
 
+    it "rejects a slug the record's contract answers to and suggests another" do
+      plain = { "name" => "Vehicle", "attributes" => [{ "name" => "Model", "slug" => "model" }] }
+      violation = create_violations([plain]).find { |row| row.code == "attribute.reserved_by_record" }
+
+      expect(violation.details).to eq("slug" => "model", "suggestion" => "model_ref")
+    end
+
     it "gives an attribute named after a reserved slug a slug of its own" do
       plain = { "name" => "Order", "attributes" => [{ "name" => "Customer" }, { "name" => "User" }] }
 

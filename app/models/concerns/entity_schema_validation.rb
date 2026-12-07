@@ -9,6 +9,7 @@ module EntitySchemaValidation
     validate :validate_unique_attribute_names
     validate :validate_unique_attribute_slugs
     validate :validate_attribute_slug_format
+    validate :validate_attribute_slugs_unreserved
     validate :validate_attribute_groups_shape
     validate :validate_attribute_group_uniqueness
     validate :validate_attribute_group_references
@@ -98,6 +99,14 @@ module EntitySchemaValidation
     return if offenders.empty?
 
     errors.add(:property_schema, I18n.t("maint_core.errors.validations.property_schema_invalid_slugs",
+                                        slugs: offenders.join(", ")))
+  end
+
+  def validate_attribute_slugs_unreserved
+    offenders = attribute_values_for("name_slug").select { |slug| EntityEntry.method_attribute_slugs.include?(slug.to_s) }
+    return if offenders.empty?
+
+    errors.add(:property_schema, I18n.t("maint_core.errors.validations.property_schema_reserved_slugs",
                                         slugs: offenders.join(", ")))
   end
 

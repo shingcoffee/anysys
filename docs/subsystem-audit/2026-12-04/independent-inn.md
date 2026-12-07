@@ -1,6 +1,6 @@
 # Independent inn — generated sub-system audit
 
-Findings from simulating an 8-room guesthouse on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating an 8-room guesthouse on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner, SKIP_AUTH=1 so the browser is always the owner)
 - Conversation: `/81721200/admin/assistant?conversation=6`
@@ -9,11 +9,15 @@ Findings from simulating an 8-room guesthouse on the AI Assistant sub-system gen
 
 ## Double-check conclusion
 
-True underlying defects: **P06** (confirm overlap loop died `loop_body_escape`), **P05** (confirm/maintain pages live on Save page record), **P07** (Booking status on create).
+True underlying defects: **P05** (confirm/maintain pages live on Save page record). Booking status on **update** confirm can still hit **`status_choices` not a widget allow-list**.
 
-Not schema: public book dropped (**P10**/**P14**, 3), owner 404s (**P03**/**P04**, 4–5), join finish (**P11**, 10), later-add-room / reservation type (**P12**/**P18** missing). Maintain empty reply is **pipeline**; the live form is still **P05**.
+Not schema: confirm `loop_body_escape` (**generated** — legal loop or `query_models` without a loop; self-storage `#50` compiled a loop); Booking status on **create** (**generated** — `system_fields` + no presence); public book dropped (**P10**/**P14**); owner 404s (**P03**/**P04**); join finish (**P11**); later-add-room (**generated** record-start `add` if a slot is freed). Maintain empty reply is **pipeline**; the live form is still **P05**.
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor.
+
+## Generated-artifact remediations (2026-12-05)
+
+Confirm **100**, maintain **101**, request **102**. Journeys `confirm_stay` **25** and `maintain_room` **30** launched. Second overlapping confirm on room `#3` refused. Request-stay has no Booking status picker; confirm is Room only (`transition_state` Confirmed/Refused). Later-add-room skipped (already 8 journeys). P07 widget allow-list still schema (omitted instead). P03/P04/P10/P11 unchanged.
 
 ## Expected real-world cases
 
@@ -135,7 +139,7 @@ Failed:
 
 ## Findings
 
-### 1. [schema] Confirm-a-stay processing never wrote; staff cannot enforce availability
+### 1. [generated] Confirm-a-stay overlap graph never wrote; [schema] page stayed Save page record
 
 `confirm_stay` stayed **draft**. Generator rejected Loop `loop_body_escape` on “Other bookings on this room”. The page is **Save page record** with **Room** + **Booking status**. Staff can mark Confirmed without checking type, maintenance overlap, or other stays. “No availability for dates” and “overlap with maintenance” therefore have nowhere to run. Pay-deposit is launched but there is no launched path that sets Confirmed legally.
 
@@ -160,7 +164,7 @@ Failed:
 - Why this primitive produced this generated-subsystem failure: confirm tried to loop “other bookings on this room” with a body escape the compiler forbids. Two DocumentRepair rounds did not produce a legal graph. Staff confirm is now a status picker on Save page record.
 - Refactor direction: a reservation query that is not a loop (set/interval overlap step), plus a topology rewrite that turns body-to-exit into header-to-exit instead of failing the need.
 
-### 2. [schema] Maintain-a-room processing never wrote
+### 2. [pipeline] Maintain-a-room processing never wrote; [schema] page stayed Save page record
 
 Empty Cursor reply. Journey draft. The live form still exposes Name, Room type, Room status, Block start/end on Save page record, so a block can be saved with **no** overlap-with-booking rule.
 
@@ -213,7 +217,7 @@ Same `StartsController` audience 404 as library/vendor/pharmacy. Sign-up UUID re
 - Why this primitive produced this generated-subsystem failure: check-in/out (and draft confirm/maintain) 404 at the advertised start URL.
 - Refactor direction: record picker at `/journeys/:key`, or stop advertising it.
 
-### 6. [schema] Guests (and staff) pick Booking status on the forms
+### 6. [generated] Guests pick Booking status on create; [schema] confirm update ignores `status_choices`
 
 - Request a stay includes **Booking status** on create (can open already Confirmed/Paid/Checked in).
 - Confirm, cancel, and check-in/out also expose **Booking status** even where processing was supposed to own the transition.
@@ -235,7 +239,7 @@ Save Model precedes occupancy, date, deposit-paid, and too-early-check-in decisi
 - Why this primitive produced this generated-subsystem failure: request/pay/check-in graphs save then decide. Confirm never compiled, so availability has no refuse at all.
 - Refactor direction: decide-then-persist for occupancy, dates, and too-early check-in.
 
-### 8. [gap] Add rooms only when creating a type; no later add or rate change
+### 8. [generated] Add rooms only when creating a type; no later add or rate change
 
 Build listed these as not_covered. Catalog journey always creates a **new** Room type then Rooms. Replenishing the 8-room inn later is out of band. Room type create is unbound Save page record (no uniqueness on code/name).
 
@@ -245,7 +249,7 @@ Build listed these as not_covered. Catalog journey always creates a **new** Room
 - Why this primitive produced this generated-subsystem failure: catalog is create-once. The 8-room inn cannot grow or reprice in-band.
 - Refactor direction: cheap catalog record-start that does not consume a sitting slot; uniqueness as an entity validator the default save flowchart already runs.
 
-### 9. [gap] Exceptions that died with confirm processing
+### 9. [generated] Exceptions that died with confirm processing
 
 Occupancy and date-order exist on **request**. Missing because confirm failed:
 
@@ -275,18 +279,18 @@ New guests land on Stay details (room type / dates / **booking status**), not a 
 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
-| 1 | P06, P05 | **True** both — authored overlap loop died `loop_body_escape`; page stayed Save page record. |
+| 1 | P06, P05 | **Generated** overlap graph (`query_models` or a legal loop — self-storage `#50` compiled). Live Save page record is **P05 true**. |
 | 2 | P15, P05 | Unwritten maintain is **pipeline**; live Save page record is **P05 true**. |
 | 3 | P10, P14 | **By-design** public = sign-up; processing brief skips public. |
 | 4 | P03 | **By-design**. |
 | 5 | P04 | **By-design**. |
-| 6 | P07 | **True** Booking status on create. |
-| 7 | P08 | **Shape.** Rollback on refuse. |
-| 8 | P12 | **Missing** later-add-room sitting. |
-| 9 | P18 | **Missing** reservation type (exceptions had nowhere to run after finding 1). |
+| 6 | P07 | **Generated** on create (`system_fields` + no presence). Confirm **update** with `status_choices` still hits the **schema** widget allow-list hole. |
+| 7 | P08 | **Shape.** Rollback on refuse. Decide-then-save is legal. |
+| 8 | P12 | **Generated** — record-start + `add` rooms / `update` rate if a slot is freed. 9th sitting is a cap **gap**. |
+| 9 | P18 | **Generated** — same overlap graph as 1a. Not a missing reservation type. |
 | 10 | P11 | **By-design** join finish. |
 
-Durable hits: **P05**, **P06**, **P07**.
+Durable schema hits still open: **P05 coupling**, **P07 `status_choices`** (omitted on confirm). Overlap graph, create-status picker, and live Save page record symptoms are remitted.
 
 ## Assistant transcript (short)
 

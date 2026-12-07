@@ -1,8 +1,12 @@
 # Platform primitives behind generated-subsystem failures
 
-Rollup of unique flowchart / entity / journey / page / processing-author / launch / build-pipeline gaps. Per-domain evidence is in the five audits; this file does not repeat their narrative. **No production code was changed.**
+Rollup of unique flowchart / entity / journey / page / processing-author / launch / build-pipeline gaps. Per-domain evidence is in the domain files; this file does not repeat their narrative. **No production code was changed.**
 
-Hypothesis verdicts are at the end.
+**2026-12-05 re-check:** a finding is **not** a bug of the entity / journey / page / flowchart schemas if a different *legal generated document* (or a processing pass that actually wrote) would have removed it. Current `AuthorEntities` reuses only when flows set `entity_id`; `create_entity` always creates, even when a name matches. Names are labels, not identity.
+
+**2026-12-05 tenant remediations:** generated-fixable findings were closed on customer `81721200` by binding new flowcharts, omitting create-status widgets, forking Medicine `#59`, renaming Vehicle/Shop vehicle **Model**, and splitting hire/locker pay. **No production code was changed.** Venue and helpdesk had no artifacts. Schema holes below still apply to the next generate.
+
+Hypothesis verdicts are at the end. The generated-vs-schema cut is **True primitive defects vs not**.
 
 ## Primitive catalog
 
@@ -22,8 +26,9 @@ Hypothesis verdicts are at the end.
       end
 ```
 - **Hits:** pharmacy 5, 8; clinic 2; shop 1; fitness 1, 2, 5; auto 3 (Product); auto retry `#13` (Repair / Estimate line); rental retry names avoided (Renter / Hire catalog item / Hire unit / Hire reservation)
-- **Why generated sub-systems are brittle:** entity identity is a customer-wide lowercase name, not (domain, name). A covering-enough `Product` or `Patient` from an earlier build is always reused; `create_entity` cannot fork the same exact name. Domain membership is written only when the row is created, so the reused entity does not appear in the new domain browser. Coverage gaps on a reused **customer-owned** entity abort the entity stage as admin `existing_gaps` rather than creating a domain-specific entity. Shared entities are the exception: they are reused only when Coverage is empty, else the customer gets its own.
-- **Robust refactor:** uniqueness and reuse keyed by `(customer, domain)` (or an explicit “fork for this domain” when the existing row is not a member). Place reused entities into the build’s domain, or stop listing foreign-domain names in the flows prompt.
+- **Why generated sub-systems are brittle (audit-time):** the author matched by English noun and set `entity_id` (or the then-`#named` lowercase lookup). Coverage gaps on that reused customer-owned row abort the entity stage as `existing_gaps` rather than forking. Domain membership is written only on create, so a reused row does not appear in the new domain browser.
+- **Current code:** reuse is **only** `object.entity_id` → `AuthorEntities#candidate`. `create_entity` **always creates**, even when the name matches (`entity.defs.json`: names are labels). Omit `entity_id` and the collision does not happen. **Not an entity-schema uniqueness bug.**
+- **Robust refactor:** do not list foreign-domain names in the flows prompt; never set `entity_id` unless Coverage is empty; place intended objects into the build’s domain.
 
 ### P02 — `person-extends-user`
 
@@ -346,22 +351,22 @@ Hypothesis verdicts are at the end.
 
 | # | Verdict | Primitive | Correction |
 | --- | --- | --- | --- |
-| 1 | **Confirmed** (with nuance) | P01 | Entity **model** allows duplicate names; `create_entity` refuses exact customer name. `#named` is case-insensitive. Customer-owned is always reused; Coverage **gaps abort** as `existing_gaps` rather than fork. Shared entities fork when uncovered. Membership is create-only. |
+| 1 | **Corrected** | P01 | Entity **model** and `create_entity` allow duplicate names. Current reuse is flows `entity_id` only (audit-time `#named` is gone). Coverage **gaps abort** only when that id is set. Collisions in the audits are generated `entity_id` / English-noun choice, not identity uniqueness. |
 | 2 | **Corrected** | P02 | Must extend `Authentication::User` to sign in. Multiple person entities per customer **are** allowed. “One person” is per flows document / per create_entity call. Clinic/pharmacy share `Patient` via **P01 name reuse**, not a single-login-entity rule. |
 | 3 | **Confirmed** | P03 | Public UUID GET renders; owner POST gets `not_for_your_account`. No admin preview of `/journeys/:key`. |
 | 4 | **Confirmed** | P04 | Opening record step has no `action_key`. `LaunchChecks` require admin-xor-member. Designed start is `RecordStarts` from a record page. |
 | 5 | **Confirmed** | P05 | Page launches on DefaultPageFlowchart; journey waits on `waiting_processing`. |
-| 6 | **Corrected** | P06 | `Processor::MAX_REPAIR = 2` **does** compile-retry via `Compatibility.problems` → `ActivityGenerator`. `AuthorProcessing` has **no** `RepairLoop` on the first completion. `loop_body_escape` and mapping shape still win. |
-| 7 | **Confirmed** | P07 | Also: `status_choices` does not filter the widget. Inverse: optional fields not in `fields` are dropped. |
+| 6 | **Corrected** | P06 | Legal mapping is an array of `{key,value}` or empty + lifecycle. Legal loops exist (header→body, body only back to header); overlap is also `query_models`/`count_records` without a loop. Inn `loop_body_escape` and library check-in mapping are **generated** graphs, not a missing compile slot. |
+| 7 | **Corrected** | P07 | Create status pickers are **generated-fixable** (`system_fields` + no presence + `status_to`). Inverse optional fields: list them in `fields`. Durable schema hole: `status_choices` is **not** a widget allow-list (`PageFactory#shape`). |
 | 8 | **Corrected** | P08 | `PageRun` savepoint **rolls back** a failed run. Save-then-decide is still the schema/default/brief shape. DefaultPageFlowchart has no refuse. Side effects are not unsent. Late-cancel-as-flag persists. |
 | 9 | **Corrected** | P09 | **Journey walk:** hidden + posted values ignored. **Preview / no run:** normal writable select. Not a first-class disabled widget. |
-| 10 | **Confirmed** | P10, P17 | Public = sign-up only. `sign_in` cannot express visitor OR member. Admin walk-in of owned records fails assemble (`required_field_missing`). |
+| 10 | **Corrected** | P10, P17 | Public = sign-up only is **by-design** (`FlowCheck#check_public`). Admin walk-in `required_field_missing` is **generated-fixable**: list the owner in step `fields` (`kept` includes named slugs even though `required_slugs` skips `owner`). |
 | 11 | **Confirmed** | P11 | Finish is always `continues_to` first member action key. |
 | 12 | **Confirmed** | P12 | Kinds create/add/update; journeys max 8 (all five builds hit it); `not_covered` max 10; people 6; scenarios 10; exceptions 6. `enqueue_job` exists but is unused by AuthorFlows. |
 | 13 | **Confirmed** | P13 | `hands_off?` / `request_payment`; secrets stripped; deposit/pay degrade to fields on Save page record when processing fails. Email is the same needs_setup class. |
 | 14 | **Confirmed** | P14 | `ProcessingBrief#needs` rejects public journeys. |
 | 15 | **Corrected** | P15 | Empty Cursor → `ModelCall::Unavailable` → **build** retry. Invalid extraction → **need** failed (`extraction_invalid`, the audit wording). No entity-style `RepairLoop`. Parallel builds contend. |
-| 16 | **Confirmed** | P16 | Template columns + `shape` keep-by-slug without uniq. Identity prepend on sign-up. Not mainly overlapping `only:` vs populator doubles of the same property in isolation. |
+| 16 | **Corrected** | P16 | Default template does **not** always clone a slug (`FieldGrouper` once; populator one widget per property). Observed doubles are generated (two attributes / layout), not a forced PageFactory clone. |
 
 ---
 
@@ -395,40 +400,63 @@ Outside P01–P19: Auto finding **2** and **R2-8** are the Reform `Form#model` v
 
 ## True primitive defects vs not
 
-Each domain file opens with **Double-check conclusion** and relabels findings: `[schema]` real entity/page/journey/flowchart defect; `[pipeline]` author/vendor; `[by-design]` documented contract; `[shape]` P08 graph order (PageRun rolls back); `[gap]` missing type/sitting; `[as-designed]` specified behavior; `[llm]` planner name; `[observation]` not a failure. This section is the rollup.
+Cut used in every domain file (2026-12-05 re-check): **if a different legal generated entity / journey / page / flowchart would remove the finding, it is not a schema bug.**
 
-| Class | Meaning |
+| Label | Meaning |
 | --- | --- |
-| **true** | Would still fail with a perfect planner. Entity identity, page launch, field union, slug uniqueness, owner omit, Reform `model`, loop topology. |
-| **pipeline** | Author / vendor / one-shot completion (`P15`, empty Cursor, `provider_unavailable`). Not schema. |
-| **by-design** | Documented contract: audience-strict `/journeys/:key` (`P03`), record-start has no `action_key` (`P04`), public = sign-up (`P10`/`P14`), join finishes on the first member action (`P11`), locked inputs are run bindings not disabled widgets (`P09` without a run). |
-| **shape** | Generated flowchart saves then decides (`P08`). `PageRun` **rolls back** a failed run. The row does not persist. DefaultPageFlowchart still has no refuse. |
-| **missing** | Absent type or sitting (`P12` caps, `P13` payments/email, `P18` reservation, `P19` cart, waitlist, authorization list). Not a broken existing type. |
-| **misattributed** | Finding maps to the wrong primitive (Auto R2-8 as P02/P09/P17; Daycare 24 as P02; Rental 16 as P06; “one person entity per customer” as P02). |
-| **llm** | AuthorFlows / model chose a colliding English noun or ignored a prefix. Schema is still `P01` once that name is emitted. |
+| **`[schema]`** | A legal generated document still fails because assembler/runtime/schema misbehaves. |
+| **`[generated]`** | A different legal document under current schemas would remove the finding. |
+| **`[remitted]`** | That generated document was written on this tenant (2026-12-05). The finding no longer reproduces there. |
+| **`[mitigated]`** | A schema P05 page is no longer DefaultPageFlowchart because a custom graph was bound. `PageFactory#launch!` is unchanged. |
+| **`[pipeline]`** | The author never produced a document (empty Cursor, `extraction_invalid`, `provider_unavailable`). Use **pipeline (expressible)** when a sibling sitting already compiled the same rule. |
+| **`[by-design]`** | Documented contract: audience-strict `/journeys/:key` (`P03`), record-start has no `action_key` (`P04`), public = sign-up (`P10`/`P14`), join finishes on `continues_to` (`P11`), locked inputs bind only inside a `JourneyRun` (`P09` without a run), login people extend User (`P02`). |
+| **`[shape]`** | P08 graph order. `PageRun` **rolls back** a failed run. DefaultPageFlowchart still has no refuse. |
+| **`[gap]`** | Inexpressible: no schema slot (browse/list kind, 9th journey, scheduled clock sitting, public non-signup create, filtered reference dropdown, card capture with Payments off). Not a broken existing type. |
+| **`[as-designed]`** / **`[observation]`** / **`[llm]`** | Specified behavior; not a failure; planner English-noun choice. |
 
 ### Keep — true schema / runtime / assembler defects
 
-| Primitive | What is actually broken | Evidence |
+Valid generated documents still fail. Adjusting entities/journeys/pages/flowcharts cannot close these.
+
+| Hole | What is actually broken | Evidence | Tenant 2026-12-05 |
+| --- | --- | --- | --- |
+| **P05 launch** | `PageFactory#create` always `launch!`s on DefaultPageFlowchart. Journey waits on bound processing; `/actions/:key` and member pages still save with no rules. LaunchChecks treat DefaultPageFlowchart as live. | Library 1, 11; vendor 1, 12; clinic 1, 9; inn 1b/2b; shop 3–4 (live pack/add); fitness 9b, 15; auto 1b, 12, R2-2; daycare 1b, 18; rental 2b, 3, 14; storage 1, 3; vet 1 | **Mitigated** on those pages (custom graphs bound). Coupling unchanged. |
+| **P07 `status_choices`** | Flows can name Confirmed\|Refused; `PageFactory#shape` copies the full lifecycle enum. Omitting the field is generated-fixable; a **filtered** status select is not. | Library 6 (Lost/Damaged); rental 7; auto 4/6, R2-4 approve; inn 6 update; storage 8; vet 5 | **Mitigated** by omitting the widget + `transition_state`. Filter still missing. |
+| **Journey `when` chrome-only** | RecordStarts hides the button; `?page=` / action URLs still open the launched update page on the wrong lifecycle state. | Rental 14 | Unchanged. |
+| **Reform `model`** | `reserved_attribute_slugs` is AR columns/associations only. Attribute “Model” → slug `model` → `EntityEntryContract#reference_targets_found?` calls `model.customer_id` on a String. Renaming the field works; a schema-valid `model` slug still crashes. | Auto 2, R2-8a | Vehicle `#27` / Shop vehicle `#42` renamed **Vehicle model**. Slug hole remains. |
+| **Decision date inequalities** | `ConditionInput.compare` coerces numerics only. A compiled overlap loop on ISO dates silently no-ops. SQL `query_models` inequalities **do** compare those strings (exclusivity is expressible). | Storage 2 (flowchart `#50`) | Locker confirm rebound to **65** (`query_models` SQL). `#50` unused. Compare still numeric-only. |
+| **Empty-domain Directory** | Domains with no memberships are omitted; `/admin/domains/:id` raises `RecordNotFound`. | Fitness 5; daycare 16 | Unchanged (empty Nursery / first-attempt Fitness shells). |
+
+### Generated-fixable — not schema
+
+| Symptom | Legal generated adjustment | Evidence |
 | --- | --- | --- |
-| **P01** | Customer-wide lowercase entity name. Reuse without domain membership; Coverage `existing_gaps` abort. | Pharmacy 5, 8; clinic 2; shop 1; fitness 1, 2, 5; auto 3; daycare 2, 13–16 |
-| **Reform `model`** | `reserved_attribute_slugs` misses Reform `Form#model`. Attribute “Model” → slug `model` → `model.customer_id` on a String. | Auto 2, R2-8 |
-| **P05** | `PageFactory` launches on DefaultPageFlowchart; journey waits on bound processing. Live Save-page-record skips every rule. LaunchChecks treat that flowchart as live. | Library 1, 11; vendor 1, 12; clinic 1, 9; inn 1–2; shop 3, 4; fitness 9, 15; auto 1, 4, 12, R2-2; daycare 1, 18; rental 2, 3, 14 |
-| **P06** | `LoopTopology` `loop_body_escape` rejects the only overlap graph the author can invent. | Inn 1 (authored loop). **Not** rental 16 (no loop JSON). |
-| **P07** | Create `kept` unions presence-required lifecycle enums; `status_choices` does not filter the widget. Inverse: optional operational fields not in `fields` are dropped. | Library 5, 6; vendor 6, 13; clinic 5; inn 6; shop 6; fitness 3, 10; auto 6, R2-4; daycare 7, 22; rental 7, 13 |
-| **P16** | Template columns + `shape` keep-by-slug without uniq. | Pharmacy 7 (Medicine twice); clinic 6 |
-| **P17** | Admin/member create of an owned record omits or never locks the owner. Walk-in assemble fails `required_field_missing`. | Pharmacy 1, 7 |
+| **P01 name collisions** | Omit `entity_id`; names are labels. `create_entity` always creates. | Pharmacy 5, 8; clinic 2; shop 1; fitness 1–2; auto 3; daycare 2, 13–15, 19 |
+| **P07 status on create** | `system_fields` + `status_to` + no presence. | Library 5; vendor 6; clinic 5; inn 6 create; shop 6; fitness 10; daycare 7; rental 13 |
+| **P07 optional fields dropped** | List carrier/tracking (etc.) in step `fields`. | Vendor 13 |
+| **P06 mapping / `loop_body_escape`** | `{key,value}` or empty `transitions` + lifecycle; legal loop or `query_models` without a loop. | Library 4; inn 1a. **Not** rental 16 (no loop JSON). |
+| **P08 save-then-decide persist** | `fail_with_error` before `save_model`. Failed runs already roll back. | Library 10; vendor 8; clinic 7; inn 7; auto 7 |
+| **P17 walk-in** | List the owner reference in admin step `fields`. | Pharmacy 1 |
+| **P16 duplicate widgets** | Default template does not force a second widget. Drop extra attributes. | Pharmacy 7; clinic 6 |
+| **P18 overlap / capacity / stock** | `query_models` / `count_records` / `adjust_number` / `fail_with_error`. Clinic `#26` and fitness `#43` already refuse. | Vendor 2; clinic 8; inn 9; daycare 8–9, 23–24; rental 2–3; storage 2; vet 7 |
+| **P19 header+line** | SKU/qty only on Order line; change-line = extra `update` if a slot is freed. | Shop 7 |
+| **Catalog / restock / add-copies sittings** | Record-start `add` / `update` within the 8-journey cap. | Library 9; vendor 9; auto 10, R2-6; daycare 11c |
+| **Reform “Model” workaround** | Field title “Vehicle model” (`vehicle_model`). The reserved-slug crash remains `[schema]`. | Auto 2 |
+| **EarlierProcessing rewrite** | Unique **flows** `journey.key` + `step.key`. Assembled `pay_deposit_3` does not change need identity. | Storage 4 |
+| **Staff cancel lifecycle** | Declare admin `Booked → Cancelled` on the entity. | Fitness 16 |
+| **Early pickup as `deadline_check`** | `deadline_check` is “now after deadline”. Compare `now < pickup_date`. | Rental 10 |
 
 ### Do not treat as schema bugs
 
-| Primitive | Why a generated-subsystem symptom is not a schema defect |
+| Class | Why |
 | --- | --- |
-| **P02** | Login people must extend `Authentication::User`. Multiple person entities per customer are allowed. Clinic/pharmacy share Patient via **P01**. Seeded member-role ≠ person row is working as designed (fitness 17, rental 12). Child/Kid not being persons is correct. Authorization list is a **missing** type, not P02. |
+| **P02** | Login people extend `Authentication::User`. Multiple person entities per customer are allowed (one `person: true` per flows document). Seeded member-role ≠ person row (fitness 17, rental 12). Child/animal/pickup not being persons is correct. |
 | **P03 / P04** | Owner 404 on a public/member start, and `/journeys/:key` 404 for a record-start, are the start contract. Designed staff start is `RecordStarts` from a record page. |
-| **P08** | Failed `fail_with_error` rolls back. “Save then refuse persists” is false. Late-cancel-as-flag and DefaultPageFlowchart-has-no-refuse remain. |
-| **P09** | Inside a journey run the posted locked value is ignored. Preview / no run is a normal select. |
+| **P08 persist-after-refuse** | Failed `fail_with_error` rolls back. Late-cancel-as-flag and DefaultPageFlowchart-has-no-refuse remain (the latter is P05). |
+| **P09** | Inside a journey run the posted locked value is ignored. Preview / no run is a normal select. Update-of-start identity fields listed in `fields` are **generated** (rental 15 had a run). |
 | **P10 / P11 / P14** | Public journeys only sign people up; processing brief skips public; join finish is `continues_to` first member action. |
-| **P12 / P13 / P18 / P19** | Caps, payments/email handoff, reservation, cart aggregate — missing features. |
-| **P15** | Empty Cursor / `unreachable` / `extraction_invalid`. Build retries then `provider_unavailable`. Not flowchart schema. |
+| **P12 / P13 clocks and capture** | Ninth journey, browse/list kind, scheduled overdue/expiry sitting, and card capture with Payments off are **inexpressible** (`[gap]`), not broken existing types. Submit-time due/expiry/stock checks **are** expressible. |
+| **P15** | Empty Cursor / `unreachable` / `extraction_invalid`. Venue/helpdesk 61s `create_agent` timeout is the same class. Not flowchart schema. Do not record P18/P19/P05 as hits when no sub-system was built. |
+| **P18 as “missing reservation type”** | Submit-time exclusive dates / capacity / stock are palette graphs. First-class interval type is a product gap, not why the audit rows persisted (those were unwritten graphs + P05). |
 
-Per-domain verdict tables live in each findings file (`## Primitive vs not`). Finding headers in those files match this classification.
+Per-domain verdict tables live in each findings file (`## Primitive vs not`). Finding headers in those files match this classification. 2026-12-05 domains (storage, vet, venue, helpdesk) use the same labels. Each domain file’s **Generated-artifact remediations (2026-12-05)** lists rebound flowchart ids and `Pages::Submit` evidence.

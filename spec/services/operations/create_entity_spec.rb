@@ -169,6 +169,37 @@ RSpec.describe Operations::CreateEntity do
     expect(People::Ownership.owner_reference(assignment)).to have_attributes(slug: "learner")
   end
 
+  it "slugs a Model attribute and a Class participant so their records save" do
+    outcome = run({
+      "domain" => domain.name,
+      "entities" => [
+        { "ref" => "class", "name" => "Class", "attributes" => [{ "name" => "Title" }] },
+        { "name" => "Vehicle", "associations" => [{ "related_entity_ref" => "class", "display_field" => "title" }],
+          "attributes" => [{ "name" => "Model" }] }
+      ]
+    })
+
+    expect(outcome.status).to eq("succeeded"), Array(outcome.violations).map(&:as_json).inspect
+    vehicle_type = Entity.find_by!(customer_id: customer.id, name: "Vehicle")
+    class_type = Entity.find_by!(customer_id: customer.id, name: "Class")
+    bridge = Entity.find_by!(customer_id: customer.id, name: "assoc_vehicle_class")
+    expect(vehicle_type.property_schema_json.map { |attr| attr["name_slug"] }).to eq(["model_ref"])
+    expect(bridge.property_schema_json.map { |attr| attr["name_slug"] }).to include("vehicle", "class_ref")
+
+    save = lambda do |entity, values|
+      contract = EntityEntryContract.build_for(entity, audience: "admin").new(EntityEntry.build_for(entity).new(customer_id: customer.id))
+      contract.validate(values)
+      Entries::Save.call(contract: contract, audience: "admin")
+    end
+    vehicle = save.call(vehicle_type, "model_ref" => "Civic")
+    lesson = save.call(class_type, "title" => "Theory")
+    link = save.call(bridge, "vehicle" => vehicle.entry.id.to_s, "class_ref" => lesson.entry.id.to_s)
+
+    expect([vehicle, lesson, link]).to all(be_ok)
+    expect(vehicle.entry.reload.data_json).to eq("model_ref" => "Civic")
+    expect(link.entry.reload.data_json).to include("class_ref" => lesson.entry.id.to_s)
+  end
+
   it "forbids a member and an admin of another customer and does not write" do
     [member, foreign_admin].each do |actor|
       ctx = Operations::Context.new(customer: customer, actor: actor, channel: "assistant")

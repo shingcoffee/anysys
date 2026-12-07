@@ -17,6 +17,8 @@ module FlowchartRuntime
   #   (or arbitrary Ruby) into the emitted query.
   module ConditionInput
     COLUMN_RE = /\A[a-z_][a-zA-Z0-9_]*\z/
+    ISO_TIME_RE = /\A\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s?(?:Z|[+-]\d{2}:?\d{2}))?)?\z/
+    TIME_OF_DAY_RE = /\A(\d{2}):(\d{2})(?::(\d{2}))?\z/
 
     module_function
 
@@ -59,21 +61,29 @@ module FlowchartRuntime
       COLUMN_RE.match?(name.to_s)
     end
 
-    # Numeric comparison for decision/loop operators. Both sides must be
-    # finite Numeric or numeric strings; otherwise the comparison is false
-    # (never raises on form strings like "150" > 100). Only the four
-    # relational operators are valid — the builder is the sole emitter.
+    # Ordering for decision/loop operators. Both sides must be alike: finite
+    # numbers or numeric strings ("150" > 100), points in time (Date / Time
+    # values or the ISO strings date and datetime-local fields hold, a bare
+    # date being its midnight in Time.zone), or the "HH:MM[:SS]" a time field
+    # holds. Anything else, a mix included, compares false — never raises on
+    # form strings. Only the four relational operators are valid — the
+    # builder is the sole emitter.
     def compare(left, operator, right)
       op = operator.to_s
       unless %w[> >= < <=].include?(op)
         raise ArgumentError, "unsupported comparison operator: #{op.inspect}"
       end
 
-      left_n = coerce_numeric(left)
-      right_n = coerce_numeric(right)
-      return false if left_n.nil? || right_n.nil?
+      pair = ordered_pair(left, right)
+      pair ? pair.first.public_send(op, pair.last) : false
+    end
 
-      left_n.public_send(op, right_n)
+    def ordered_pair(left, right)
+      %i[coerce_numeric coerce_time coerce_time_of_day].each do |coerce|
+        pair = [send(coerce, left), send(coerce, right)]
+        return pair unless pair.include?(nil)
+      end
+      nil
     end
 
     def usable_hash(value)
@@ -106,6 +116,31 @@ module FlowchartRuntime
       number
     rescue ArgumentError, TypeError
       nil
+    end
+
+    # Date.iso8601 vets the calendar date first: Time.zone.parse would roll
+    # "2026-02-30" over to March 2nd.
+    def coerce_time(value)
+      return value.in_time_zone if value.is_a?(Date) || value.is_a?(Time)
+      return nil unless value.is_a?(String)
+
+      text = value.strip
+      return nil unless ISO_TIME_RE.match?(text)
+
+      date = Date.iso8601(text[0, 10])
+      text.length == 10 ? date.in_time_zone : Time.zone.parse(text)
+    rescue ArgumentError
+      nil
+    end
+
+    def coerce_time_of_day(value)
+      match = TIME_OF_DAY_RE.match(value.strip) if value.is_a?(String)
+      return nil unless match
+
+      hours, minutes, seconds = match.captures.map(&:to_i)
+      return nil unless hours < 24 && minutes < 60 && seconds < 60
+
+      (hours * 60 + minutes) * 60 + seconds
     end
 
     def finite_number?(number)

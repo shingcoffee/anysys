@@ -92,6 +92,7 @@ RSpec.describe ActivityTracer do
       # (Pages::FormParams.permit). The admin test runner deep-symbolizes.
       # ActivityTracer#call must normalize so ctx.dig(:params, :amount) works
       # for both, and ConditionInput.compare must coerce numeric strings.
+      let(:condition) { { "kind" => "field", "leftOperand" => "ctx.params.amount", "operator" => ">", "rightOperand" => "100" } }
       let(:amount_decision_flowchart) do
         config = {
           "elements" => [
@@ -103,9 +104,7 @@ RSpec.describe ActivityTracer do
                 "condition" => {
                   "type" => "group",
                   "joins" => [],
-                  "conditions" => [
-                    { "kind" => "field", "leftOperand" => "ctx.params.amount", "operator" => ">", "rightOperand" => "100" }
-                  ]
+                  "conditions" => [condition]
                 }
               }
             },
@@ -188,6 +187,26 @@ RSpec.describe ActivityTracer do
         expect(finish[:element_id]).to eq("e1")
         expect(finish[:label]).to eq("End")
         expect(finish[:status]).to eq("success")
+      end
+
+      context "when the decision compares two submitted dates" do
+        let(:condition) { { "kind" => "field", "leftOperand" => "ctx.params.ends_on", "operator" => ">=", "rightOperand" => "ctx.params.starts_on" } }
+
+        it "takes the Yes branch when the end date is on or after the start date" do
+          result = described_class.new(amount_decision_flowchart).call(params: { "starts_on" => "2026-12-20", "ends_on" => "2026-12-25" })
+
+          expect(result.error).to be_nil
+          expect(result.ctx[:high_value]).to eq("taken")
+          expect(result.ctx[:low_value]).to be_nil
+        end
+
+        it "takes the No branch when the end date is before the start date" do
+          result = described_class.new(amount_decision_flowchart).call(params: { "starts_on" => "2026-12-20", "ends_on" => "2026-12-05" })
+
+          expect(result.error).to be_nil
+          expect(result.ctx[:low_value]).to eq("taken")
+          expect(result.ctx[:high_value]).to be_nil
+        end
       end
     end
 

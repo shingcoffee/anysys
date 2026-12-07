@@ -69,7 +69,7 @@ RSpec.describe "Entity versioning via Versionable", type: :model do
     it "creates a single new head version referencing the chosen version's existing content" do
       e = build_entity
       v1 = e.current_version
-      e.property_schema_json = [{ "name" => "Changed", "name_slug" => "changed" }]
+      e.property_schema_json = [{ "name" => "Changed", "name_slug" => "changed_field" }]
       e.save!
       content_count = EntityDefinitionContent.where(customer_id: customer.id).count
 

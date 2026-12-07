@@ -71,6 +71,7 @@
         property_schema_duplicate_names: "属性名称重复：%{duplicates}"
         property_schema_duplicate_slugs: "属性 slug 重复：%{duplicates}"
         property_schema_invalid_slugs: "属性 slug 不合法（仅允许字母、数字和下划线）：%{slugs}"
+        property_schema_reserved_slugs: "属性 slug 已被记录本身占用（可加 _ref 后缀）：%{slugs}"
         attribute_group_id_blank: "%{label}：id 不能为空"
         attribute_group_id_format: "%{label}：id 仅限字母、数字、_、-，长度 1-50"
         attribute_group_name_length: "%{label}：名称长度须为 1-60 个字符"

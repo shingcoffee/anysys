@@ -15,4 +15,8 @@ RSpec.describe Entities::BridgeParticipantSlugs do
   it "keeps the reserved-slug rename before comparing" do
     expect(described_class.for("Customer", "Customer")).to eq(%w[customer_ref customer_ref_2])
   end
+
+  it "renames a participant named like a method its records answer to" do
+    expect(described_class.for("Student", "Class")).to eq(%w[student class_ref])
+  end
 end

@@ -1,6 +1,6 @@
 # Wholesale vendor sales — generated sub-system audit
 
-Findings from simulating a B2B wholesale vendor on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating a B2B wholesale vendor on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner, SKIP_AUTH=1 so the browser is always the owner)
 - Conversation: `/81721200/admin/assistant?conversation=3`
@@ -9,11 +9,15 @@ Findings from simulating a B2B wholesale vendor on the AI Assistant sub-system g
 
 ## Double-check conclusion
 
-True underlying defects: **P05** (pack/pay/cancel pages live on Save page record), **P07** (Quote status pulled onto create; carrier/tracking dropped on ship).
+True underlying defects: **P05** (pack/pay/cancel pages live on Save page record; LaunchChecks treat DefaultPageFlowchart as live).
 
-Not schema: owner 404s (**P03**/**P04**, 4–5), locked selects without a run (**P09**, 7), join finish (**P11**, 10), stock/payment/expiry (**P18**/**P13**/**P12** missing). P08 does not persist a refused row.
+Not schema: Quote status on create (**generated** — `system_fields` + `status_to`); carrier/tracking (**generated** — list in `fields`); stock decrement (**generated** / pipeline — `adjust_number`, pharmacy OTC already does this); owner 404s (**P03**/**P04**); locked selects without a run (**P09**); join finish (**P11**); scheduled quote expiry (**gap** clock sitting). P08 does not persist a refused row.
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing type/sitting; `[pipeline]` author/vendor.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor.
+
+## Generated-artifact remediations (2026-12-05)
+
+New flowcharts: request-quote **68**, pack **70**, cancel **71**, pay **72**, unique SKU **132** (add-product **21**). Journeys `fulfil_order`, `pay_invoice`, `cancel_order` launched. Pack `adjust_number` stock **10 → 7**. Duplicate SKU refused. Quote status omitted on create. Carrier/tracking added to ship page **19**. Product-update sitting skipped (already 8 journeys). P05 coupling, P03/P04, quote-expiry clock, Payments off unchanged.
 
 ## Expected real-world cases
 
@@ -170,7 +174,7 @@ Ship-and-invoice processing **did** write, but it is unreachable as a journey be
 - Why this primitive produced this generated-subsystem failure: Cancel / Pack / Pay pages are live save-only forms. The journey stays draft, but Ship-and-invoice is stranded behind Pack, and anyone who opens the page skips stock, underpayment, and cancel-after-ship rules.
 - Refactor direction: do not launch a step's page (or do not accept submit) until its written processing is bound; treat a multi-step journey as one launch unit.
 
-### 2. [gap] Fulfilment never reduces stock
+### 2. [generated] Fulfilment never reduces stock
 
 Pack-or-cancel was the step that should set Packed and decrement `stock_on_hand`. It has no custom processing. Ship-and-invoice only checks Packed, sums line totals, and marks Invoiced — it does not touch stock. Combined with defect 1, an order can be marked Packed (by posting Quote status) and Invoiced while catalog stock stays unchanged. The “shipping without stock” exception therefore has nowhere to run.
 
@@ -180,7 +184,7 @@ Pack-or-cancel was the step that should set Packed and decrement `stock_on_hand`
 - Why this primitive produced this generated-subsystem failure: fulfilment stock is not an entity invariant. It existed only in the Pack flowchart that never wrote, so invoicing can proceed against stale `stock_on_hand`.
 - Refactor direction: a first-class quantity/reservation primitive (allocate on pack, release on cancel) enforced even when custom processing is missing.
 
-### 3. [gap] Payment and cancel rules never run
+### 3. [pipeline] Payment and cancel rules never run
 
 Pay invoice is a single optional **Payment amount** field on Save page record. There is no comparison to `invoice_total`, no Paid status transition in processing, and no gateway. Underpayment is accepted as a typed number.
 
@@ -243,7 +247,7 @@ The public page UUID **does** render: `/81721200/page/5f04e996-63f9-4dbc-bf9e-13
 - Why this primitive produced this generated-subsystem failure: Send-a-quote is designed to open from a Quote row, but the advertised `/journeys/send_quote` has nothing to resolve. Staff think the journey is missing.
 - Refactor direction: either give record-start a resolver page (filtered index) at `/journeys/:key`, or stop advertising that URL for record-start journeys.
 
-### 6. [schema] Buyers (and staff) are asked to pick Quote status on create/update forms
+### 6. [generated] Buyers (and staff) are asked to pick Quote status on create/update forms
 
 Live previews:
 
@@ -307,7 +311,7 @@ If Save Model commits first, a refused duplicate SKU, expired accept, or unprice
 - Why this primitive produced this generated-subsystem failure: every written vendor flowchart copies Validate → Save → decisions. Operators (and the audit) cannot tell refuse-before-write from rollback-after-write; DefaultPageFlowchart on failed pages has no refuse at all.
 - Refactor direction: compile a decide-then-save shape for pages with business refuses; keep save-first only for skip_journey_steps that truly need the saved id.
 
-### 9. [gap] No way to update a product or adjust stock later
+### 9. [generated] No way to update a product or adjust stock later
 
 The build listed this under not_covered. Catalog journey only **creates** a Product (SKU, name, unit, list price, stock on hand). There is no receive-stock / count / price-change journey, so replenishment and list-price edits are out of band.
 
@@ -353,7 +357,7 @@ Ship-and-invoice does refuse “Not packed”, but the journey that would reach 
 - Why this primitive produced this generated-subsystem failure: stock decrement, underpayment, and cancel-after-ship had nowhere to run except the three unwritten flowcharts. Live save-only pages can still set Packed/Paid/Cancelled by posting status.
 - Refactor direction: same as finding 1 — no live save-only stand-in for a step whose processing is the rule.
 
-### 13. [schema] Invoice / shipment fields are mostly unused on the ship form
+### 13. [generated] Invoice / shipment fields are mostly unused on the ship form
 
 Quote has Carrier, Tracking number, Packed on, Invoiced on. Ship-and-invoice preview is **Shipment notes** only. Tracking never appears on the buyer pay form either.
 
@@ -374,18 +378,20 @@ Quote has Carrier, Tracking number, Packed on, Invoiced on. Ship-and-invoice pre
 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
-| 1, 12 | P05, P15 | **P05 true.** Unwritten pack/pay/cancel is **pipeline**. |
-| 2 | P18 | **Missing** reservation/stock type. Fulfilment cannot decrement without a graph. |
-| 3 | P13 | **Missing** payment handoff. |
+| 1, 12 | P05, P15 | **P05 true.** Unwritten pack/pay/cancel is **pipeline (expressible)** — quoted-lines/accept already refuse stock/expiry. |
+| 2 | P18 | **Generated** — `adjust_number` is a legal palette step (pharmacy OTC already decrements). Persisted because Pack never wrote (**pipeline** + P05). |
+| 3 | P13 | **Pipeline (expressible)** underpayment/cancel-after-ship. Gateway capture is **gap** / needs_setup. |
 | 4 | P03 | **By-design** audience-strict start. |
 | 5 | P04 | **By-design** record-start has no `action_key`. |
-| 6, 13 | P07 | **True** — Quote status pulled in; carrier/tracking dropped. |
+| 6 | P07 | **Generated** — `system_fields` + `status_to`; no presence on Quote status. |
 | 7 | P09 | **By-design** without a journey run; posted locked values are ignored on a walk. |
-| 8 | P08 | **Shape.** Rollback on `fail_with_error`. |
-| 9, 11 | P12 | **Missing** update-stock / scheduled expiry sittings. |
-| 10 | P11 | **By-design** join finish. |
+| 8 | P08 | **Shape.** Rollback on `fail_with_error`. Decide-then-save is legal. |
+| 9 | P12 | **Generated** — record-start `update` / `adjust_number` if a slot is freed. |
+| 10 | P11 | **By-design** join finish. Status picker on that page is finding 6. |
+| 11 | P12 | **Gap** as a scheduled clock sitting. Accept already refuses expired. |
+| 13 | P07 | **Generated** — list carrier/tracking in step `fields` (need not be presence-required). |
 
-Durable hits: **P05**, **P07**. Stock-never-decrements is **P18 missing** plus unwritten processing, not a broken decrement primitive.
+Durable schema hit still open: **P05 coupling**. Pack/pay/cancel Save page record, create-status, tracking fields, and stock decrement are remitted.
 
 ## Assistant transcript (short)
 

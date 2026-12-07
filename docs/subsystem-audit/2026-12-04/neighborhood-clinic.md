@@ -1,6 +1,6 @@
 # Neighborhood clinic — generated sub-system audit
 
-Findings from simulating a neighborhood clinic on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating a neighborhood clinic on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner, SKIP_AUTH=1 so the browser is always the owner)
 - Conversation: `/81721200/admin/assistant?conversation=5`
@@ -9,11 +9,15 @@ Findings from simulating a neighborhood clinic on the AI Assistant sub-system ge
 
 ## Double-check conclusion
 
-True underlying defects: **P01** (pharmacy Patient reused — not a P02 “one person entity” rule), **P05** (confirm never bound; live request still saves), **P07** (Appointment status on create), **P16** (Status/Clinician/Notes duplicated).
+True underlying defects: **P05** (confirm never bound; live Save page record still saves).
 
-Not schema: owner 404s (**P03**/**P04**, 3–4), join finish / public = sign-up (**P11**/**P10**, 10), same-day overlap (**P18** missing, 8). P08 is shape, not persist.
+Not schema: pharmacy Patient reuse (**generated** — omit `entity_id` / name Clinic patient); Appointment status on create (**generated** — `system_fields` + no presence); duplicate widgets (**generated** — default template does not clone slugs); same-day overlap (**generated** weaker `query_models`; clinic `#26` already queries other appointments); owner 404s (**P03**/**P04**); join finish / public = sign-up (**P11**/**P10**). P08 is shape, not persist.
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor.
+
+## Generated-artifact remediations (2026-12-05)
+
+Request **124**, confirm **125**, visit note **126**, away **127**. Journey `review_appointment` **33** launched. Same-slot / 10-minute overlap / after-hours refuse. Appointment status omitted on create and confirm. Pharmacy Patient `#10` not forked. P03/P04, P10/P11, P08 late-cancel-as-flag unchanged. Decline is not a confirm-page choice (graph Confirm only).
 
 ## Expected real-world cases
 
@@ -144,7 +148,7 @@ Visit note and both Away-date pages stay on generic **Save page record**.
 - Why this primitive produced this generated-subsystem failure: confirm/decline is the gate for every later `when: Confirmed` journey. The gate is an unguarded enum on Save page record.
 - Refactor direction: do not launch (or do not accept submit on) the review page until confirm processing binds; do not expose the full status enum on that form.
 
-### 2. [schema] Patient record is the pharmacy Patient
+### 2. [generated] Patient record is the pharmacy Patient
 
 Reused `Authentication::User` from Community Pharmacy; not a Neighborhood Clinic domain member. Clinic join still creates that row. Allergies/pharmacy fields sit on the clinic member. A tenant without the pharmacy build would still get a Patient created, but here the domains share one person model.
 
@@ -180,7 +184,7 @@ Check-in, no-show, update clinician, and confirm (draft) all open with `kind: re
 - Why this primitive produced this generated-subsystem failure: advertised `/journeys/check_in_visit` (and peers) 404 even when launched.
 - Refactor direction: filtered record index at the start URL, or stop advertising it.
 
-### 5. [schema] Patients pick Appointment status on create
+### 5. [generated] Patients pick Appointment status on create
 
 Request preview includes **Appointment status** alongside clinician, date, time slot, reason. Bound processing still **Save Model** first, then slot/hours/away checks — a Requested vs Confirmed choice can be posted before refuses run.
 
@@ -192,7 +196,7 @@ Confirm (failed processing) is also a status picker.
 - Why this primitive produced this generated-subsystem failure: booking create is a status picker. Confirm-failed page is the same picker with no re-check.
 - Refactor direction: keep status off request create; confirm owns the transition with a filtered `status_choices` widget.
 
-### 6. [schema] Duplicate fields and unbound away dates
+### 6. [generated] Duplicate fields and unbound away dates
 
 - Add clinician: **Status** twice
 - Away dates: **Clinician** twice, **Status** twice; Save page record (no “away cannot overlap a booked slot” rule)
@@ -227,7 +231,7 @@ Same pattern: Save Model then taken-slot / late-cancel / slot-has-passed. Late c
 - Why this primitive produced this generated-subsystem failure: request/no-show look like refuse-after-save; late cancel is explicitly a post-save mutation. Without a submit trace, operators cannot tell flag vs refuse.
 - Refactor direction: late-cancel should be a decide-then-refuse (or a named lifecycle), not a field stamp after save_model.
 
-### 8. [gap] Overlap is “same day”, not overlapping intervals
+### 8. [generated] Overlap is “same day”, not overlapping intervals
 
 Request processing “Find the patient's other appointments that day” then “Keep blocking”. That is weaker than “cannot hold two overlapping appointments” (two 20-minute slots the same morning could both be allowed depending on the step). Automated check missed “slot taken” because the flowchart says “Slot already taken?” not “Double-booked”.
 
@@ -268,17 +272,17 @@ New patients land on Appointment details (including status). There is no public 
 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
-| 1, 9 | P05, P15 | **P05 true.** Confirm unwritten is **pipeline**. |
-| 2 | P01 | **True** name reuse of pharmacy Patient. Not a P02 “one person entity” rule. |
+| 1, 9 | P05, P15 | **P05 true.** Confirm unwritten is **pipeline (expressible)** — request `#26` already has slot/hours/away checks. |
+| 2 | P01 | **Generated** — omit `entity_id`; name Clinic patient. Not a P02 “one person entity” rule. |
 | 3 | P03 | **By-design**. |
 | 4 | P04 | **By-design**. |
-| 5 | P07 | **True** Appointment status on create. |
-| 6 | P16 | **True** duplicated Status/Clinician/Notes widgets. |
-| 7 | P08 | **Shape.** Late-cancel-as-flag may persist; refuse rolls back. |
-| 8 | P18 | **Missing** interval overlap type. |
+| 5 | P07 | **Generated** — `system_fields` + `status_to`; no presence on Appointment status. |
+| 6 | P16 | **Generated** — default template does not force a second widget; add `processing` on away/visit so `processing?` is true. |
+| 7 | P08 | **Shape.** Late-cancel-as-flag may persist; refuse rolls back. Decide-then-save is legal. |
+| 8 | P18 | **Generated** — weaker query was authored. `query_models` `>`/`<` on time/slot is legal (this request graph already queries “other appointments that day”). |
 | 10 | P11, P10 | **By-design**. |
 
-Durable hits: **P01**, **P05**, **P07**, **P16**. Clinic/pharmacy Patient sharing is **P01**, not P02.
+Durable schema hit still open: **P05 coupling**. Confirm Save page record, create-status, duplicate widgets, and same-day overlap are remitted. Patient `#10` reuse was not forked.
 
 ## Assistant transcript (short)
 

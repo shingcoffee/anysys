@@ -12,7 +12,7 @@ RSpec.describe "Entity computed definition validation", type: :model do
     create(:entity, name: "assoc_student_class", customer: customer, category: :bridge,
       property_schema: [
         { "name" => "Student", "name_slug" => "student", "type" => "EntityReference", "entity_id" => student.id.to_s, "html_type" => "number" },
-        { "name" => "Class", "name_slug" => "class", "type" => "EntityReference", "entity_id" => klass.id.to_s, "html_type" => "select" },
+        { "name" => "Class", "name_slug" => "class_ref", "type" => "EntityReference", "entity_id" => klass.id.to_s, "html_type" => "select" },
         { "name" => "Score", "name_slug" => "score", "type" => "Float", "html_type" => "number" },
         { "name" => "Note", "name_slug" => "note", "type" => "String", "html_type" => "text" }
       ].to_json)

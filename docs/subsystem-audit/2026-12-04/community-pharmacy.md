@@ -1,6 +1,6 @@
 # Community pharmacy — generated sub-system audit
 
-Findings from simulating a community pharmacy on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating a community pharmacy on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200` (platform owner, SKIP_AUTH=1 so the browser is always the owner)
 - Conversation: `/81721200/admin/assistant?conversation=4`
@@ -9,11 +9,15 @@ Findings from simulating a community pharmacy on the AI Assistant sub-system gen
 
 ## Double-check conclusion
 
-True underlying defects: **P01** (Wholesale `Product` reused), **P16** (Medicine widget twice), **P17** (walk-in not assembled; member prescription does not lock Patient).
+True underlying defects: none of P01 / P16 / P17 survive the generated-vs-schema cut. Walk-in assemble fails because the owner slug was omitted from step `fields` (**generated**). Wholesale `Product` reuse is omit-`entity_id` / name `Medicine` (**generated**). Duplicate Medicine is not a forced PageFactory clone (**generated**).
 
-Not schema: empty first Cursor turn (**P15**, 2), owner 404s (**P03**/**P04**, 3–4), public = sign-up (**P10**, 9), join finish (**P11**, 10). OTC “save then allocate” is **P08 shape** (rollback), not a persist bug.
+Not schema: empty first Cursor turn (**P15**), owner 404s (**P03**/**P04**), public = sign-up (**P10**), join finish (**P11**). OTC “save then allocate” is **P08 shape** (rollback).
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor.
+
+## Generated-artifact remediations (2026-12-05)
+
+Created **Medicine `#59`** in Community Pharmacy (Wholesale Product `#7` schema untouched). Retargeted Sale/Stock lot/Prescription/Counter visit + pages **23/24/25/30**. Walk-in admin page **133** includes Patient; journey `serve_walkin` **107** launched. OTC flowchart **133** decrements lot. Duplicate Medicine widgets dropped (one select each on **24/25**). Public OTC without sign-up (**P10**) unchanged. No in-domain Medicine create sitting (8th slot used by walk-in).
 
 ## Expected real-world cases
 
@@ -143,7 +147,7 @@ Failed (no page, so no fallback binding):
 
 ## Findings
 
-### 1. [schema] Walk-in visitor journey was not built at all
+### 1. [generated] Walk-in visitor journey was not built at all
 
 The brief required walk-in OTC and paper prescriptions without an account. The review listed **Serve a walk-in**. The report: *“Serve a walk-in: couldn't be built. Patient is required for Admin but isn't on the form.”* Counter visit exists as an entity with no pages. Visitors cannot be served without joining. Processing for the three walk-in steps failed because those pages never existed.
 
@@ -204,7 +208,7 @@ Verify / dispense / refund are launched and admin-visible, but they open with `{
 - Why this primitive produced this generated-subsystem failure: verify/dispense/refund advertise `/journeys/:key` that cannot resolve a first page.
 - Refactor direction: record-start index at the start URL, or stop publishing that URL.
 
-### 5. [schema] Pharmacy catalog is the Wholesale Product
+### 5. [generated] Pharmacy catalog is the Wholesale Product
 
 The build reused Product from Wholesale (`created: false`) and listed “registering a new product” as not_covered. There is no pharmacy add-product journey. SKU/list-price/stock-on-hand from B2B wholesale is what OTC and lots point at. A tenant that had not already built Wholesale would have no catalog; this tenant’s pharmacy stock is coupled to vendor products.
 
@@ -247,7 +251,7 @@ If Save Model commits first, a refused zero-stock or expired-lot sale/dispense m
 - Why this primitive produced this generated-subsystem failure: stock allocation and payment are after save in the graph. Expired/zero-stock refuses depend on the activity failing the run; “take payment” cannot capture without a gateway secret.
 - Refactor direction: allocate/refuse before persist; keep payment as a handoff that does not degrade to a save-only amount field.
 
-### 7. [schema] Submit-prescription form is not a member’s own prescription
+### 7. [generated] Submit-prescription form is not a member’s own prescription
 
 Preview fields: **Patient name***, **Medicine** (twice), Dose*, Quantity*, Prescriber name*, Prescription date*. The signed-in Patient is not locked in; a member types a free-text patient name. Duplicate Medicine controls. The flowchart emails the pharmacy after save; it does not attach `current_user` as Patient.
 
@@ -264,7 +268,7 @@ Preview fields: **Patient name***, **Medicine** (twice), Dose*, Quantity*, Presc
 - Why this primitive produced this generated-subsystem failure: the member form never shows/locks the signed-in Patient. Identity is a free-text name the flowchart does not bind to `current_user`. Medicine appearing twice is the page composer not uniquing slugs.
 - Refactor direction: member-owned creates should lock the current person as a chip (same as journey inputs), and reject a second widget for the same `property_slug`.
 
-### 8. [schema] No product receive/create inside this domain
+### 8. [generated] No product receive/create inside this domain
 
 Receive a stock lot requires an existing Product. The build will not add a pharmacy SKU. Combined with defect 5, first-time setup is: add a Wholesale product, then receive a lot.
 
@@ -321,17 +325,17 @@ Missing because walk-in never built:
 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
-| 1 | P17 | **True** — walk-in owned create cannot assemble (`required_field_missing`). |
+| 1 | P17 | **Generated** — list Patient in the admin step `fields`. `kept` includes named slugs; LaunchChecks then pass. Visitor OTC without an account stays **P10 by-design**. |
 | 2 | P15 | **Pipeline** empty first reply. |
 | 3 | P03 | **By-design** audience-strict start. |
 | 4 | P04 | **By-design** record-start URL. |
-| 5, 8 | P01 | **True** — Wholesale `Product` reused; no pharmacy receive sitting on that row. |
-| 6 | P08 | **Shape.** Rollback on refuse. |
-| 7 | P17, P16 | **True** both — Patient not locked to `current_user`; Medicine widget duplicated. |
+| 5, 8 | P01 | **Generated** — omit `entity_id`; name Medicine / PharmacySku. `create_entity` always creates. |
+| 6 | P08 | **Shape.** Rollback on refuse. Decide-then-save is legal. |
+| 7 | P17, P16 | **Generated** — drop parallel “Patient name”; member `drops` owner and `AudienceGuard` fills it. Medicine twice is not a forced template clone. |
 | 9 | P10 | **By-design** public = sign-up. |
 | 10 | P11 | **By-design** join finish. |
 
-Durable hits: **P01**, **P16**, **P17**.
+Durable schema hits: **none**. P01 / P16 / P17 in this file are **remitted** (Medicine `#59`, walk-in Patient field, one catalog widget). P10 public OTC without sign-up is unchanged.
 
 ## Assistant transcript (short)
 

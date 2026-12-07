@@ -71,6 +71,7 @@ en:
         property_schema_duplicate_names: "has duplicate attribute names: %{duplicates}"
         property_schema_duplicate_slugs: "has duplicate attribute slugs: %{duplicates}"
         property_schema_invalid_slugs: "has invalid attribute slugs (letters, numbers and underscores only): %{slugs}"
+        property_schema_reserved_slugs: "has attribute slugs reserved by the record itself (add _ref, for example): %{slugs}"
         attribute_group_id_blank: "%{label}: id is blank"
         attribute_group_id_format: "%{label}: id must be alphanumeric/_/- and 1..50 chars"
         attribute_group_name_length: "%{label}: name must be 1..60 characters"

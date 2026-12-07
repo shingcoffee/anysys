@@ -128,6 +128,36 @@ RSpec.describe FlowchartRuntime::ConditionInput do
       expect(described_class.compare(2.5, ">=", BigDecimal("2.50"))).to be(true)
     end
 
+    it "orders the dates, date-times and times of day that date, datetime-local and time fields hold" do
+      expect(described_class.compare("2026-12-20", "<=", "2026-12-25")).to be(true)
+      expect(described_class.compare("2026-12-25", ">=", "2026-12-20")).to be(true)
+      expect(described_class.compare("2026-12-25", "<", "2026-12-20")).to be(false)
+      expect(described_class.compare("2026-12-20", ">=", "2026-12-20")).to be(true)
+      expect(described_class.compare("2026-12-20T09:30", "<", "2026-12-20T10:00")).to be(true)
+      expect(described_class.compare("2026-12-20 10:00:00 +08:00", "<", "2026-12-20T03:00Z")).to be(true)
+      expect(described_class.compare("2026-12-20", "<", "2026-12-20T10:00")).to be(true)
+      expect(described_class.compare("09:00", "<", "17:30")).to be(true)
+      expect(described_class.compare("17:30:15", ">", "17:30")).to be(true)
+    end
+
+    it "orders Date and Time values against each other and against ISO strings" do
+      expect(described_class.compare(Date.new(2026, 12, 20), "<", "2026-12-21")).to be(true)
+      expect(described_class.compare(Time.zone.parse("2026-12-20 10:00"), ">", Date.new(2026, 12, 20))).to be(true)
+      expect(described_class.compare(DateTime.new(2026, 12, 20, 9), "<=", Time.zone.parse("2026-12-20 09:00"))).to be(true)
+    end
+
+    it "does not order text, impossible dates, or a date against a number or a time of day" do
+      operators.each do |operator|
+        expect(described_class.compare("Room 5", operator, "Room 7")).to be(false)
+        expect(described_class.compare("2026-13-40", operator, "2026-12-25")).to be(false)
+        expect(described_class.compare("2026-02-30T10:00", operator, "2026-03-01")).to be(false)
+        expect(described_class.compare("2026-12-20", operator, 20_261_221)).to be(false)
+        expect(described_class.compare("2026-12-20", operator, "17:30")).to be(false)
+        expect(described_class.compare("12/20/2026", operator, "12/25/2026")).to be(false)
+        expect(described_class.compare("25:00", operator, "09:00")).to be(false)
+      end
+    end
+
     it "raises ArgumentError for an unsupported operator" do
       expect { described_class.compare(1, "==", 1) }.to raise_error(ArgumentError, /unsupported comparison operator/)
       expect { described_class.compare(1, "contains", 1) }.to raise_error(ArgumentError, /unsupported comparison operator/)

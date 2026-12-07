@@ -190,6 +190,22 @@ RSpec.describe Entity, type: :model do
           expect(entity_with_slug(slug)).to be_valid, "expected #{slug.inspect} to be valid"
         end
       end
+
+      it "rejects slugs the entry or its contract answer to as methods via the i18n key" do
+        %w[model class errors].each do |slug|
+          entity = entity_with_slug(slug)
+          expect(entity).not_to be_valid, "expected #{slug.inspect} to be invalid"
+          expect(entity.errors[:property_schema]).to include(
+            I18n.t("maint_core.errors.validations.property_schema_reserved_slugs", slugs: slug)
+          )
+        end
+      end
+
+      it "accepts slugs named like private Kernel helpers" do
+        %w[format select test].each do |slug|
+          expect(entity_with_slug(slug)).to be_valid, "expected #{slug.inspect} to be valid"
+        end
+      end
     end
 
     context 'bridge entity names' do
@@ -467,7 +483,7 @@ RSpec.describe Entity, type: :model do
       expect(source_attr['entity_id']).to eq(source_entity.id.to_s)
 
       # Check target entity reference
-      target_attr = schema.find { |attr| attr['name_slug'] == 'class' }
+      target_attr = schema.find { |attr| attr['name_slug'] == 'class_ref' }
       expect(target_attr).to be_present
       expect(target_attr['type']).to eq('EntityReference')
       expect(target_attr['entity_id']).to eq(target_entity.id.to_s)

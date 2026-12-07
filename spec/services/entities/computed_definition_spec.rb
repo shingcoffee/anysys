@@ -12,7 +12,7 @@ RSpec.describe Entities::ComputedDefinition do
     create(:entity, name: "assoc_student_class", customer: customer, category: :bridge,
       property_schema: [
         { "name" => "Student", "name_slug" => "student", "type" => "EntityReference", "entity_id" => student.id.to_s },
-        { "name" => "Class", "name_slug" => "class", "type" => "EntityReference", "entity_id" => klass.id.to_s },
+        { "name" => "Class", "name_slug" => "class_ref", "type" => "EntityReference", "entity_id" => klass.id.to_s },
         { "name" => "Score", "name_slug" => "score", "type" => "Float", "html_type" => "number" },
         { "name" => "Weight", "name_slug" => "weight", "type" => "Float", "html_type" => "range" },
         { "name" => "Status", "name_slug" => "status", "type" => "String", "html_type" => "text" }
@@ -50,7 +50,7 @@ RSpec.describe Entities::ComputedDefinition do
 
     it "uses bridge schema index 1 as the join slug when bridge_role is target" do
       definition = resolve("config" => { "bridge_role" => "target" })
-      expect(definition.join_slug).to eq("class")
+      expect(definition.join_slug).to eq("class_ref")
     end
 
     it "returns nil for an unknown bridge_role" do

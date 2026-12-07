@@ -1,6 +1,6 @@
 # Online shop — generated sub-system audit
 
-Findings from simulating a small-retailer e-commerce case (catalog, shopping cart, checkout, inventory, pack/ship) on the AI Assistant sub-system generator. **Not fixed in this pass.**
+Findings from simulating a small-retailer e-commerce case (catalog, shopping cart, checkout, inventory, pack/ship) on the AI Assistant sub-system generator. **Generated tenant artifacts remitted 2026-12-05.** Schema / by-design holes remain. **No production code was changed.**
 
 - Customer: `81721200`
 - First attempt: conversation `/81721200/admin/assistant?conversation=7`, build `#6` **failed** at stage `entities` (2026-12-04 12:22 UTC)
@@ -9,11 +9,15 @@ Findings from simulating a small-retailer e-commerce case (catalog, shopping car
 
 ## Double-check conclusion
 
-True underlying defects: **P01** (Wholesale `Product` blocked the first build), **P05** (add/update/pack on Save page record; duplicate SKU has no rule), **P07** (Order status on add-to-cart).
+True underlying defects: **P05** (add/update/pack pages live on Save page record). Duplicate SKU has no unique rule because those pages never bound a graph — Wholesale add-product already showed the rule is expressible.
 
-Not schema: checkout/pay/pack `/journeys/:key` 404 (**P04**, 2), Payments off / stock-before-pay graph (**P13**/**P18**, 5), cart as header+line (**P19**, 7), join finish (**P11**, 9). Cart is a missing aggregate, not a broken Order type.
+Not schema: Wholesale `Product` blocked the first build (**generated** — omit `entity_id` / name Shop item, which the retry did); Order status on add-to-cart (**generated** — `system_fields` + no presence); cart header+line (**generated** — SKU/qty only on Order line); checkout/pay/pack `/journeys/:key` 404 (**P04**); Payments off (**P13**); join finish (**P11**). Cart is not a broken Order type.
 
-Labels: `[schema]` real defect; `[by-design]` contract; `[shape]` P08; `[gap]` missing; `[pipeline]` author/vendor.
+Labels: `[schema]` assembler/runtime still fails on a legal document; `[generated]` would disappear if artifacts were authored differently; `[remitted]` generated finding closed in tenant artifacts on 2026-12-05; `[mitigated]` schema P05 symptom closed by binding a custom graph (coupling remains); `[by-design]` documented contract; `[shape]` P08 graph order; `[gap]` inexpressible missing kind; `[pipeline]` author/vendor.
+
+## Generated-artifact remediations (2026-12-05)
+
+Add shop item **87**, pack **88**, add-to-cart **89**, update item **90**. Duplicate SKU refused; new items default **Active**; pack refuses unpaid Open; add-to-cart has no Order status picker and no header SKU/qty. Existing duplicate rows `#36`/`#37` unchanged. P04 record-start 404s, Payments off, browse/search unchanged.
 
 ## Expected real-world cases
 
@@ -144,7 +148,7 @@ Server without `SKIP_AUTH`. Owner password seeded. New shopper `shopper.{stamp}@
 
 ## Findings
 
-### 1. [schema] First build died because Wholesale already owned `Product`
+### 1. [generated] First build died because Wholesale already owned `Product`
 
 A shop brief that says “product catalog” + “unit price” cannot create records when another domain already has `Product` with a different price field. The assistant’s own recovery is “use another name and start again.” A real merchant should not have to know that.
 
@@ -164,19 +168,19 @@ Pack page is Order status* on Save page record. The journey `when` says Paid, bu
 
 Checkout flowchart: empty cart / take from stock / mark unpaid. Pay flowchart: email shop / take payment. Pay page fields: **Shipping address**. Underpayment has nowhere to type an amount. A shopper who could reach checkout would lose stock **before** paying; a failed payment would need cancel to restore stock.
 
-### 6. [schema] Shoppers pick Order status on add-to-cart
+### 6. [generated] Shoppers pick Order status on add-to-cart
 
 Create-cart preview/live form: Shop item, Quantity, Shipping address, **Order status*** (full lifecycle). Processing is supposed to open a cart as Open. Posting Paid/Shipped here can skip checkout.
 
-### 7. [gap] Cart vs order line duplication; no change-line / resume-cart journeys
+### 7. [generated] Cart vs order line duplication; no change-line / resume-cart journeys
 
 Order stores Shop item + Quantity on the header **and** Order line rows. The retry dropped “Change a cart line” (present in attempt 1). Build not_covered: cannot change quantity, remove a line, or add to the same Open cart after leaving add-to-cart. Real checkout is a second journey the shopper cannot start.
 
-### 8. [gap] New catalog rows are Draft; duplicate SKU still appears in the cart picker
+### 8. [generated] New catalog rows are Draft; [gap] duplicate SKU still appears in the cart picker
 
 Items `#36`/`#37` saved as **Draft** and still appeared in the member cart dropdown next to leftover audit SKUs. There is no “only Active items” filter on add-to-cart.
 
-### 9. [by-design] No browse / search catalog; join finishes on add-to-cart
+### 9. [by-design] Join finishes on add-to-cart; [gap] no browse / search catalog
 
 Join finish target is `add_to_cart_cart` — pick Shop item / quantity / status, not a storefront. Same pattern as other generated joins.
 
@@ -197,17 +201,17 @@ Cancel flowchart exists and has “Already shipped?” + restore stock, but the 
 
 | Finding | Mapped | Verdict |
 | --- | --- | --- |
-| 1 | P01 | **True** — Wholesale `Product` blocked `create_entity`. |
+| 1 | P01 | **Generated** — omit `entity_id`; names are labels. Retry already created Shop item. |
 | 2 | P04 | **By-design** record-start `/journeys/:key` (checkout/pay/pack/cancel). |
-| 3, 4 | P05 | **True** — add/update/pack launched on Save page record; duplicate SKU has no unique rule. |
-| 5 | P13, P18 | Pay is **missing** Payments module (`request_payment`). Stock-before-pay is generated graph order, not a schema hole. |
-| 6 | P07 | **True** Order status on add-to-cart. |
-| 7 | P19 | **Missing** cart aggregate (header+line, no edit/resume). |
-| 8 | — | **Missing** options filter (Draft still in picker). Not P16. |
-| 9 | P11, P12 | **By-design** join finish; **missing** browse sitting. |
+| 3, 4 | P05 | **P05 true** — add/update/pack launched on Save page record. Unique-SKU refuse is **generated** (Wholesale add-product already wrote it). |
+| 5 | P13, P18 | Pay is **gap** Payments module (`request_payment`). Stock-before-pay is **generated** graph order, not a schema hole. |
+| 6 | P07 | **Generated** Order status on add-to-cart (`system_fields` + no presence). |
+| 7 | P19 | **Generated** — SKU/qty only on Order line; change-line is an extra `update` if a slot is freed. Not a broken Order type. |
+| 8 | — | **Generated** default Active on create. Duplicate SKU in the picker is a **gap** (no filtered-options kind). Not P16. |
+| 9 | P11, P12 | **By-design** join finish; browse/search is **gap** (no list kind). |
 | 10 | P04, P05 | Exceptions untested because starts 404 or pack is Save page record. |
 
-Durable hits: **P01**, **P05**, **P07**. Cart is a missing aggregate (**P19**), not a broken Order type.
+Durable schema hit still open: **P05 coupling**. Unique SKU, pack Paid gate, create-status, and header SKU/qty are remitted.
 
 ## Assistant transcript (short)
 
