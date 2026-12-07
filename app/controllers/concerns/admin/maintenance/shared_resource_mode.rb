@@ -75,7 +75,7 @@ module Admin
 
       def preload_override_association(scope, klass)
         reflection = klass.try(:versionable_options)&.dig(:customer_head_reflection)
-        return scope.includes(reflection) if reflection
+        return scope.includes(reflection => { current_version: :content }) if reflection
         return scope.includes(:constant_customer_overrides) if klass.reflect_on_association(:constant_customer_overrides)
 
         scope

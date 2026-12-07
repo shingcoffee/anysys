@@ -2,22 +2,31 @@
 
 require "rails_helper"
 
-# /:cid/admin/maintenance/entities/journeys (Admin::Maintenance::JourneysController)
+# /:cid/admin/maintenance/journeys (Admin::Maintenance::JourneysController)
 RSpec.describe "Admin::Maintenance::Journeys", type: :request do
   let(:customer) { create(:customer) }
   let(:admin) { create(:user, customer: customer, role: :admin) }
   let(:platform_owner) { find_or_create_platform_owner }
 
-  def index_path(cid = customer.id) = "/#{cid}/admin/maintenance/entities/journeys"
-  def workspace_path(domain) = "/#{customer.id}/admin/maintenance/entities?domain_id=#{domain.id}"
-  def new_path(**query) = "/#{customer.id}/admin/maintenance/entities/journeys/new#{"?#{query.to_query}" if query.any?}"
-  def journey_path(record) = "/#{customer.id}/admin/maintenance/entities/journeys/#{record.id}"
+  def index_path(cid = customer.id) = "/#{cid}/admin/maintenance/journeys"
+  def workspace_path(domain) = "#{index_path}?domain_id=#{domain.id}"
+  def new_path(**query) = "/#{customer.id}/admin/maintenance/journeys/new#{"?#{query.to_query}" if query.any?}"
+  def journey_path(record) = "/#{customer.id}/admin/maintenance/journeys/#{record.id}"
   def edit_path(record) = "#{journey_path(record)}/edit"
 
   let(:journey_domain) { create(:entity_domain, customer: customer, name: "School") }
-  let(:guard_path) { new_path }
 
-  it_behaves_like "a platform-owner-guarded GET"
+  describe "GET index — auth guards" do
+    let(:guard_path) { index_path }
+
+    it_behaves_like "a platform-owner-guarded GET"
+  end
+
+  describe "GET new — auth guards" do
+    let(:guard_path) { new_path }
+
+    it_behaves_like "a platform-owner-guarded GET"
+  end
 
   def step_rows
     [
@@ -38,6 +47,8 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
 
     shared_examples "refused on every action" do
       it "refuses HTML requests and changes nothing" do
+        get index_path
+        expect(response).not_to have_http_status(:ok)
         get new_path
         expect(response).not_to have_http_status(:ok)
         get edit_path(journey)
@@ -46,7 +57,7 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
         expect { post index_path, params: { journey: { name: "Theirs", key: "theirs", visible_audiences: %w[admin] } } }
           .not_to change(Journey, :count)
         expect(response).to have_http_status(:found)
-        expect(response.location).not_to include("/admin/maintenance/entities/journeys")
+        expect(response.location).not_to include("/admin/maintenance/journeys")
 
         patch journey_path(journey), params: valid_params
         expect(journey.reload.name).not_to eq("Changed")
@@ -54,6 +65,8 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
       end
 
       it "gets 403 on JSON requests" do
+        get index_path, as: :json
+        expect(response).to have_http_status(:forbidden)
         get new_path, as: :json
         expect(response).to have_http_status(:forbidden)
         get edit_path(journey), as: :json
@@ -74,6 +87,8 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
       it_behaves_like "refused on every action"
 
       it "shows the owner-required message" do
+        get index_path
+        expect(flash[:alert]).to eq(I18n.t("common.errors.authorization.platform_owner_required"))
         get new_path
         expect(flash[:alert]).to eq(I18n.t("common.errors.authorization.platform_owner_required"))
       end
@@ -94,15 +109,25 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
 
     before { sign_in platform_owner }
 
-    it "lists the tenant's journeys on their domain in the entities workspace" do
+    it "lists the tenant's journeys on the journeys index" do
       create(:journey, customer: customer, entity_domain: journey_domain, name: "Enrolment")
       create(:journey, name: "Someone else's")
 
       get workspace_path(journey_domain)
       expect(response).to have_http_status(:ok)
-      journeys = Nokogiri::HTML(response.body).at_css("[data-role='domain-journeys']")
-      expect(journeys.text).to include("Enrolment", I18n.t("journeys.admin.new"))
-      expect(journeys.text).not_to include("Someone else's")
+      expect(response.body).to include("Enrolment")
+      expect(response.body).not_to include("Someone else's")
+    end
+
+    it "still renders the grouped workspace when view=table" do
+      create(:journey, customer: customer, entity_domain: journey_domain, name: "Enrolment")
+
+      get index_path, params: { view: "table" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Enrolment")
+      expect(response.body).to include('data-domain-workspace="journeys"')
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
     end
 
     it "opens the new form in the domain it was started from" do
@@ -277,13 +302,13 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
     it "404s for another customer's journey" do
       foreign = create(:journey, name: "Theirs")
 
-      get "/#{customer.id}/admin/maintenance/entities/journeys/#{foreign.id}/edit"
+      get "/#{customer.id}/admin/maintenance/journeys/#{foreign.id}/edit"
       expect(response).to have_http_status(:not_found)
       sign_in platform_owner
-      patch "/#{customer.id}/admin/maintenance/entities/journeys/#{foreign.id}", params: journey_params(name: "Mine")
+      patch "/#{customer.id}/admin/maintenance/journeys/#{foreign.id}", params: journey_params(name: "Mine")
       expect(response).to have_http_status(:not_found)
       sign_in platform_owner
-      delete "/#{customer.id}/admin/maintenance/entities/journeys/#{foreign.id}"
+      delete "/#{customer.id}/admin/maintenance/journeys/#{foreign.id}"
       expect(response).to have_http_status(:not_found)
       expect(foreign.reload.name).to eq("Theirs")
     end

@@ -78,6 +78,73 @@ RSpec.describe "Admin::Maintenance::Entities", type: :request do
       get "/#{customer.id}/admin/maintenance/entities"
       expect(response.body).to include("v1")
     end
+
+    it "keeps the flat table for a tenant admin (no domain grouping)" do
+      get "/#{customer.id}/admin/maintenance/entities"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(entity.display_label)
+      expect(response.body).not_to include("data-domain-workspace")
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
+    end
+
+    context "as the platform owner on a tenant path" do
+      let!(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
+
+      before do
+        EntityDomains::Memberships.place!(entity, domain)
+        sign_in platform_owner
+      end
+
+      it "renders the grouped workspace" do
+        get "/#{customer.id}/admin/maintenance/entities"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Academics")
+        expect(response.body).to include(entity.display_label)
+        expect(response.body).to include('data-domain-workspace="entities"')
+      end
+
+      it "does not list journeys on the grouped workspace" do
+        create(:journey, customer: customer, entity_domain: domain, name: "Enrolment flow unique")
+
+        get "/#{customer.id}/admin/maintenance/entities"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("Enrolment flow unique")
+      end
+
+      it "still renders the grouped workspace when view=table" do
+        get "/#{customer.id}/admin/maintenance/entities", params: { view: "table" }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Academics")
+        expect(response.body).to include(entity.display_label)
+        expect(response.body).to include('data-domain-workspace="entities"')
+        expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
+      end
+
+      it "keeps JSON as a flat list regardless of grouping" do
+        get "/#{customer.id}/admin/maintenance/entities.json"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to be_an(Array)
+        expect(response.parsed_body.map { |item| item["name"] }).to include(entity.name)
+      end
+    end
+
+    it "renders the flat table on the Shared Resources path even with domain_id" do
+      platform = ensure_platform_customer
+      create(:entity, :shared, name: "Shared Widget")
+      sign_in platform_owner
+
+      get "/#{platform.id}/admin/maintenance/platform/entities", params: { domain_id: entity_domain.id }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Shared Widget")
+      expect(response.body).not_to include("data-domain-workspace")
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
+    end
   end
 
   # ---------------------------------------------------------------------------

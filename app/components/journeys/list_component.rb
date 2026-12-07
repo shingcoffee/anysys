@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Journeys
-  # One domain's journeys on its entities workspace: a table from `md:` up,
+  # One domain's journeys on its journeys workspace: a table from `md:` up,
   # a stacked list on mobile.
   class ListComponent < ApplicationComponent
     STATUS_VARIANTS = { "draft" => :default, "launched" => :success }.freeze

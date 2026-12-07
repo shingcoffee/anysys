@@ -48,6 +48,7 @@ module Versionable
   end
 
   included do
+    include LazyDefinition
     class_attribute :versionable_options, instance_writer: false
 
     # The definition body lives in virtual attributes (not DB columns), so a

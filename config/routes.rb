@@ -447,16 +447,6 @@ Rails.application.routes.draw do
             delete :empty_trash
             get :template_fields
             get :base_model_fields
-            # Journeys (platform owner only — OwnerOnlySurfaces). Customer-owned,
-            # so not remounted under platform.
-            resources :journeys, except: %i[index show], controller: "maintenance/journeys" do
-              resource :launch, only: %i[create destroy], controller: "maintenance/journey_launches"
-              resource :copy, only: :create, controller: "maintenance/journey_copies"
-              collection do
-                get :generate, to: "maintenance/journey_generations#new"
-                post :generate, to: "maintenance/journey_generations#create"
-              end
-            end
           end
         end
 
@@ -509,6 +499,17 @@ Rails.application.routes.draw do
           resource :validation, only: :create, controller: "maintenance/flowcharts/validations"
           resources :traces, only: :create, controller: "maintenance/flowchart_traces"
           resource :document, only: :show, controller: "maintenance/flowchart_documents"
+        end
+
+        # Journeys (platform owner only — OwnerOnlySurfaces). Customer-owned,
+        # so not remounted under platform.
+        resources :journeys, except: :show, controller: "maintenance/journeys" do
+          resource :launch, only: %i[create destroy], controller: "maintenance/journey_launches"
+          resource :copy, only: :create, controller: "maintenance/journey_copies"
+          collection do
+            get :generate, to: "maintenance/journey_generations#new"
+            post :generate, to: "maintenance/journey_generations#create"
+          end
         end
 
         # Pages management (full CRUD)

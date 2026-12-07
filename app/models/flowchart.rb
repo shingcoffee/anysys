@@ -37,7 +37,7 @@ class Flowchart < ApplicationRecord
   # draft version above it until the next launch publishes the head.
   belongs_to :launched_version, class_name: "FlowchartVersion", optional: true
 
-  after_find :reload_definition_from_head!
+  lazy_definition_attributes :configuration
 
   # Assistant persist always writes a new version, and it goes live at once
   # when the flowchart is launched.
@@ -45,12 +45,13 @@ class Flowchart < ApplicationRecord
 
   # Populate the virtual configuration from the current head content.
   def reload_definition_from_head!
+    clear_pending_definition_hydration!
     payload = resolved_current_version&.content&.payload
     if payload.present?
       self.configuration = payload
       remove_instance_variable(:@configuration_json) if instance_variable_defined?(:@configuration_json)
     end
-    clear_changes_information if persisted?
+    clear_attribute_changes(lazy_definition_attribute_names) if persisted?
     self
   end
 

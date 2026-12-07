@@ -7,6 +7,7 @@ module Maintenance
     include SoftDeletableController
     include Listable
     include SharedResourceMode
+    include DomainGrouping
 
     soft_deletable Flowchart
 
@@ -27,14 +28,24 @@ module Maintenance
           cell: ->(f) { (v = f.display_current_version) ? "v#{v.version_number}" : I18n.t("common.labels.em_dash") } },
         { key: :updated_at,      label: I18n.t("common.labels.updated_at"),  type: :datetime, sortable: true }
       ]
-      scope  = definition_scope(Flowchart).includes(:flowchart_versions, current_version: :content)
-      result = listable(scope, columns: @columns)
-      @rows = result[:rows]
-      @flowcharts = @rows
-      @pagination = result[:pagination]
+      @grouped_view = domain_grouping?
 
       respond_to do |format|
-        format.html
+        format.html do
+          if @grouped_view
+            @tab_counts = ::EntityDomains::ResourceCounts.call(customer_id: current_customer_id)
+            @sections = ::EntityDomains::FlowchartLayout.call(
+              customer_id: current_customer_id,
+              flowcharts: definition_scope(Flowchart).includes(:flowchart_versions, current_version: :content).by_name.to_a
+            )
+          else
+            scope = definition_scope(Flowchart).includes(:flowchart_versions, current_version: :content)
+            result = listable(scope, columns: @columns)
+            @rows = result[:rows]
+            @flowcharts = @rows
+            @pagination = result[:pagination]
+          end
+        end
         format.json do
           except_id = params[:except_id]
           flowcharts = except_id.present? ? definition_scope(Flowchart).recent.except_id(except_id) : definition_scope(Flowchart).recent

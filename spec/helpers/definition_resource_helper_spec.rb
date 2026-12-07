@@ -11,6 +11,7 @@ RSpec.describe DefinitionResourceHelper do
       def t(key, **) = I18n.t(key, **)
       def admin_maintenance_path(*) = "/81721200/admin/maintenance"
       def admin_maintenance_entities_path(*) = "/81721200/admin/maintenance/entities"
+      def admin_maintenance_journeys_path(*) = "/81721200/admin/maintenance/journeys"
     end.new
   end
 
@@ -26,6 +27,12 @@ RSpec.describe DefinitionResourceHelper do
       crumbs = helper.definition_resource_breadcrumbs(:entities, "New")
       expect(crumbs[1][:path]).to eq("/81721200/admin/maintenance/entities")
       expect(crumbs.last).to eq(label: "New")
+    end
+
+    it "builds Maintenance → Journeys from the journeys index helper" do
+      crumbs = helper.definition_resource_breadcrumbs(:journeys, "New")
+      expect(crumbs.map { |c| c[:label] }).to eq([ "Maintenance", "Journeys", "New" ])
+      expect(crumbs[1][:path]).to eq("/81721200/admin/maintenance/journeys")
     end
   end
 

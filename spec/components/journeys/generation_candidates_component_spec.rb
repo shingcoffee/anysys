@@ -59,7 +59,7 @@ RSpec.describe Journeys::GenerationCandidatesComponent, type: :component do
     expect(create.find("ul")["aria-label"]).to eq(I18n.t("journeys.admin.generation.then_steps", steps: "Course and Club"))
     expect(create).to have_css("li", text: "Club")
     expect(create).to have_text(I18n.t("journeys.admin.step_count", count: 3))
-    form = create.find("form[action='/#{customer.id}/admin/maintenance/entities/journeys/generate'][method='post']")
+    form = create.find("form[action='/#{customer.id}/admin/maintenance/journeys/generate'][method='post']")
     expect(form).to have_field("domain_id", type: :hidden, with: school.id.to_s)
     expect(form).to have_field("candidate", type: :hidden, with: "create-1")
     expect(form).to have_button(I18n.t("journeys.admin.generation.submit"))
@@ -90,7 +90,7 @@ RSpec.describe Journeys::GenerationCandidatesComponent, type: :component do
     expect(existing).to have_css("[data-role='generation-existing']",
                                  text: I18n.t("journeys.admin.generation.generated", status: I18n.t("journeys.admin.status.launched")))
     expect(existing.find("[data-role='generation-open']")[:href])
-      .to eq("/#{customer.id}/admin/maintenance/entities/journeys/#{newer.id}/edit")
+      .to eq("/#{customer.id}/admin/maintenance/journeys/#{newer.id}/edit")
     expect(card("create-2")).not_to have_css("[data-role='generation-existing']")
     expect(card("create-9")).not_to have_css("[data-role='generation-open']")
   end

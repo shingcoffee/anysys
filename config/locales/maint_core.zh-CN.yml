@@ -218,6 +218,7 @@
       constants: "常量"
       entities: "实体"
       flowcharts: "流程图"
+      journeys: "引导流程"
       pages: "页面"
       modules: "模块"
       customer_profile: "客户资料"
@@ -644,6 +645,55 @@
         domain_required: "请选择所属业务域。"
         linked_from_outside: "其他业务域中的实体仍关联到此业务域：%{names}。请先移除这些关联，再删除。"
         delete_failed: "无法删除该业务域：%{error}"
+
+    domain_workspace:
+      no_domains_description: "业务域用于归类同一子系统的实体、页面和流程图。请先创建业务域。"
+      tabs:
+        label: "业务域资源"
+      stats:
+        page_count:
+          one: "%{count} 个页面"
+          other: "%{count} 个页面"
+        flowchart_count:
+          one: "%{count} 个流程图"
+          other: "%{count} 个流程图"
+        launched_count:
+          one: "%{count} 个已上线"
+          other: "%{count} 个已上线"
+        draft_count:
+          one: "%{count} 个草稿"
+          other: "%{count} 个草稿"
+      pages:
+        search_label: "在 %{name} 中搜索页面"
+        empty_domain: "此业务域暂无页面"
+        empty_hint: "为此子系统创建第一个页面。"
+        not_in_domain_hint: "所属实体未归入业务域、或未绑定实体的页面。"
+        no_entity: "未绑定实体"
+        no_matches: "没有符合筛选条件的页面"
+        columns:
+          page: "页面"
+          processing: "处理流程"
+      flowcharts:
+        search_label: "在 %{name} 中搜索流程图"
+        empty_domain: "此业务域暂无流程图"
+        empty_hint: "为此子系统创建第一个流程图。"
+        not_in_domain_hint: "尚未绑定到业务域内页面的流程图。"
+        no_matches: "没有符合筛选条件的流程图"
+        used_by: "绑定页面"
+        not_bound: "未绑定页面"
+        more: "还有 %{count} 个"
+        mobile_meta: "%{elements}：%{count} · %{version}"
+        used_in_domains:
+          one: "跨 %{count} 个业务域"
+          other: "跨 %{count} 个业务域"
+        columns:
+          flowchart: "流程图"
+      journeys:
+        search_label: "在 %{name} 中搜索流程"
+        search_placeholder: "搜索流程…"
+        empty_domain: "此业务域暂无流程"
+        not_in_domain_hint: "未归入业务域的流程。"
+        no_matches: "没有符合筛选条件的流程"
 
     flowcharts:
       structure_errors:

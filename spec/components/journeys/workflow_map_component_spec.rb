@@ -23,8 +23,8 @@ RSpec.describe Journeys::WorkflowMapComponent, type: :component do
     )
     request_row = rows.find { |row| row["aria-label"].include?("Request a booking") }
     expect(request_row).to have_text(I18n.t("journeys.admin.map.picks_up", entity: "Booking", states: "Requested"))
-    expect(request_row).to have_link(href: "/#{customer.id}/admin/maintenance/entities/journeys/#{request_journey.id}/edit")
-    expect(request_row).to have_link(href: "/#{customer.id}/admin/maintenance/entities/journeys/#{review_journey.id}/edit")
+    expect(request_row).to have_link(href: "/#{customer.id}/admin/maintenance/journeys/#{request_journey.id}/edit")
+    expect(request_row).to have_link(href: "/#{customer.id}/admin/maintenance/journeys/#{review_journey.id}/edit")
     expect(request_row).to have_text(I18n.t("journeys.audiences.admin"))
   end
 

@@ -10,10 +10,14 @@ module Admin
       class DomainDeleteDialogComponent < ApplicationComponent
         attr_reader :domain
 
-        def initialize(domain:, customer_id:)
+        def initialize(domain:, customer_id:, trigger: :button)
           @domain = domain
           @customer_id = customer_id
+          @trigger = trigger.to_sym
         end
+
+        def icon_trigger? = @trigger == :icon
+        def delete_domain_label = t("maint_core.entity_domains.index.delete_domain")
 
         def dialog_id = "entity-domain-#{domain.id}-delete"
         def destroy_path = helpers.admin_maintenance_entity_domain_path(@customer_id, domain)

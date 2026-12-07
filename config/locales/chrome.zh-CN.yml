@@ -319,6 +319,7 @@
         modules: "模块"
         entities: "实体"
         flowcharts: "流程图"
+        journeys: "引导流程"
         pages: "页面"
         platform: "平台"
         customers: "客户"

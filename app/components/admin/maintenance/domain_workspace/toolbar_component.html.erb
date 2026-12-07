@@ -1,0 +1,31 @@
+<header class="flex flex-col gap-3 border-b border-border-subtle px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+  <h3 id="<%= heading_id %>" class="flex items-center gap-2 text-sm font-semibold text-text-primary">
+    <%= title %>
+    <span class="rounded-full bg-surface-active px-2 py-0.5 text-xs font-medium tabular-nums text-text-secondary"><%= count %></span>
+  </h3>
+  <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+    <form method="get" action="<%= form_action %>" role="search" class="relative w-full sm:w-56 lg:w-64">
+      <% hidden.each do |name, value| %>
+        <input type="hidden" name="<%= name %>" value="<%= value %>">
+      <% end %>
+      <svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      <label for="<%= search_id %>" class="sr-only"><%= search_label %></label>
+      <input type="search" id="<%= search_id %>" name="q" value="<%= query %>"
+             placeholder="<%= search_placeholder %>"
+             data-admin-table-target="searchInput" data-action="input->admin-table#debounceSubmit"
+             class="input-field min-h-9 w-full pl-9">
+    </form>
+    <% if filters.any? %>
+      <div class="inline-flex rounded-lg border border-border-subtle p-0.5" role="group" aria-label="<%= filter_aria %>">
+        <% filters.each do |filter| %>
+          <%= link_to filter[:label], filter[:path],
+                class: ["inline-flex min-h-8 flex-1 items-center justify-center rounded-md px-2.5 text-[13px] font-medium transition-base sm:flex-none",
+                        filter[:active] ? "bg-surface-active text-text-primary" : "text-text-secondary hover:text-text-primary"],
+                aria: { current: (filter[:active] ? "true" : nil) } %>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
+</header>

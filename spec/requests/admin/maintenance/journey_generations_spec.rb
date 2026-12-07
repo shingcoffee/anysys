@@ -2,7 +2,7 @@
 
 require "rails_helper"
 
-# GET|POST /:cid/admin/maintenance/entities/journeys/generate
+# GET|POST /:cid/admin/maintenance/journeys/generate
 # (Admin::Maintenance::JourneyGenerationsController)
 RSpec.describe "Admin::Maintenance::JourneyGenerations", type: :request do
   let(:customer) { create(:customer) }
@@ -10,7 +10,7 @@ RSpec.describe "Admin::Maintenance::JourneyGenerations", type: :request do
   let(:platform_owner) { find_or_create_platform_owner }
   let(:domain) { create(:entity_domain, customer: customer, name: "School") }
 
-  def generate_path(cid = customer.id) = "/#{cid}/admin/maintenance/entities/journeys/generate"
+  def generate_path(cid = customer.id) = "/#{cid}/admin/maintenance/journeys/generate"
 
   let(:guard_path) { generate_path }
 
@@ -42,7 +42,7 @@ RSpec.describe "Admin::Maintenance::JourneyGenerations", type: :request do
         expect(group.css("[data-role='generation-candidate']").map { |item| item["data-candidate"] })
           .to include("create-#{course_entity.id}", "record-#{student_entity.id}-#{bridge_entity.id}-student")
         expect(response.body).to include(I18n.t("journeys.admin.generation.intro"))
-        expect(html.at_css("main nav a[href='/#{customer.id}/admin/maintenance/entities']")).to be_present
+        expect(html.at_css("main nav a[href='/#{customer.id}/admin/maintenance/journeys']")).to be_present
       end
 
       it "marks a candidate already generated and links to its journey" do
@@ -52,7 +52,7 @@ RSpec.describe "Admin::Maintenance::JourneyGenerations", type: :request do
         card = Nokogiri::HTML(response.body).at_css("[data-candidate='create-#{student_entity.id}']")
         expect(card.at_css("[data-role='generation-existing']").text).to include(I18n.t("journeys.admin.status.draft"))
         expect(card.at_css("[data-role='generation-open']")["href"])
-          .to eq("/#{customer.id}/admin/maintenance/entities/journeys/#{Journey.last.id}/edit")
+          .to eq("/#{customer.id}/admin/maintenance/journeys/#{Journey.last.id}/edit")
       end
 
       it "leads back to the domain it was opened from" do
@@ -60,7 +60,7 @@ RSpec.describe "Admin::Maintenance::JourneyGenerations", type: :request do
 
         html = Nokogiri::HTML(response.body)
         expect(html.at_css("[data-role='generation-domain'] h2").text).to include("School")
-        expect(html.at_css("main nav a[href='/#{customer.id}/admin/maintenance/entities?domain_id=#{domain.id}']")).to be_present
+        expect(html.at_css("main nav a[href='/#{customer.id}/admin/maintenance/journeys?domain_id=#{domain.id}']")).to be_present
       end
 
       it "generates the journey and opens it for review" do
@@ -69,7 +69,7 @@ RSpec.describe "Admin::Maintenance::JourneyGenerations", type: :request do
         journey = Journey.last
         expect(journey).to have_attributes(customer_id: customer.id, entity_domain_id: domain.id)
         expect(journey).to be_draft
-        expect(response).to redirect_to("/#{customer.id}/admin/maintenance/entities/journeys/#{journey.id}/edit")
+        expect(response).to redirect_to("/#{customer.id}/admin/maintenance/journeys/#{journey.id}/edit")
         expect(flash[:notice]).to eq(I18n.t("journeys.admin.flash.generated"))
       end
 

@@ -2,7 +2,7 @@
 
 require "rails_helper"
 
-# POST|DELETE /:cid/admin/maintenance/entities/journeys/:journey_id/launch
+# POST|DELETE /:cid/admin/maintenance/journeys/:journey_id/launch
 # (Admin::Maintenance::JourneyLaunchesController)
 RSpec.describe "Admin::Maintenance::JourneyLaunches", type: :request do
   let(:customer) { create(:customer) }
@@ -10,8 +10,8 @@ RSpec.describe "Admin::Maintenance::JourneyLaunches", type: :request do
   let(:platform_owner) { find_or_create_platform_owner }
   let(:journey) { create(:journey, customer: customer) }
 
-  def url(cid = customer.id, record = journey) = "/#{cid}/admin/maintenance/entities/journeys/#{record.id}/launch"
-  def edit_path = "/#{customer.id}/admin/maintenance/entities/journeys/#{journey.id}/edit"
+  def url(cid = customer.id, record = journey) = "/#{cid}/admin/maintenance/journeys/#{record.id}/launch"
+  def edit_path = "/#{customer.id}/admin/maintenance/journeys/#{journey.id}/edit"
 
   let(:guard_path) { url }
 
@@ -70,7 +70,7 @@ RSpec.describe "Admin::Maintenance::JourneyLaunches", type: :request do
 
       delete url
       expect(response).to have_http_status(:found)
-      expect(response.location).not_to include("/admin/maintenance/entities/journeys")
+      expect(response.location).not_to include("/admin/maintenance/journeys")
       expect(flash[:alert]).to eq(I18n.t("common.errors.authorization.platform_owner_required"))
       expect(journey.reload).to be_launched
     end
@@ -88,7 +88,7 @@ RSpec.describe "Admin::Maintenance::JourneyLaunches", type: :request do
     it "is refused and changes nothing" do
       post url
       expect(response).to have_http_status(:found)
-      expect(response.location).not_to include("/admin/maintenance/entities/journeys")
+      expect(response.location).not_to include("/admin/maintenance/journeys")
       expect(flash[:notice]).to be_nil
       expect(journey.reload).to be_draft
     end

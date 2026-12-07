@@ -3,19 +3,25 @@
 module Admin
   module Maintenance
     # Owner-only journey builder through RouteAuthorization (OwnerOnlySurfaces).
-    # Journeys are customer-owned, so there is no Shared Resources route, and
-    # each belongs to a domain, so they are listed on the domain's workspace
-    # on the entities index.
+    # Journeys are customer-owned, so there is no Shared Resources route.
     class JourneysController < ApplicationController
       include PageAudienceRouting
       dashboard_menu_item :maintenance
 
       before_action :find_journey, only: %i[edit update destroy]
 
+      def index
+        @tab_counts = ::EntityDomains::ResourceCounts.call(customer_id: current_customer_id)
+        @sections = ::EntityDomains::JourneyLayout.call(
+          customer_id: current_customer_id,
+          journeys: Journey.for_customer(current_customer_id).includes(:entity_domain).by_name.to_a
+        )
+      end
+
       def new
         @journey = Journey.new(customer_id: current_customer_id, audience_admin: true,
                                entity_domain: EntityDomain.for_customer(current_customer_id).find_by(id: params[:domain_id]),
-                               definition: Journeys::Definition.blank.to_h.to_json)
+                               definition: ::Journeys::Definition.blank.to_h.to_json)
         prepare_editor
       end
 
@@ -33,7 +39,7 @@ module Admin
 
       def destroy
         @journey.destroy!
-        redirect_to admin_maintenance_entities_path(current_customer_id, domain_id: @journey.entity_domain_id),
+        redirect_to admin_maintenance_journeys_path(current_customer_id, domain_id: @journey.entity_domain_id),
                     status: :see_other, notice: t("journeys.admin.flash.deleted")
       end
 
@@ -44,7 +50,7 @@ module Admin
       end
 
       def save(journey, template, notice)
-        result = Journeys::Activities::Save.call(journey: journey, params: journey_params, customer_id: current_customer_id)
+        result = ::Journeys::Activities::Save.call(journey: journey, params: journey_params, customer_id: current_customer_id)
         return redirect_to(edit_admin_maintenance_journey_path(current_customer_id, result.journey), notice: t(notice)) if result.ok
 
         @journey = result.journey
@@ -82,9 +88,9 @@ module Admin
         @domains = EntityDomain.for_customer(current_customer_id).by_name.to_a
         @preview_path = preview_path if @journey.persisted?
         domain = EntityDomain.for_customer(current_customer_id).find_by(id: @journey.entity_domain_id)
-        @catalog = Journeys::BuilderCatalog.new(pages: @pages, domain: domain, customer_id: current_customer_id,
+        @catalog = ::Journeys::BuilderCatalog.new(pages: @pages, domain: domain, customer_id: current_customer_id,
                                                 journey: (@journey if @journey.persisted?))
-        @readiness = Journeys::LaunchChecks.new(@journey).errors if @journey.persisted? && @journey.draft? && @errors.blank?
+        @readiness = ::Journeys::LaunchChecks.new(@journey).errors if @journey.persisted? && @journey.draft? && @errors.blank?
       end
 
       def step_action_keys(step) = [step.action_key, step.target.to_h["action_key"]].compact

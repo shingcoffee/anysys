@@ -7,6 +7,7 @@ module Maintenance
     include SoftDeletableController
     include Listable
     include SharedResourceMode
+    include DomainGrouping
 
     soft_deletable Page
 
@@ -29,16 +30,26 @@ module Maintenance
           cell: ->(p) { (v = p.display_current_version) ? "v#{v.version_number}" : I18n.t("common.labels.em_dash") } },
         { key: :updated_at,  label: I18n.t("common.labels.updated_at"),   type: :datetime, sortable: true }
       ]
-      scope  = definition_scope(Page).includes(:page_versions, current_version: :content)
-      result = ModuleEntriesResolver.call(
-        scope: scope, columns: @columns,
-        params: params.permit(:q, :sort, :dir, :page).to_h.symbolize_keys
-      )
-      @rows       = result[:rows]
-      @pagination = result[:pagination]
+      scope = definition_scope(Page).includes(:page_versions, current_version: :content)
+      @grouped_view = domain_grouping?
 
       respond_to do |format|
-        format.html
+        format.html do
+          if @grouped_view
+            @tab_counts = ::EntityDomains::ResourceCounts.call(customer_id: current_customer_id)
+            pages = Page.preload_entities(
+              definition_scope(Page).includes(:page_versions, current_version: :content).by_name.to_a
+            )
+            @sections = ::EntityDomains::PageLayout.call(customer_id: current_customer_id, pages: pages)
+          else
+            result = ModuleEntriesResolver.call(
+              scope: scope, columns: @columns,
+              params: params.permit(:q, :sort, :dir, :page).to_h.symbolize_keys
+            )
+            @rows       = result[:rows]
+            @pagination = result[:pagination]
+          end
+        end
         format.json do
           pages = scope.recent
           render json: pages.map { |p|

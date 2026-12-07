@@ -24,7 +24,7 @@ RSpec.describe MaintenanceContributor do
       expect(nodes.map(&:label)).to eq([
         "Customer Profile", "Constants", "Modules", "Entities", "Pages", "Page shortcuts"
       ])
-      expect(nodes.map(&:label)).not_to include("Flowcharts")
+      expect(nodes.map(&:label)).not_to include("Flowcharts", "Journeys")
       expect(nodes.reject(&:section_root)).to all(have_attributes(menu_item: :maintenance))
     end
 
@@ -57,9 +57,10 @@ RSpec.describe MaintenanceContributor do
         )
       )
       expect(nodes.map(&:label)).to eq([
-        "Customer Profile", "Constants", "Modules", "Entities", "Flowcharts", "Pages", "Page shortcuts"
+        "Customer Profile", "Constants", "Modules", "Entities", "Flowcharts", "Journeys", "Pages", "Page shortcuts"
       ])
-      expect(nodes.map(&:path)).to include("/#{customer.id}/admin/maintenance/flowcharts")
+      expect(nodes.map(&:path)).to include("/#{customer.id}/admin/maintenance/flowcharts",
+                                           "/#{customer.id}/admin/maintenance/journeys")
       expect(nodes.map(&:key)).not_to include("maintenance.customer_hostnames")
     end
   end

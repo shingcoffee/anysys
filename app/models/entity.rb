@@ -18,7 +18,7 @@ class Entity < ApplicationRecord
   # Definition body: virtual attributes backed by the head version's content.
   # Declared as Rails attributes (not DB columns) so ActiveModel::Dirty
   # tracking, json_attribute, and BridgeEntityManagement keep working after the
-  # columns are dropped. Populated from current_version.content on #after_find.
+  # columns are dropped. Hydrated from current_version.content on first definition read.
   attribute :property_schema,     :string
   attribute :default_properties,  :string
   attribute :associations,        :string
@@ -59,7 +59,9 @@ class Entity < ApplicationRecord
                       snapshot_reader: :definition_snapshot_json,
                       customer_head_reflection: :entity_customer_heads
 
-  after_find :reload_definition_from_head!
+  lazy_definition_attributes :property_schema, :default_properties, :associations,
+                             :attribute_groups, :icon, :color, :description,
+                             :referenced_template
 
   # ==========================================================================
   # Enums
@@ -162,8 +164,10 @@ class Entity < ApplicationRecord
   end
 
   # Populate the virtual definition attributes from the current head content.
-  # Called on after_find and after the head moves (restore / set-current).
+  # Called on first definition read/write and after the head moves (restore /
+  # set-current / reload).
   def reload_definition_from_head!
+    clear_pending_definition_hydration!
     payload = resolved_current_version&.content&.payload
     snap = payload.present? ? JSON.parse(payload) : {}
     self.icon                = snap.fetch("icon", "custom")
@@ -175,9 +179,10 @@ class Entity < ApplicationRecord
     self.default_properties_json = snap["default_properties"] || {}
     self.associations_json       = snap["associations"]       || []
     self.attribute_groups_json   = snap["attribute_groups"]   || []
-    # The loaded state is the baseline for Dirty tracking, so a subsequent edit
-    # is diffed against the head content (BridgeEntityManagement relies on this).
-    clear_changes_information if persisted?
+    # Definition attrs become the Dirty baseline (BridgeEntityManagement diffs
+    # associations against the head). Identity edits (e.g. name) are left intact
+    # so a later lazy hydrate cannot wipe them.
+    clear_attribute_changes(lazy_definition_attribute_names) if persisted?
     self
   end
 

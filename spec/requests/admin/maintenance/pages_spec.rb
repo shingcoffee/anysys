@@ -225,6 +225,137 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
       get "/#{customer.id}/admin/maintenance/pages"
       expect(response.body).to include("v1")
     end
+
+    it "keeps the flat table for a tenant admin (no domain grouping)" do
+      get "/#{customer.id}/admin/maintenance/pages"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(page_record.name)
+      expect(response.body).not_to include("data-domain-workspace")
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
+    end
+  end
+
+  describe "GET index — domain grouping" do
+    let(:owner) { find_or_create_platform_owner }
+    let(:platform) { ensure_platform_customer }
+    let!(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
+    let!(:student) { create(:entity, customer: customer, name: "Student", display_label: "Student") }
+    let!(:enrol_page) { create(:page, customer: customer, name: "Enrol student", entity: student) }
+
+    before { EntityDomains::Memberships.place!(student, domain) }
+
+    context "as the platform owner on a tenant path" do
+      before { sign_in owner }
+
+      it "renders the grouped workspace" do
+        get "/#{customer.id}/admin/maintenance/pages"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Academics")
+        expect(response.body).to include("Enrol student")
+        expect(response.body).to include('data-domain-workspace="pages"')
+      end
+
+      it "still renders the grouped workspace when view=table" do
+        get "/#{customer.id}/admin/maintenance/pages", params: { view: "table" }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Enrol student")
+        expect(response.body).to include('data-domain-workspace="pages"')
+        expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
+      end
+
+      it "keeps JSON as a flat list regardless of grouping" do
+        get "/#{customer.id}/admin/maintenance/pages.json"
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to be_an(Array)
+        expect(response.parsed_body.map { |item| item["name"] }).to include("Enrol student")
+      end
+
+      it "never lists another customer's domains or pages" do
+        other = create(:customer)
+        other_domain = create(:entity_domain, customer: other, name: "Foreign Academics")
+        other_entity = create(:entity, customer: other, name: "Foreign Student")
+        EntityDomains::Memberships.place!(other_entity, other_domain)
+        create(:page, customer: other, name: "Foreign Enrol", entity: other_entity)
+
+        get "/#{customer.id}/admin/maintenance/pages"
+
+        expect(response).to have_http_status(:ok)
+        keys = Nokogiri::HTML(response.body).css("[data-domain-key]").map { |node| node["data-domain-key"] }
+        expect(keys).to include(domain.id.to_s)
+        expect(keys).not_to include(other_domain.id.to_s)
+        expect(response.body).to include("Enrol student")
+        expect(response.body).not_to include("Foreign Enrol")
+        expect(response.body).not_to include("Foreign Academics")
+      end
+
+      it "places a shared page by this customer's override entity binding" do
+        commerce = create(:entity_domain, customer: customer, name: "Commerce")
+        global = create(:entity, :shared, name: "GlobalA")
+        override = create(:entity, :shared, name: "GlobalB")
+        EntityDomains::Memberships.place!(global, domain)
+        EntityDomains::Memberships.place!(override, commerce)
+        shared_page = create(:page, :shared, entity: global, name: "Overridden Intake")
+        Current.with_customer(customer) do
+          loaded = Page.find(shared_page.id)
+          loaded.entity_id = override.id
+          loaded.save!
+        end
+
+        get "/#{customer.id}/admin/maintenance/pages", params: { domain_id: commerce.id }
+        expect(response).to have_http_status(:ok)
+        expect(Nokogiri::HTML(response.body).at_css("[data-role='domain-pages'] [data-page-id='#{shared_page.id}']")).to be_present
+
+        get "/#{customer.id}/admin/maintenance/pages", params: { domain_id: domain.id }
+        expect(Nokogiri::HTML(response.body).at_css("[data-role='domain-pages'] [data-page-id='#{shared_page.id}']")).to be_nil
+      end
+
+      it "keeps domain_id on the resource tabs" do
+        get "/#{customer.id}/admin/maintenance/pages", params: { domain_id: domain.id }
+
+        expect(response).to have_http_status(:ok)
+        tabs = Nokogiri::HTML(response.body).at_css("[data-role='domain-resource-tabs']")
+        expect(tabs.at_css("[aria-current='page']")["data-tab"]).to eq("pages")
+        expect(tabs.at_css("[data-tab='entities']")["href"])
+          .to eq(admin_maintenance_entities_path(customer.id, domain_id: domain.id))
+        expect(tabs.at_css("[data-tab='flowcharts']")["href"])
+          .to eq(admin_maintenance_flowcharts_path(customer.id, domain_id: domain.id))
+      end
+
+      it "renders the domain-missing state for an unknown domain_id" do
+        get "/#{customer.id}/admin/maintenance/pages", params: { domain_id: "999999" }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(I18n.t("maint_core.entity_domains.index.domain_missing"))
+        expect(Nokogiri::HTML(response.body).at_css("[data-role='domain-header']")).to be_nil
+      end
+    end
+
+    it "keeps the flat table for a tenant admin even with domain_id" do
+      sign_in admin
+      get "/#{customer.id}/admin/maintenance/pages", params: { domain_id: domain.id }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Enrol student")
+      expect(response.body).not_to include("data-domain-workspace")
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
+      expect(Nokogiri::HTML(response.body).at_css("[data-role='domain-resource-tabs']")).to be_nil
+    end
+
+    it "renders the flat table on the Shared Resources path even with domain_id" do
+      create(:page, :shared, name: "Shared Intake")
+      sign_in owner
+
+      get "/#{platform.id}/admin/maintenance/platform/pages", params: { domain_id: domain.id }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Shared Intake")
+      expect(response.body).not_to include("data-domain-workspace")
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
+    end
   end
 
   # -------------------------------------------------------------------------
@@ -755,7 +886,7 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
 
       expect(response).to have_http_status(:ok)
       panel = Capybara.string(response.body).find("aside [data-role='journey-usage']")
-      expect(panel).to have_link("Enrolment", href: "/#{customer.id}/admin/maintenance/entities/journeys/#{journey.id}/edit")
+      expect(panel).to have_link("Enrolment", href: "/#{customer.id}/admin/maintenance/journeys/#{journey.id}/edit")
       expect(panel).not_to have_text("Someone else's")
     end
 
@@ -769,7 +900,7 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
 
       expect(response).to have_http_status(:ok)
       panel = Capybara.string(response.body).find("aside [data-role='journey-usage']")
-      expect(panel).to have_link("Platform intake", href: "/#{platform.id}/admin/maintenance/entities/journeys/#{own.id}/edit")
+      expect(panel).to have_link("Platform intake", href: "/#{platform.id}/admin/maintenance/journeys/#{own.id}/edit")
       expect(panel).not_to have_text("Enrolment")
     end
   end

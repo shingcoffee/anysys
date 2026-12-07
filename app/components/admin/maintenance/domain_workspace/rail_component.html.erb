@@ -1,0 +1,59 @@
+<nav aria-label="<%= t("maint_core.entity_domains.index.navigator_label") %>" class="min-w-0">
+  <div class="card sticky top-4 hidden p-2 lg:block">
+    <p class="flex items-center justify-between px-2.5 pb-2 pt-1.5 text-xs font-semibold uppercase tracking-wide text-text-muted">
+      <span><%= t("maint_core.entity_domains.index.domains_heading") %></span>
+      <span class="tabular-nums"><%= domain_count %></span>
+    </p>
+    <ul class="space-y-0.5">
+      <% entries.each do |entry| %>
+        <li>
+          <%= link_to entry.path,
+                class: ["flex min-h-12 items-center gap-2.5 rounded-md px-2.5 py-2 transition-base",
+                        entry.active ? "bg-surface-active" : "hover:bg-surface-hover"],
+                aria: { current: (entry.active ? "page" : nil) },
+                data: { domain_key: entry.key } do %>
+            <span class="size-2.5 shrink-0 rounded-full <%= entry.dot_class %>" aria-hidden="true"></span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm <%= entry.active ? "font-semibold text-text-primary" : "font-medium text-text-secondary" %>"><%= entry.title %></span>
+              <span class="block truncate text-xs tabular-nums text-text-muted"><%= entry.meta %></span>
+            </span>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+    <div class="mt-2 border-t border-border-subtle pt-2">
+      <%= link_to new_domain_path, class: "flex min-h-9 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-accent-text transition-base hover:bg-surface-hover",
+                  data: { turbo_frame: "_top" } do %>
+        <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:plus] %>"/>
+        </svg>
+        <%= t("maint_core.entity_domains.index.new_domain") %>
+      <% end %>
+    </div>
+  </div>
+
+  <ul class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:hidden">
+    <% entries.each do |entry| %>
+      <li class="shrink-0">
+        <%= link_to entry.path,
+              class: ["inline-flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-sm transition-base",
+                      entry.active ? "border-accent bg-accent-subtle font-medium text-accent-text" : "border-border-subtle bg-surface text-text-secondary hover:bg-surface-hover"],
+              aria: { current: (entry.active ? "page" : nil) },
+              data: { domain_key: entry.key } do %>
+          <span class="size-2 rounded-full <%= entry.dot_class %>" aria-hidden="true"></span>
+          <span class="whitespace-nowrap"><%= entry.title %></span>
+          <span class="text-xs tabular-nums text-text-muted"><%= entry.count %></span>
+        <% end %>
+      </li>
+    <% end %>
+    <li class="shrink-0">
+      <%= link_to new_domain_path, class: "inline-flex min-h-10 items-center gap-1.5 rounded-full border border-dashed border-border px-3.5 text-sm font-medium text-accent-text hover:bg-surface-hover",
+                  data: { turbo_frame: "_top" } do %>
+        <svg class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:plus] %>"/>
+        </svg>
+        <span class="whitespace-nowrap"><%= t("maint_core.entity_domains.index.new_domain") %></span>
+      <% end %>
+    </li>
+  </ul>
+</nav>

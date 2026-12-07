@@ -1,0 +1,11 @@
+<%= render AdminPageComponent.new(
+  breadcrumbs: definition_resource_breadcrumbs(:journeys),
+  title: t("maint_core.nav.journeys"),
+  description: t("journeys.admin.description")
+) do %>
+  <%= render Admin::Maintenance::Journeys::DomainWorkspaceComponent.new(
+        sections: @sections, customer_id: current_customer_id,
+        selected: params[:domain_id], query: params[:q], status: params[:status],
+        tab_counts: @tab_counts
+      ) %>
+<% end %>

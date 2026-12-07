@@ -42,12 +42,12 @@ module Journeys
     # The domain workspace the journey is listed on (the saved domain, so a
     # refused re-assignment still leads back to where it lives).
     def domain = domains.find { |candidate| candidate.id == journey.entity_domain_id_in_database } || journey.entity_domain
-    def index_path = helpers.admin_maintenance_entities_path(@customer_id, domain_id: domain&.id)
+    def index_path = helpers.admin_maintenance_journeys_path(@customer_id, domain_id: domain&.id)
 
     def breadcrumbs
       crumbs = [title]
       crumbs.unshift({ label: domain.name, path: index_path }) if domain
-      helpers.definition_resource_breadcrumbs(:entities, *crumbs)
+      helpers.definition_resource_breadcrumbs(:journeys, *crumbs)
     end
 
     def badges

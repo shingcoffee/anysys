@@ -1,0 +1,38 @@
+<%= render Admin::Maintenance::DomainWorkspace::RecordsPanelComponent.new(
+      source: self, current_tab: :journeys, records: current ? filtered_items : [],
+      heading_id: "domain-journeys-title", search_id: "journey-domains-search",
+      search_label: t("maint_core.domain_workspace.journeys.search_label", name: current ? title(current) : ""),
+      search_placeholder: t("maint_core.domain_workspace.journeys.search_placeholder"),
+      hidden: { domain_id: (key(current) if current), status: status },
+      filters: status_filters, filter_aria: t("common.labels.status"),
+      section_role: "domain-journeys",
+      no_matches_title: t("maint_core.domain_workspace.journeys.no_matches"),
+      records_empty_title: t("maint_core.domain_workspace.journeys.empty_domain"),
+      records_empty_hint: t("journeys.admin.empty_description")
+    ) do |panel| %>
+  <% if domain %>
+    <% panel.with_header_actions do %>
+      <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+        <%= link_to t("journeys.admin.generate"), generate_journey_path,
+                    class: "btn btn-ghost min-h-9 justify-center px-3 text-[13px]", data: { turbo_frame: "_top" } %>
+        <%= link_to new_journey_path, class: "btn btn-primary min-h-9 justify-center gap-1.5 px-3 text-[13px]", data: { turbo_frame: "_top" } do %>
+          <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:plus] %>"/>
+          </svg>
+          <%= t("journeys.admin.new") %>
+        <% end %>
+      </div>
+    <% end %>
+    <% panel.with_empty_actions do %>
+      <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <%= link_to t("journeys.admin.new"), new_journey_path,
+                    class: "btn btn-secondary min-h-9 px-3 text-[13px]", data: { turbo_frame: "_top" } %>
+        <%= link_to t("journeys.admin.generate"), generate_journey_path,
+                    class: "btn btn-ghost min-h-9 px-3 text-[13px]", data: { turbo_frame: "_top" } %>
+      </div>
+    <% end %>
+  <% end %>
+
+  <%= render Journeys::ListComponent.new(journeys: filtered_journeys, customer_id: customer_id) %>
+  <%= render Journeys::WorkflowMapComponent.new(journeys: journeys, customer_id: customer_id) %>
+<% end %>

@@ -13,8 +13,8 @@ RSpec.describe Journeys::EditorComponent, type: :component do
   let(:domain) { create(:entity_domain, customer: customer, name: "School") }
   let(:catalog) { Journeys::BuilderCatalog.new(pages: pages, domain: domain, customer_id: customer.id) }
   let(:journey) { create(:journey, customer: customer, entity_domain: domain, name: "Enrolment", description: "Enrol a student") }
-  let(:base) { "/#{customer.id}/admin/maintenance/entities/journeys" }
-  let(:domain_workspace) { "/#{customer.id}/admin/maintenance/entities?domain_id=#{domain.id}" }
+  let(:base) { "/#{customer.id}/admin/maintenance/journeys" }
+  let(:domain_workspace) { "/#{customer.id}/admin/maintenance/journeys?domain_id=#{domain.id}" }
 
   before { Current.customer = customer }
   after { Current.reset }
@@ -53,11 +53,11 @@ RSpec.describe Journeys::EditorComponent, type: :component do
     expect(page).to have_css("h1", text: "Enrolment")
   end
 
-  it "links the breadcrumbs through Maintenance / Entities / the journey's domain" do
+  it "links the breadcrumbs through Maintenance / Journeys / the journey's domain" do
     render_editor
 
     crumbs = page.find("nav", match: :first)
-    expect(crumbs).to have_link(I18n.t("maint_core.nav.entities"), href: "/#{customer.id}/admin/maintenance/entities")
+    expect(crumbs).to have_link(I18n.t("maint_core.nav.journeys"), href: "/#{customer.id}/admin/maintenance/journeys")
     expect(crumbs).to have_link("School", href: domain_workspace)
   end
 

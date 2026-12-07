@@ -6,7 +6,7 @@ RSpec.describe PageBuilder::JourneyUsageComponent, type: :component do
   let(:customer) { create(:customer) }
   let(:form) { build(:page, customer: customer, action_key: "student_add_course") }
 
-  def edit_path(journey) = "/#{customer.id}/admin/maintenance/entities/journeys/#{journey.id}/edit"
+  def edit_path(journey) = "/#{customer.id}/admin/maintenance/journeys/#{journey.id}/edit"
 
   def finish_on(action_key)
     {

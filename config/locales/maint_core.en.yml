@@ -218,6 +218,7 @@ en:
       constants: "Constants"
       entities: "Entities"
       flowcharts: "Flowcharts"
+      journeys: "Journeys"
       pages: "Pages"
       modules: "Modules"
       customer_profile: "Customer Profile"
@@ -644,6 +645,55 @@ en:
         domain_required: "Choose the domain this belongs to."
         linked_from_outside: "Entities in other domains still link to this domain: %{names}. Remove those links before deleting it."
         delete_failed: "The domain couldn't be deleted: %{error}"
+
+    domain_workspace:
+      no_domains_description: "A domain groups the entities, pages and flowcharts of one sub-system. Create the domain first."
+      tabs:
+        label: "Domain resources"
+      stats:
+        page_count:
+          one: "%{count} page"
+          other: "%{count} pages"
+        flowchart_count:
+          one: "%{count} flowchart"
+          other: "%{count} flowcharts"
+        launched_count:
+          one: "%{count} launched"
+          other: "%{count} launched"
+        draft_count:
+          one: "%{count} draft"
+          other: "%{count} drafts"
+      pages:
+        search_label: "Search pages in %{name}"
+        empty_domain: "No pages in this domain yet"
+        empty_hint: "Create the first page of this sub-system."
+        not_in_domain_hint: "Pages whose entity is not in a domain, or that have no entity."
+        no_entity: "No entity"
+        no_matches: "No pages match your filters"
+        columns:
+          page: "Page"
+          processing: "Processing"
+      flowcharts:
+        search_label: "Search flowcharts in %{name}"
+        empty_domain: "No flowcharts in this domain yet"
+        empty_hint: "Create the first flowchart of this sub-system."
+        not_in_domain_hint: "Flowcharts not bound to a page in any domain."
+        no_matches: "No flowcharts match your filters"
+        used_by: "Used by"
+        not_bound: "Not bound to a page"
+        more: "+%{count} more"
+        mobile_meta: "%{elements}: %{count} · %{version}"
+        used_in_domains:
+          one: "Used in %{count} domain"
+          other: "Used in %{count} domains"
+        columns:
+          flowchart: "Flowchart"
+      journeys:
+        search_label: "Search journeys in %{name}"
+        search_placeholder: "Search journeys…"
+        empty_domain: "No journeys in this domain yet"
+        not_in_domain_hint: "Journeys that are not assigned to a domain."
+        no_matches: "No journeys match your filters"
 
     flowcharts:
       structure_errors:

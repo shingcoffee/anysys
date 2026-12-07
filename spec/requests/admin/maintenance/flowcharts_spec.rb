@@ -70,10 +70,13 @@ RSpec.describe "Admin::Maintenance::Flowcharts", type: :request do
   # ---------------------------------------------------------------------------
 
   describe "GET index — HTML" do
+    let!(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
+
     it "returns 200 and lists flowcharts" do
-      get flowcharts_path
+      get flowcharts_path, params: { domain_id: "ungrouped" }
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(flowchart.name)
+      expect(response.body).to include('data-domain-workspace="flowcharts"')
     end
 
     it "renders the version-history modal controller on the list page" do
@@ -86,7 +89,7 @@ RSpec.describe "Admin::Maintenance::Flowcharts", type: :request do
       snap!(flowchart, description: "v1")
       v = snap!(flowchart, description: "v2")
 
-      get flowcharts_path
+      get flowcharts_path, params: { domain_id: "ungrouped" }
       expect(response.body).to match(/>\s*v#{v.version_number}\s*</)
     end
 
@@ -130,24 +133,122 @@ RSpec.describe "Admin::Maintenance::Flowcharts", type: :request do
   end
 
   # JSON index is unpaginated (returns every flowchart with elements). Pagination
-  # is HTML-only via Listable, so these examples hit the HTML list.
+  # is HTML-only via Listable on the remaining flat table (Shared Resources).
   describe "GET index — pagination" do
-    it "does not honour a crafted per_page query param" do
-      create_list(:flowchart, 3, customer: customer)
+    def platform_flowcharts_path = "/#{platform_cid}/admin/maintenance/platform/flowcharts"
 
-      get flowcharts_path, params: { per_page: 2 }
+    before { ensure_platform_customer }
+
+    it "does not honour a crafted per_page query param" do
+      create_list(:flowchart, 3, :shared_type)
+
+      get platform_flowcharts_path, params: { per_page: 2 }
 
       expect(response).to have_http_status(:ok)
-      expect(Nokogiri::HTML(response.body).css("tbody tr").size).to eq(4)
+      expect(Nokogiri::HTML(response.body).css("turbo-frame#admin-table tbody tr").size).to be > 2
     end
 
     it "paginates the index at the application default page size" do
-      create_list(:flowchart, Listable::DEFAULT_PER_PAGE, customer: customer)
+      create_list(:flowchart, Listable::DEFAULT_PER_PAGE, :shared_type)
+
+      get platform_flowcharts_path
+
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML(response.body).css("turbo-frame#admin-table tbody tr").size).to eq(Listable::DEFAULT_PER_PAGE)
+    end
+  end
+
+  describe "GET index — domain grouping" do
+    let!(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
+    let!(:student) { create(:entity, customer: customer, name: "Student", display_label: "Student") }
+    let!(:intake) { create(:flowchart, customer: customer, name: "Student Intake Flow") }
+
+    before do
+      EntityDomains::Memberships.place!(student, domain)
+      create(:page, customer: customer, name: "Enrol student", entity: student, flowchart: intake)
+    end
+
+    it "renders the grouped workspace on the tenant path" do
+      get flowcharts_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Academics")
+      expect(response.body).to include("Student Intake Flow")
+      expect(response.body).to include('data-domain-workspace="flowcharts"')
+    end
+
+    it "still renders the grouped workspace when view=table" do
+      get flowcharts_path, params: { view: "table" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Student Intake Flow")
+      expect(response.body).to include('data-domain-workspace="flowcharts"')
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
+    end
+
+    it "keeps JSON as a flat list regardless of grouping" do
+      get "#{flowcharts_path}.json"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to be_an(Array)
+      expect(response.parsed_body.map { |item| item["name"] }).to include("Student Intake Flow")
+    end
+
+    it "never lists another customer's domains or flowcharts" do
+      other = create(:customer)
+      other_domain = create(:entity_domain, customer: other, name: "Foreign Academics")
+      other_entity = create(:entity, customer: other, name: "Foreign Student")
+      EntityDomains::Memberships.place!(other_entity, other_domain)
+      foreign_flow = create(:flowchart, customer: other, name: "Foreign Intake Flow")
+      create(:page, customer: other, name: "Foreign Enrol", entity: other_entity, flowchart: foreign_flow)
 
       get flowcharts_path
 
       expect(response).to have_http_status(:ok)
-      expect(Nokogiri::HTML(response.body).css("tbody tr").size).to eq(Listable::DEFAULT_PER_PAGE)
+      keys = Nokogiri::HTML(response.body).css("[data-domain-key]").map { |node| node["data-domain-key"] }
+      expect(keys).to include(domain.id.to_s)
+      expect(keys).not_to include(other_domain.id.to_s)
+      expect(response.body).to include("Student Intake Flow")
+      expect(response.body).not_to include("Foreign Intake Flow")
+      expect(response.body).not_to include("Foreign Academics")
+    end
+
+    it "keeps domain_id on the resource tabs" do
+      get flowcharts_path, params: { domain_id: domain.id }
+
+      expect(response).to have_http_status(:ok)
+      tabs = Nokogiri::HTML(response.body).at_css("[data-role='domain-resource-tabs']")
+      expect(tabs.at_css("[aria-current='page']")["data-tab"]).to eq("flowcharts")
+      expect(tabs.at_css("[data-tab='entities']")["href"])
+        .to eq(admin_maintenance_entities_path(customer.id, domain_id: domain.id))
+      expect(tabs.at_css("[data-tab='pages']")["href"])
+        .to eq(admin_maintenance_pages_path(customer.id, domain_id: domain.id))
+    end
+
+    it "renders the domain-missing state for an unknown domain_id" do
+      get flowcharts_path, params: { domain_id: "999999" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("maint_core.entity_domains.index.domain_missing"))
+      expect(Nokogiri::HTML(response.body).at_css("[data-role='domain-header']")).to be_nil
+    end
+
+    it "renders the flat table on the Shared Resources path even with domain_id" do
+      create(:flowchart, :shared_type, name: "Shared Flow")
+
+      get "/#{platform_cid}/admin/maintenance/platform/flowcharts", params: { domain_id: domain.id }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Shared Flow")
+      expect(response.body).not_to include("data-domain-workspace")
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
+    end
+
+    it "forbids a tenant admin even with domain_id" do
+      sign_in admin
+      get flowcharts_path, params: { domain_id: domain.id }
+
+      expect(response).not_to have_http_status(:ok)
     end
   end
 
@@ -554,12 +655,14 @@ RSpec.describe "Admin::Maintenance::Flowcharts", type: :request do
 
     before { ensure_platform_customer }
 
-    it "lists shared flowcharts in the platform owner's index" do
+    it "lists shared flowcharts in the platform owner's Shared Resources index" do
       sign_in find_or_create_platform_owner
 
-      get flowcharts_path(platform_cid)
+      get "/#{platform_cid}/admin/maintenance/platform/flowcharts"
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Shared Blueprint Flow")
+      expect(response.body).not_to include("data-domain-workspace")
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
     end
 
     it "denies a regular customer admin the flowchart index" do

@@ -45,7 +45,7 @@ module EntityDomains
     end
 
     def placements
-      @placements ||= EntityDomainMembership.for_customer(@customer_id).pluck(:entity_id, :entity_domain_id).to_h
+      @placements ||= Placements.for_entities(@customer_id)
     end
 
     def filtering? = @query.present? || !@kind.nil?

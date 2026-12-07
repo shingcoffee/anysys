@@ -24,6 +24,19 @@ RSpec.describe Admin::Maintenance::Entities::DomainDeleteDialogComponent, type: 
                                      visible: :all)
   end
 
+  it "renders an icon-only trigger with the delete label as its accessible name" do
+    I18n.with_locale(:en) do
+      render_inline(described_class.new(domain: domain, customer_id: customer.id, trigger: :icon))
+    end
+
+    trigger = page.find("[data-controller='modal-dialog'] > button[data-action='modal-dialog#open']")
+    expect(trigger["aria-label"]).to eq(I18n.t("maint_core.entity_domains.index.delete_domain"))
+    expect(trigger["title"]).to eq(I18n.t("maint_core.entity_domains.index.delete_domain"))
+    expect(trigger["aria-haspopup"]).to eq("dialog")
+    expect(trigger["aria-controls"]).to eq("entity-domain-#{domain.id}-delete")
+    expect(trigger).not_to have_text(I18n.t("maint_core.entity_domains.index.delete_domain"))
+  end
+
   it "lists what the delete removes and posts the delete to the whole page" do
     EntityDomains::Memberships.place!(student, domain)
     EntityDomains::Memberships.place!(create(:entity, :shared, name: "Country"), domain)

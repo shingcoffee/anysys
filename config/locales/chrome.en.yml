@@ -319,6 +319,7 @@ en:
         modules: "Modules"
         entities: "Entities"
         flowcharts: "Flowcharts"
+        journeys: "Journeys"
         pages: "Pages"
         platform: "Platform"
         customers: "Customers"

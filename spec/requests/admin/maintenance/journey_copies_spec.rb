@@ -2,7 +2,7 @@
 
 require "rails_helper"
 
-# POST /:cid/admin/maintenance/entities/journeys/:journey_id/copy
+# POST /:cid/admin/maintenance/journeys/:journey_id/copy
 # (Admin::Maintenance::JourneyCopiesController)
 RSpec.describe "Admin::Maintenance::JourneyCopies", type: :request do
   let(:customer) { create(:customer) }
@@ -10,8 +10,8 @@ RSpec.describe "Admin::Maintenance::JourneyCopies", type: :request do
   let(:platform_owner) { find_or_create_platform_owner }
   let(:journey) { create(:journey, customer: customer) }
 
-  def url(cid = customer.id, record = journey) = "/#{cid}/admin/maintenance/entities/journeys/#{record.id}/copy"
-  def edit_path(record) = "/#{customer.id}/admin/maintenance/entities/journeys/#{record.id}/edit"
+  def url(cid = customer.id, record = journey) = "/#{cid}/admin/maintenance/journeys/#{record.id}/copy"
+  def edit_path(record) = "/#{customer.id}/admin/maintenance/journeys/#{record.id}/edit"
 
   let(:guard_path) { url }
 
@@ -58,7 +58,7 @@ RSpec.describe "Admin::Maintenance::JourneyCopies", type: :request do
       journey
       expect { post url }.not_to change(Journey, :count)
       expect(response).to have_http_status(:found)
-      expect(response.location).not_to include("/admin/maintenance/entities/journeys")
+      expect(response.location).not_to include("/admin/maintenance/journeys")
       expect(flash[:alert]).to eq(I18n.t("common.errors.authorization.platform_owner_required"))
     end
 
@@ -76,7 +76,7 @@ RSpec.describe "Admin::Maintenance::JourneyCopies", type: :request do
       journey
       expect { post url }.not_to change(Journey, :count)
       expect(response).to have_http_status(:found)
-      expect(response.location).not_to include("/admin/maintenance/entities/journeys")
+      expect(response.location).not_to include("/admin/maintenance/journeys")
       expect(flash[:notice]).to be_nil
     end
 

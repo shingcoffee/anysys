@@ -1,11 +1,22 @@
 <div data-controller="modal-dialog" class="contents">
-  <button type="button" class="btn btn-ghost min-h-9 justify-center gap-1.5 px-3 text-[13px] text-danger hover:bg-danger-subtle"
-          data-action="modal-dialog#open" aria-haspopup="dialog" aria-controls="<%= dialog_id %>">
-    <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-      <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:trash] %>"/>
-    </svg>
-    <%= t("maint_core.entity_domains.index.delete_domain") %>
-  </button>
+  <% if icon_trigger? %>
+    <button type="button"
+            class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-base hover:bg-danger-subtle hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            data-action="modal-dialog#open" aria-haspopup="dialog" aria-controls="<%= dialog_id %>"
+            aria-label="<%= delete_domain_label %>" title="<%= delete_domain_label %>">
+      <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:trash] %>"/>
+      </svg>
+    </button>
+  <% else %>
+    <button type="button" class="btn btn-ghost min-h-9 justify-center gap-1.5 px-3 text-[13px] text-danger hover:bg-danger-subtle"
+            data-action="modal-dialog#open" aria-haspopup="dialog" aria-controls="<%= dialog_id %>">
+      <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:trash] %>"/>
+      </svg>
+      <%= delete_domain_label %>
+    </button>
+  <% end %>
 
   <%= render ModalDialogComponent.new(id: dialog_id, title: t("maint_core.entity_domains.delete_dialog.title", name: domain.name),
                                       tone: :danger, width: :sm) do %>

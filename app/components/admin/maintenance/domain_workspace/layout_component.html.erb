@@ -1,0 +1,24 @@
+<div data-domain-workspace="<%= workspace %>">
+  <% if no_domains? %>
+    <div class="card" data-role="no-domains">
+      <%= render EmptyStateComponent.new(
+            title: empty_title,
+            description: empty_description,
+            icon_path: EntitiesContributor::ICONS[:domain],
+            action_path: new_domain_path,
+            action_text: t("maint_core.entity_domains.index.new_domain")
+          ) %>
+    </div>
+  <% else %>
+    <turbo-frame id="<%= frame_id %>" data-turbo-action="advance">
+      <div class="grid min-w-0 gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-6">
+        <%= render Admin::Maintenance::DomainWorkspace::RailComponent.new(
+              entries: entries, new_domain_path: new_domain_path, domain_count: domain_count
+            ) %>
+        <div class="min-w-0 space-y-4">
+          <%= content %>
+        </div>
+      </div>
+    </turbo-frame>
+  <% end %>
+</div>

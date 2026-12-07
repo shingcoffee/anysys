@@ -1,0 +1,55 @@
+<section class="card p-4 sm:p-5" aria-labelledby="domain-workspace-title" data-role="domain-header">
+  <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+    <div class="flex min-w-0 items-start gap-3.5">
+      <span class="flex size-11 shrink-0 items-center justify-center rounded-xl ring-1 <%= resolved_tile_class %>" aria-hidden="true">
+        <svg class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="<%= resolved_icon_path %>"/>
+        </svg>
+      </span>
+      <div class="min-w-0">
+        <div class="flex min-w-0 items-center gap-1">
+          <h2 id="domain-workspace-title" class="min-w-0 truncate text-lg font-semibold tracking-tight text-text-primary"><%= title %></h2>
+          <% if domain_actions? %>
+            <div class="flex shrink-0 items-center" data-role="domain-identity-actions">
+              <%= link_to edit_domain_path, class: Admin::Maintenance::DomainWorkspace::HeaderComponent::IDENTITY_BUTTON,
+                          data: { turbo_frame: "_top" }, aria: { label: edit_domain_label }, title: edit_domain_label do %>
+                <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:edit] %>"/>
+                </svg>
+              <% end %>
+              <%= render Admin::Maintenance::Entities::DomainDeleteDialogComponent.new(
+                    domain: domain, customer_id: customer_id, trigger: :icon
+                  ) %>
+            </div>
+          <% end %>
+        </div>
+        <% if description.present? %>
+          <p class="mt-0.5 text-sm <%= description_muted? ? "text-text-muted" : "text-text-secondary" %>"><%= description %></p>
+        <% end %>
+        <% if stats.any? %>
+          <ul class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-text-muted">
+            <% stats.each do |stat| %>
+              <li><%= stat %></li>
+            <% end %>
+          </ul>
+        <% end %>
+      </div>
+    </div>
+    <% if actions? %>
+      <div class="w-full md:w-auto md:shrink-0"><%= actions %></div>
+    <% end %>
+  </div>
+
+  <nav aria-label="<%= t("maint_core.domain_workspace.tabs.label") %>" class="mt-4 -mx-1 flex gap-1 overflow-x-auto border-t border-border-subtle px-1 pt-1" data-role="domain-resource-tabs">
+    <% tabs.each do |tab| %>
+      <%= link_to tab[:path],
+            class: ["inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm transition-base",
+                    tab[:active] ? "border-accent font-semibold text-text-primary" : "border-transparent font-medium text-text-secondary hover:text-text-primary"],
+            aria: { current: (tab[:active] ? "page" : nil) },
+            data: { turbo_frame: "_top", tab: tab[:key] } do %>
+        <span><%= tab[:label] %></span>
+        <span data-role="tab-count" class="rounded-full bg-surface-active px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-text-muted"><%= tab[:count] %></span>
+      <% end %>
+    <% end %>
+  </nav>
+</section>

@@ -69,7 +69,10 @@ module PageEntityBinding
     # Resolves #entity for a whole list in one query instead of one per row,
     # under the same tenant rule as #entity_lookup_scope.
     def preload_entities(pages)
-      found = Entity.where(id: pages.filter_map(&:entity_id)).index_by(&:id)
+      found = Entity.where(id: pages.filter_map(&:entity_id))
+                    .includes(current_version: :content,
+                              entity_customer_heads: { current_version: :content })
+                    .index_by(&:id)
       pages.each do |page|
         entity = found[page.entity_id.to_i]
         next unless entity

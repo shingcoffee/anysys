@@ -11,7 +11,7 @@ RSpec.describe Journeys::ListComponent, type: :component do
 
     render_inline(described_class.new(journeys: [draft, live], customer_id: customer.id))
 
-    edit = "/#{customer.id}/admin/maintenance/entities/journeys/#{draft.id}/edit"
+    edit = "/#{customer.id}/admin/maintenance/journeys/#{draft.id}/edit"
     table = page.find("table.hidden.md\\:table")
     expect(table).to have_css("th[scope='col']", text: I18n.t("journeys.admin.columns.status"))
     expect(table).not_to have_css("th", text: I18n.t("journeys.admin.fields.domain"))

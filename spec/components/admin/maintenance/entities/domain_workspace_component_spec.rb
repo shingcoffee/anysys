@@ -21,39 +21,51 @@ RSpec.describe Admin::Maintenance::Entities::DomainWorkspaceComponent, type: :co
 
   after { Current.reset }
 
-  def render_workspace(selected: nil, query: nil, kind: nil, journeys: Journey.for_customer(customer.id).to_a, locale: :en)
+  before { allow(vc_test_controller).to receive(:current_user).and_return(double(platform_owner?: true)) }
+
+  def resource_counts(entities: 0, pages: 0, flowcharts: 0, journeys: 0)
+    EntityDomains::ResourceCounts::Counts.new(entities:, pages:, flowcharts:, journeys:)
+  end
+
+  def default_tab_counts
+    {
+      academics.id.to_s => resource_counts(entities: 2, pages: 2, flowcharts: 3, journeys: 4),
+      commerce.id.to_s => resource_counts(entities: 1, pages: 0, flowcharts: 0, journeys: 0),
+      "ungrouped" => resource_counts(entities: 1, pages: 0, flowcharts: 0, journeys: 0)
+    }
+  end
+
+  def render_workspace(selected: nil, query: nil, kind: nil, locale: :en, tab_counts: default_tab_counts)
     entities = Entity.where(customer_id: [customer.id, nil]).by_name.to_a
     sections = EntityDomains::Layout.call(customer_id: customer.id, entities: entities)
     I18n.with_locale(locale) do
-      render_inline(described_class.new(sections: sections, journeys: journeys, customer_id: customer.id,
-                                        selected: selected, query: query, kind: kind))
+      render_inline(described_class.new(sections: sections, customer_id: customer.id,
+                                        selected: selected, query: query, kind: kind,
+                                        tab_counts: tab_counts))
     end
   end
+
+  def tab_count(key) = page.find("[data-role='domain-resource-tabs'] [data-tab='#{key}'] [data-role='tab-count']").text
 
   def entity_ids = page.all("[data-role='domain-entities'] [data-entity-id]").map { |row| row["data-entity-id"].to_i }
 
   it "lists the domains in a rail with their counts and a trailing entry for unplaced entities" do
-    create(:journey, customer: customer, entity_domain: academics)
-
     render_workspace
 
+    expect(page).to have_css("[data-domain-workspace='entities']")
     rail = page.find("nav[aria-label='#{I18n.t('maint_core.entity_domains.index.navigator_label')}'] .card")
-    expect(rail.all("[data-entity-domain-key]").map { |link| link["data-entity-domain-key"] })
+    expect(rail.all("[data-domain-key]").map { |link| link["data-domain-key"] })
       .to eq([academics.id.to_s, commerce.id.to_s, "ungrouped"])
-    first = rail.find("[data-entity-domain-key='#{academics.id}']")
+    first = rail.find("[data-domain-key='#{academics.id}']")
     expect(first["aria-current"]).to eq("page")
     expect(first).to have_text("Academics")
-    expect(first).to have_text([I18n.t("maint_core.entity_domains.index.entity_count", count: 2),
-                                I18n.t("maint_core.entity_domains.workspace.journey_count", count: 1)].join(" · "))
-    expect(rail.find("[data-entity-domain-key='ungrouped']")).to have_text(I18n.t("maint_core.entity_domains.workspace.not_in_domain"))
+    expect(first).to have_text(I18n.t("maint_core.entity_domains.index.entity_count", count: 2))
+    expect(rail.find("[data-domain-key='ungrouped']")).to have_text(I18n.t("maint_core.entity_domains.workspace.not_in_domain"))
     expect(rail).to have_link(I18n.t("maint_core.entity_domains.index.new_domain"), href: "/#{customer.id}/admin/maintenance/entity_domains/new")
     expect(page).to have_css("ul.lg\\:hidden a", text: "Commerce")
   end
 
-  it "shows the selected domain's header, entities and journeys" do
-    create(:journey, customer: customer, entity_domain: academics, name: "Enrolment")
-    create(:journey, customer: customer, entity_domain: commerce, name: "Checkout")
-
+  it "shows the selected domain's header and entities" do
     render_workspace(selected: academics.id)
 
     header = page.find("[data-role='domain-header']")
@@ -61,28 +73,21 @@ RSpec.describe Admin::Maintenance::Entities::DomainWorkspaceComponent, type: :co
     expect(header).to have_text("Courses and students")
     expect(header).to have_text(I18n.t("maint_core.entity_domains.workspace.bridge_count", count: 1))
     expect(header).to have_link(I18n.t("maint_core.entities.index.new_entity"), href: "#{base}/new?domain_id=#{academics.id}")
-    expect(header).to have_link(I18n.t("maint_core.entity_domains.index.edit_domain"),
-                                href: "/#{customer.id}/admin/maintenance/entity_domains/#{academics.id}/edit")
-    expect(header).to have_button(I18n.t("maint_core.entity_domains.index.delete_domain"))
+    actions = header.find("[data-role='domain-identity-actions']")
+    expect(actions.find_link(I18n.t("maint_core.entity_domains.index.edit_domain"))[:href])
+      .to eq("/#{customer.id}/admin/maintenance/entity_domains/#{academics.id}/edit")
+    expect(actions).to have_button(I18n.t("maint_core.entity_domains.index.delete_domain"))
+    tabs = page.find("[data-role='domain-resource-tabs']")
+    expect(tabs.find("[aria-current='page']")["data-tab"]).to eq("entities")
+    expect(tabs.find("[data-tab='pages']")[:href]).to include("domain_id=#{academics.id}")
+    expect(tabs.find("[data-tab='journeys']")[:href]).to eq("/#{customer.id}/admin/maintenance/journeys?domain_id=#{academics.id}")
+    expect(tab_count("entities")).to eq("2")
+    expect(tab_count("pages")).to eq("2")
+    expect(tab_count("flowcharts")).to eq("3")
+    expect(tab_count("journeys")).to eq("4")
+    expect(page).not_to have_css("nav[aria-label='#{I18n.t('maint_core.entity_domains.views.label')}']")
     expect(entity_ids).to contain_exactly(student.id, bridge.id)
-
-    journeys = page.find("[data-role='domain-journeys']")
-    expect(journeys).to have_text("Enrolment")
-    expect(journeys).not_to have_text("Checkout")
-    expect(journeys).to have_link(I18n.t("journeys.admin.new"), href: "#{base}/journeys/new?domain_id=#{academics.id}")
-    expect(journeys).to have_link(I18n.t("journeys.admin.generate"), href: "#{base}/journeys/generate?domain_id=#{academics.id}")
-    expect(journeys).not_to have_css("[data-role='journey-workflow-map']")
-  end
-
-  it "maps how the selected domain's journeys connect once it lists two" do
-    create(:journey, customer: customer, entity_domain: academics, name: "Enrolment")
-    create(:journey, customer: customer, entity_domain: academics, name: "Graduation")
-
-    render_workspace(selected: academics.id)
-
-    map = page.find("[data-role='domain-journeys'] [data-role='journey-workflow-map']")
-    expect(map).to have_text(I18n.t("journeys.admin.map.title"))
-    expect(map).to have_text(I18n.t("journeys.admin.map.empty"))
+    expect(page).not_to have_css("[data-role='domain-journeys']")
   end
 
   it "describes a domain without a description and invites a first entity" do
@@ -117,13 +122,17 @@ RSpec.describe Admin::Maintenance::Entities::DomainWorkspaceComponent, type: :co
     expect(entity_ids).to contain_exactly(student.id, bridge.id)
   end
 
-  it "shows unplaced shared entities without domain actions or journeys" do
+  it "shows unplaced shared entities without domain actions" do
     render_workspace(selected: "ungrouped")
 
     header = page.find("[data-role='domain-header']")
     expect(header).to have_css("h2", text: I18n.t("maint_core.entity_domains.workspace.not_in_domain"))
     expect(header).to have_text(I18n.t("maint_core.entity_domains.workspace.not_in_domain_hint"))
     expect(header).not_to have_link(I18n.t("maint_core.entities.index.new_entity"))
+    expect(header).not_to have_css("[data-role='domain-identity-actions']")
+    expect(header).not_to have_link(I18n.t("maint_core.entity_domains.index.edit_domain"))
+    expect(header).not_to have_button(I18n.t("maint_core.entity_domains.index.delete_domain"))
+    expect(tab_count("entities")).to eq("1")
     expect(entity_ids).to eq([country.id])
     expect(page).to have_css(".badge", text: I18n.t("common.labels.shared"))
     expect(page).not_to have_css("[data-role='domain-journeys']")
@@ -161,6 +170,6 @@ RSpec.describe Admin::Maintenance::Entities::DomainWorkspaceComponent, type: :co
     render_workspace(selected: academics.id, locale: :"zh-CN")
 
     expect(page).to have_text(I18n.t("maint_core.entities.index.new_entity", locale: :"zh-CN"))
-    expect(page).to have_text(I18n.t("journeys.admin.title", locale: :"zh-CN"))
+    expect(page).to have_text(I18n.t("maint_core.nav.entities", locale: :"zh-CN"))
   end
 end

@@ -298,6 +298,8 @@ RSpec.describe "Platform Shared Resources", type: :request do
         get "/#{cid}/admin/maintenance/entities", params: { domain_id: "ungrouped" }
 
         expect(response).to have_http_status(:ok)
+        expect(response.body).to include('data-domain-workspace="entities"')
+        expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
         expect(response.body).to include("/#{cid}/admin/maintenance/entities/#{shared.id}/edit")
         expect(response.body).not_to include("/#{cid}/admin/maintenance/platform/entities/#{shared.id}/edit")
         expect(response.body).not_to include(
@@ -306,11 +308,14 @@ RSpec.describe "Platform Shared Resources", type: :request do
       end
 
       it "keeps tenant edit path for a shared flowchart and hides destroy" do
+        create(:entity_domain, customer: customer)
         shared = create(:flowchart, :shared_type, name: "OwnerSeesSharedFlow")
         shared.update_columns(customer_id: nil)
-        get "/#{cid}/admin/maintenance/flowcharts"
+        get "/#{cid}/admin/maintenance/flowcharts", params: { domain_id: "ungrouped" }
 
         expect(response).to have_http_status(:ok)
+        expect(response.body).to include('data-domain-workspace="flowcharts"')
+        expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
         expect(response.body).to include("/#{cid}/admin/maintenance/flowcharts/#{shared.id}/edit")
         expect(response.body).not_to include("/#{cid}/admin/maintenance/platform/flowcharts/#{shared.id}/edit")
         expect(response.body).not_to include(
@@ -319,10 +324,13 @@ RSpec.describe "Platform Shared Resources", type: :request do
       end
 
       it "keeps tenant edit path for a shared page and hides destroy" do
+        create(:entity_domain, customer: customer)
         shared = create(:page, :shared, name: "OwnerSeesSharedPage")
-        get "/#{cid}/admin/maintenance/pages"
+        get "/#{cid}/admin/maintenance/pages", params: { domain_id: "ungrouped" }
 
         expect(response).to have_http_status(:ok)
+        expect(response.body).to include('data-domain-workspace="pages"')
+        expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
         expect(response.body).to include("/#{cid}/admin/maintenance/pages/#{shared.id}/edit")
         expect(response.body).not_to include("/#{cid}/admin/maintenance/platform/pages/#{shared.id}/edit")
         expect(response.body).not_to include(
@@ -339,6 +347,8 @@ RSpec.describe "Platform Shared Resources", type: :request do
         expect(response.body).to include("/#{cid}/admin/maintenance/platform/entities/new")
         expect(response.body).to include('data-turbo-method="delete"')
         expect(response.body).not_to include("/#{cid}/admin/maintenance/entities/#{shared.id}/edit")
+        expect(response.body).not_to include("data-domain-workspace")
+        expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
       end
     end
   end

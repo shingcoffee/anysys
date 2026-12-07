@@ -170,24 +170,23 @@ RSpec.describe "Admin maintenance entity domains", type: :request do
       expect(EntityDomainMembership.find_by(entity: foreign).customer_id).to eq(other_customer.id)
     end
 
-    it "shows one domain at a time with its entities and its journeys" do
+    it "shows one domain at a time with its entities, and links its journeys tab" do
       commerce = create(:entity_domain, customer: customer, name: "Commerce")
       EntityDomains::Memberships.place!(student, domain)
       EntityDomains::Memberships.place!(order, commerce)
       create(:journey, customer: customer, entity_domain: domain, name: "Enrolment")
-      create(:journey, customer: customer, entity_domain: commerce, name: "Checkout")
 
       get index_path, params: { domain_id: domain.id }
 
       html = Nokogiri::HTML(response.body)
-      expect(html.css("[data-entity-domain-key]").map { |node| node["data-entity-domain-key"] })
+      expect(html.css("nav .card [data-domain-key]").map { |node| node["data-domain-key"] })
         .to eq([domain.id.to_s, commerce.id.to_s])
       expect(html.at_css("[data-role='domain-header']").text).to include("Academics")
       expect(html.css("[data-role='domain-entities'] [data-entity-id]").map { |node| node["data-entity-id"].to_i }).to eq([student.id])
-      journeys = html.at_css("[data-role='domain-journeys']")
-      expect(journeys.text).to include("Enrolment")
-      expect(journeys.text).not_to include("Checkout")
-      expect(journeys.at_css("a[href='#{new_admin_maintenance_journey_path(customer.id, domain_id: domain.id)}']")).to be_present
+      expect(html.at_css("[data-role='domain-journeys']")).to be_nil
+      expect(response.body).not_to include("Enrolment")
+      expect(html.at_css("[data-role='domain-resource-tabs'] a[href='#{admin_maintenance_journeys_path(customer.id, domain_id: domain.id)}']"))
+        .to be_present
       expect(html.at_css("[data-role='domain-header'] a[href='#{new_admin_maintenance_entity_path(customer.id, domain_id: domain.id)}']"))
         .to be_present
     end
@@ -209,24 +208,24 @@ RSpec.describe "Admin maintenance entity domains", type: :request do
         .to include(I18n.t("maint_core.entity_domains.workspace.no_domains_title"))
     end
 
-    it "offers the flat table with view=table and a move action per row" do
+    it "still renders the grouped workspace when view=table and keeps a move action per entity" do
+      EntityDomains::Memberships.place!(student, domain)
       get index_path, params: { view: "table" }
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("data-entity-domains")
+      expect(response.body).to include('data-domain-workspace="entities"')
+      expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_nil
       expect(response.body).to include(edit_admin_maintenance_entity_domain_membership_path(customer.id, student))
     end
 
-    it "switches between the domain view and the table" do
+    it "does not offer a table view switch" do
       domain
       get index_path
 
-      switch = Nokogiri::HTML(response.body).at_css("nav[aria-label='#{I18n.t('maint_core.entity_domains.views.label')}']")
-      expect(switch.css("a").map { |link| [link.text.strip, link["href"]] }).to eq([
-        [I18n.t("maint_core.entity_domains.views.domains"), index_path],
-        [I18n.t("maint_core.entity_domains.views.table"), "#{index_path}?view=table"]
-      ])
-      expect(switch.at_css("a[aria-current='page']")["href"]).to eq(index_path)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('data-domain-workspace="entities"')
+      expect(Nokogiri::HTML(response.body).at_css("nav[aria-label='#{I18n.t('maint_core.entity_domains.views.label')}']")).to be_nil
+      expect(response.body).not_to include("?view=table")
     end
 
     it "keeps the JSON reference catalog unaffected by the grouped view" do
@@ -244,7 +243,8 @@ RSpec.describe "Admin maintenance entity domains", type: :request do
 
     get admin_maintenance_entities_path(admin_customer.id)
     expect(response).to have_http_status(:ok)
-    expect(response.body).not_to include("data-entity-domains")
+    expect(response.body).not_to include("data-domain-workspace")
+    expect(Nokogiri::HTML(response.body).at_css("turbo-frame#admin-table")).to be_present
     expect(response.body).not_to include("/entity_domains")
     expect(response.body).not_to include("entity_domain_membership")
   end

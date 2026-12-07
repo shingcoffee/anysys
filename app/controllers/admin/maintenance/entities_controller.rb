@@ -7,12 +7,13 @@ module Maintenance
     include SoftDeletableController
     include Listable
     include SharedResourceMode
+    include DomainGrouping
 
     soft_deletable Entity
 
     InvalidDefinition = Class.new(StandardError)
     rescue_from InvalidDefinition, with: :render_invalid_definition
-    helper_method :admin_maintenance_entity_path, :entity_grouping?
+    helper_method :admin_maintenance_entity_path
 
     before_action :find_entity, only: %i[show edit update destroy]
     before_action :require_entity_author!, only: %i[new create]
@@ -39,14 +40,14 @@ module Maintenance
       ]
       base = definition_scope(Entity).includes(:entity_versions, current_version: :content)
       base = base.by_name
-      @grouped_view = entity_grouping? && params[:view] != "table"
+      @grouped_view = domain_grouping?
       table_scope = params[:show_bridge] == "true" ? base : base.non_bridge
 
       respond_to do |format|
         format.html do
           if @grouped_view
+            @tab_counts = ::EntityDomains::ResourceCounts.call(customer_id: current_customer_id)
             @sections = ::EntityDomains::Layout.call(customer_id: current_customer_id, entities: base.to_a)
-            @journeys = Journey.for_customer(current_customer_id).by_name.to_a
           else
             result = ModuleEntriesResolver.call(
               scope: table_scope, columns: @columns,
@@ -213,12 +214,6 @@ module Maintenance
     end
 
     private
-
-    # Domains belong to a tenant, so Shared Resources (which lists
-    # only shared rows) never shows them.
-    def entity_grouping?
-      !shared_resources_mode? && EntityDomainVisibility.allowed?(current_user)
-    end
 
     def find_entity
       @entity = definition_scope(Entity).find(params[:id])

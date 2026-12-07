@@ -1,0 +1,69 @@
+<%= render Admin::Maintenance::DomainWorkspace::LayoutComponent.new(
+      workspace: source.workspace, frame_id: source.frame_id, entries: source.rail_entries,
+      new_domain_path: source.new_domain_path, domain_count: source.domain_sections.size,
+      no_domains: source.no_domains?, empty_title: source.empty_title, empty_description: source.empty_description
+    ) do %>
+  <% if source.current.nil? %>
+    <div class="card">
+      <%= render EmptyStateComponent.new(
+            title: t("maint_core.entity_domains.index.domain_missing"),
+            description: t("maint_core.entity_domains.index.domain_missing_hint"),
+            action_path: missing_action_path,
+            action_text: nav_title
+          ) %>
+    </div>
+  <% else %>
+    <%= render Admin::Maintenance::DomainWorkspace::HeaderComponent.new(
+          customer_id: source.customer_id, domain_key: source.key(source.current), domain: source.domain,
+          title: source.title(source.current), description: source.header_description,
+          description_muted: source.domain && source.domain.description.blank?,
+          stats: (source.stats if source.domain) || [], tile_class: source.tile_class,
+          current_tab: current_tab, ungrouped: source.domain.nil?, counts: source.current_tab_counts
+        ) do |header| %>
+      <% if header_actions? %>
+        <% header.with_actions do %>
+          <%= header_actions %>
+        <% end %>
+      <% end %>
+    <% end %>
+
+    <section class="card @container/records min-w-0 overflow-hidden" data-controller="admin-table" aria-labelledby="<%= heading_id %>" data-role="<%= section_role %>">
+      <%= render Admin::Maintenance::DomainWorkspace::ToolbarComponent.new(
+            title: nav_title, count: records.size,
+            heading_id: heading_id, search_id: search_id,
+            search_label: search_label,
+            search_placeholder: search_placeholder,
+            query: source.query, hidden: hidden,
+            form_action: source.filter_path(q: nil), filters: filters,
+            filter_aria: filter_aria
+          ) %>
+
+      <% if records.empty? %>
+        <% if source.filtered? %>
+          <%= render EmptyStateComponent.new(
+                title: no_matches_title,
+                description: t("chrome.admin_table.no_matches_hint"),
+                action_path: clear_path,
+                action_text: t("maint_core.entity_domains.index.clear_filters")
+              ) %>
+        <% else %>
+          <div class="px-4 py-8 text-center sm:px-6">
+            <p class="text-sm font-medium text-text-primary"><%= records_empty_title %></p>
+            <% if records_empty_hint.present? %>
+              <p class="mt-1 text-sm text-text-muted"><%= records_empty_hint %></p>
+            <% end %>
+            <% if empty_actions? %>
+              <%= empty_actions %>
+            <% elsif empty_action_path.present? && empty_action_text.present? %>
+              <%= link_to empty_action_text, empty_action_path,
+                          class: "btn btn-secondary mt-4 min-h-9 px-3 text-[13px]", data: { turbo_frame: "_top" } %>
+            <% end %>
+          </div>
+        <% end %>
+      <% else %>
+        <%= content %>
+      <% end %>
+    </section>
+
+  <% end %>
+<% end %>

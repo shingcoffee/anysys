@@ -19,7 +19,7 @@ class Page < ApplicationRecord
                       snapshot: :configuration,
                       customer_head_reflection: :page_customer_heads
 
-  after_find :reload_definition_from_head!
+  lazy_definition_attributes :configuration
 
   belongs_to :entity_version, optional: true
 
@@ -35,12 +35,13 @@ class Page < ApplicationRecord
   # Populate the virtual configuration from the current head content, clearing
   # this model's own parsed-config memo so a reload re-parses fresh.
   def reload_definition_from_head!
+    clear_pending_definition_hydration!
     payload = resolved_current_version&.content&.payload
     if payload.present?
       self.configuration = payload
       remove_instance_variable(:@configuration_json_parsed) if instance_variable_defined?(:@configuration_json_parsed)
     end
-    clear_changes_information if persisted?
+    clear_attribute_changes(lazy_definition_attribute_names) if persisted?
     self
   end
 

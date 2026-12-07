@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Breadcrumbs for Constants / Entities / Flowcharts / Pages.
+# Breadcrumbs for Constants / Entities / Flowcharts / Journeys / Pages.
 #
 # Tenant maintenance and platform Shared Resources remount the same controllers
 # and views. Named path helpers rewrite under Current.shared_resources_mode, so
@@ -10,6 +10,7 @@ module DefinitionResourceHelper
     constants:  :admin_maintenance_constants_path,
     entities:   :admin_maintenance_entities_path,
     flowcharts: :admin_maintenance_flowcharts_path,
+    journeys:   :admin_maintenance_journeys_path,
     pages:      :admin_maintenance_pages_path
   }.freeze
 

@@ -10,7 +10,7 @@ module Admin
       before_action :find_journey
 
       def create
-        result = Journeys::Activities::Launch.call(journey: @journey)
+        result = ::Journeys::Activities::Launch.call(journey: @journey)
         if result.ok
           redirect_to_journey(notice: t("journeys.admin.flash.launched"))
         else

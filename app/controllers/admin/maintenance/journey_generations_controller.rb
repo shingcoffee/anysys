@@ -22,7 +22,7 @@ module Admin
 
       def create
         domain = EntityDomain.for_customer(current_customer_id).find(params[:domain_id])
-        result = Journeys::Activities::Generate.call(customer: current_customer, domain_id: domain.id, candidate_key: params[:candidate])
+        result = ::Journeys::Activities::Generate.call(customer: current_customer, domain_id: domain.id, candidate_key: params[:candidate])
         if result.ok
           redirect_to edit_admin_maintenance_journey_path(current_customer_id, result.journey), notice: t("journeys.admin.flash.generated")
         else

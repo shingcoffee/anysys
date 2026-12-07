@@ -115,6 +115,7 @@ RSpec.describe Pages::FormHealth do
       student.save!(validate: false)
       form(launched: true, built: Entity.find(student.id).current_version, process: false)
     end
+    pages = Page.where(id: pages.map(&:id)).includes(current_version: :content).to_a
     count = ->(list) do
       queries = 0
       callback = ->(*, payload) { queries += 1 unless payload[:name].in?(%w[SCHEMA TRANSACTION]) }

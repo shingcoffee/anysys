@@ -1,0 +1,120 @@
+<%= render Admin::Maintenance::DomainWorkspace::RecordsPanelComponent.new(
+      source: self, current_tab: :flowcharts, records: current ? filtered_items : [],
+      heading_id: "domain-flowcharts-title", search_id: "flowchart-domains-search",
+      search_label: t("maint_core.domain_workspace.flowcharts.search_label", name: current ? title(current) : ""),
+      search_placeholder: t("maint_core.flowcharts.index.search_placeholder"),
+      hidden: { domain_id: (key(current) if current), status: status },
+      filters: status_filters, filter_aria: t("common.labels.status"),
+      section_role: "domain-flowcharts",
+      no_matches_title: t("maint_core.domain_workspace.flowcharts.no_matches"),
+      records_empty_title: t("maint_core.domain_workspace.flowcharts.empty_domain"),
+      records_empty_hint: t("maint_core.domain_workspace.flowcharts.empty_hint"),
+      empty_action_path: new_flowchart_path, empty_action_text: t("maint_core.flowcharts.index.new_flowchart")
+    ) do |panel| %>
+  <% panel.with_header_actions do %>
+    <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+      <%= link_to new_flowchart_path, class: "btn btn-primary min-h-9 justify-center gap-1.5 px-3 text-[13px]", data: { turbo_frame: "_top" } do %>
+        <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminPageComponent::ICONS[:plus] %>"/>
+        </svg>
+        <%= t("maint_core.flowcharts.index.new_flowchart") %>
+      <% end %>
+    </div>
+  <% end %>
+
+  <table class="block w-full text-sm @4xl/records:table @4xl/records:table-fixed">
+    <caption class="sr-only"><%= t("maint_core.nav.flowcharts") %></caption>
+    <thead class="table-header hidden @4xl/records:table-header-group">
+      <tr>
+        <th scope="col" class="px-4 py-3 text-left font-semibold"><%= t("maint_core.domain_workspace.flowcharts.columns.flowchart") %></th>
+        <th scope="col" class="w-48 px-4 py-3 text-left font-semibold"><%= t("maint_core.domain_workspace.flowcharts.used_by") %></th>
+        <th scope="col" class="w-24 px-4 py-3 text-right font-semibold"><%= t("common.labels.elements") %></th>
+        <th scope="col" class="w-28 px-4 py-3 text-left font-semibold"><%= t("common.labels.status") %></th>
+        <th scope="col" class="hidden w-24 px-4 py-3 text-left font-semibold @6xl/records:table-cell"><%= t("maint_core.entity_domains.index.columns.version") %></th>
+        <th scope="col" class="hidden w-36 px-4 py-3 text-left font-semibold @6xl/records:table-cell"><%= t("common.labels.updated_at") %></th>
+        <th scope="col" class="w-28 px-4 py-3"><span class="sr-only"><%= t("common.labels.actions") %></span></th>
+      </tr>
+    </thead>
+    <tbody class="block @4xl/records:table-row-group">
+      <% filtered_items.each do |item| %>
+        <% flowchart = item.flowchart %>
+        <% variant, status_label = status_badge(flowchart) %>
+        <tr class="flex items-start gap-3 border-t border-border-subtle px-4 py-3 transition-base first:border-t-0 hover:bg-surface-hover/50 @4xl/records:table-row @4xl/records:p-0" data-flowchart-id="<%= flowchart.id %>">
+          <td class="min-w-0 flex-1 @4xl/records:table-cell @4xl/records:px-4 @4xl/records:py-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-purple-100 text-purple-700" aria-hidden="true">
+                <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="<%= AdminTableComponent::LEADING_ICONS[:code] %>"/>
+                </svg>
+              </span>
+              <span class="min-w-0">
+                <span class="flex min-w-0 flex-wrap items-center gap-2">
+                  <%= link_to flowchart.name, flowchart_path(flowchart), class: "min-w-0 truncate font-medium text-text-primary hover:underline", data: { turbo_frame: "_top" } %>
+                  <% if flowchart.shared? %>
+                    <%= render BadgeComponent.new(variant: :default, size: :sm, class: "shrink-0") do %><%= t("common.labels.shared") %><% end %>
+                  <% end %>
+                  <% if multi_domain?(item) %>
+                    <%= render BadgeComponent.new(variant: :info, size: :sm, class: "shrink-0") do %><%= t("maint_core.domain_workspace.flowcharts.used_in_domains", count: item.domain_count) %><% end %>
+                  <% end %>
+                </span>
+                <% if subtitle(flowchart) %>
+                  <span class="block truncate text-xs text-text-muted"><%= subtitle(flowchart) %></span>
+                <% end %>
+                <span class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-text-muted @4xl/records:hidden">
+                  <%= render BadgeComponent.new(variant: variant, size: :sm) do %><%= status_label %><% end %>
+                  <span class="tabular-nums"><%= t("maint_core.domain_workspace.flowcharts.mobile_meta", elements: t("common.labels.elements"), count: elements_count(flowchart), version: version_label(flowchart)) %></span>
+                </span>
+                <span class="mt-1.5 flex flex-col gap-0.5 text-xs text-text-secondary @4xl/records:hidden">
+                  <% bound = used_by_pages(item) %>
+                  <% if bound.empty? %>
+                    <span class="text-text-muted"><%= t("maint_core.domain_workspace.flowcharts.not_bound") %></span>
+                  <% else %>
+                    <% used_by_visible(item).each do |page| %>
+                      <%= link_to page.name, page_path(page.id), class: "truncate hover:underline", data: { turbo_frame: "_top" } %>
+                    <% end %>
+                    <% if used_by_rest(item).positive? %>
+                      <span class="text-xs text-text-muted"><%= t("maint_core.domain_workspace.flowcharts.more", count: used_by_rest(item)) %></span>
+                    <% end %>
+                  <% end %>
+                </span>
+              </span>
+            </div>
+          </td>
+          <td class="hidden px-4 py-3 text-text-secondary @4xl/records:table-cell">
+            <% bound = used_by_pages(item) %>
+            <% if bound.empty? %>
+              <span class="text-text-muted"><%= t("maint_core.domain_workspace.flowcharts.not_bound") %></span>
+            <% else %>
+              <span class="flex flex-col gap-0.5">
+                <% used_by_visible(item).each do |page| %>
+                  <%= link_to page.name, page_path(page.id), class: "truncate hover:underline", data: { turbo_frame: "_top" } %>
+                <% end %>
+                <% if used_by_rest(item).positive? %>
+                  <span class="text-xs text-text-muted"><%= t("maint_core.domain_workspace.flowcharts.more", count: used_by_rest(item)) %></span>
+                <% end %>
+              </span>
+            <% end %>
+          </td>
+          <td class="hidden px-4 py-3 text-right tabular-nums text-text-secondary @4xl/records:table-cell"><%= elements_count(flowchart) %></td>
+          <td class="hidden px-4 py-3 @4xl/records:table-cell">
+            <%= render BadgeComponent.new(variant: variant, size: :sm) do %><%= status_label %><% end %>
+          </td>
+          <td class="hidden px-4 py-3 tabular-nums text-text-secondary @6xl/records:table-cell"><%= version_label(flowchart) %></td>
+          <td class="hidden px-4 py-3 text-text-secondary @6xl/records:table-cell">
+            <time datetime="<%= flowchart.updated_at.iso8601 %>" title="<%= updated_exact(flowchart) %>" class="whitespace-nowrap"><%= updated_text(flowchart) %></time>
+          </td>
+          <td class="shrink-0 @4xl/records:table-cell @4xl/records:px-4 @4xl/records:py-3">
+            <div class="flex items-center justify-end gap-1">
+              <% if editable?(flowchart) %>
+                <%= link_to t("common.actions.edit"), edit_flowchart_path(flowchart),
+                            class: "btn btn-ghost min-h-8 px-2.5 py-1 text-[13px]", data: { turbo_frame: "_top" },
+                            aria: { label: t("maint_core.entity_domains.index.edit_label", name: flowchart.name) } %>
+              <% end %>
+              <%= render Admin::Maintenance::Entities::ActionMenuComponent.new(items: flowchart_menu(flowchart)) %>
+            </div>
+          </td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+<% end %>
