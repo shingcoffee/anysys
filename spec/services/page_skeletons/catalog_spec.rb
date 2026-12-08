@@ -33,6 +33,17 @@ RSpec.describe PageSkeletons::Catalog do
     expect(described_class.skeleton_options(keep: "missing")).to eq([[live.display_name, live.key]])
   end
 
+  it "returns active skeleton records as skeleton_choices, appending a stored archived key" do
+    second = create(:page_skeleton, key: "choice_second", position: 2)
+    first = create(:page_skeleton, key: "choice_first", position: 1)
+    old = create(:page_skeleton, key: "choice_old", archived: true)
+
+    expect(described_class.skeleton_choices).to eq([first, second])
+    expect(described_class.skeleton_choices(keep: old.key)).to eq([first, second, old])
+    expect(described_class.skeleton_choices(keep: first.key)).to eq([first, second])
+    expect(described_class.skeleton_choices(keep: "missing")).to eq([first, second])
+  end
+
   it "keeps page_skeletons locale keys and interpolations in parity" do
     english = YAML.safe_load_file(Rails.root.join("config/locales/page_skeletons.en.yml")).fetch("en").fetch("page_skeletons")
     chinese = YAML.safe_load_file(Rails.root.join("config/locales/page_skeletons.zh-CN.yml")).fetch("zh-CN").fetch("page_skeletons")

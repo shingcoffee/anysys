@@ -42,6 +42,7 @@ module Platform
       @frames = ["auto", *PageSkeletons::KEYS]
       @frame = @frames.include?(params[:frame].to_s) ? params[:frame].to_s : @skeleton.frame
       @layout = PageSkeletons::PreviewLayout.call(skeleton: @skeleton, frame: @frame)
+      @embed = params[:embed] == "1"
       render layout: "page_skeleton"
     end
 
@@ -73,12 +74,12 @@ module Platform
       permitted.to_h
     end
 
+    # The gallery applies the category itself so every category chip can count.
     def filtered_skeletons
       scope = PageSkeleton.order(:position, :id)
       scope = scope.where(archived: false) unless @show_archived
-      scope = scope.where(category: @category) if @category.present?
       scope = apply_query(scope) if @query.present?
-      scope
+      scope.to_a
     end
 
     def apply_query(scope)

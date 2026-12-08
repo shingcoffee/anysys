@@ -1,59 +1,65 @@
-<div data-page-skeleton="document" data-page-skeleton-shell="<%= shell %>" class="min-w-0">
-  <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
-
-  <div class="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-    <div class="flex min-w-0 items-center gap-4">
-      <span class="inline-flex size-14 shrink-0 items-center justify-center rounded-2xl text-lg font-semibold text-white shadow-md ring-1 ring-inset ring-white/20 <%= palette.icon_tile_on_brand %>"><%= initials %></span>
-      <div class="min-w-0">
-        <% if eyebrow.present? %>
-          <p class="min-w-0 break-words text-[11px] font-semibold uppercase tracking-[0.16em] <%= palette.eyebrow %>"><%= eyebrow %></p>
-        <% end %>
-        <h1 class="<%= eyebrow.present? ? 'mt-0.5' : '' %> <%= title_classes %> text-2xl font-semibold tracking-tight <%= chrome_text %>"><%= title %></h1>
-        <% if subtitle.present? %>
-          <p class="mt-0.5 min-w-0 break-words text-sm <%= chrome_muted %>"><%= subtitle %></p>
-        <% end %>
-        <% intro_items.each do |type, text| %>
-          <p class="<%= type == 'heading' ? "mt-2 min-w-0 break-words text-sm font-medium #{chrome_text}" : "mt-0.5 min-w-0 break-words text-sm #{chrome_muted}" %>"><%= text %></p>
-        <% end %>
-      </div>
-    </div>
-  </div>
-
-  <% if highlights.any? %>
-    <div class="mt-6 min-w-0">
-      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette) %>
-    </div>
+<div class="relative isolate min-w-0 <%= public_shell? ? 'min-h-screen overflow-x-clip' : '' %>" data-page-skeleton="document" data-page-skeleton-shell="<%= shell %>">
+  <% if public_shell? %>
+    <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-72 <%= palette.form_glow %>"></div>
   <% end %>
 
-  <div class="mt-8 grid min-w-0 items-start gap-6 lg:grid-cols-12">
-    <% if show_summary? %>
-      <section class="min-w-0 overflow-hidden rounded-2xl bg-white ring-1 ring-neutral-900/[0.06] <%= summary_column_classes %>" aria-label="<%= t("comp_page_skeletons.document.summary") %>">
-        <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
-          <h2 class="min-w-0 break-words text-sm font-semibold text-slate-900"><%= t("comp_page_skeletons.document.summary") %></h2>
-          <p class="shrink-0 text-xs text-slate-400"><%= t("comp_page_skeletons.document.read_only") %></p>
-        </div>
-        <dl class="divide-y divide-slate-100">
-          <% summary_rows.each do |label, value| %>
-            <div class="grid min-w-0 grid-cols-1 gap-1 px-5 py-4 sm:grid-cols-3 sm:gap-4 sm:px-6">
-              <dt class="min-w-0 break-words text-sm text-slate-500"><%= label %></dt>
-              <dd class="min-w-0 break-words text-sm font-medium text-slate-900 sm:col-span-2"><%= value %></dd>
-            </div>
+  <div class="relative mx-auto w-full min-w-0 max-w-6xl <%= public_shell? ? 'px-4 pb-16 pt-8 sm:px-6 sm:pt-10 lg:px-8' : '' %>">
+    <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+
+    <div class="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex min-w-0 items-center gap-4">
+        <span class="inline-flex size-12 shrink-0 items-center justify-center rounded-xl text-base font-semibold text-white shadow-md ring-1 ring-inset ring-white/20 <%= palette.icon_tile_on_brand %>"><%= initials %></span>
+        <div class="min-w-0">
+          <% if eyebrow.present? %>
+            <p class="min-w-0 break-words text-[11px] font-semibold uppercase tracking-[0.16em] <%= palette.eyebrow %>"><%= eyebrow %></p>
           <% end %>
-        </dl>
-      </section>
+          <h1 class="<%= eyebrow.present? ? 'mt-0.5' : '' %> <%= title_classes %> text-2xl font-semibold tracking-tight <%= chrome_text %>"><%= title %></h1>
+          <% if subtitle.present? %>
+            <p class="mt-0.5 min-w-0 break-words text-sm <%= chrome_muted %>"><%= subtitle %></p>
+          <% end %>
+          <% intro_items.each do |type, text| %>
+            <p class="<%= type == 'heading' ? "mt-2 min-w-0 break-words text-sm font-medium #{chrome_text}" : "mt-0.5 min-w-0 break-words text-sm #{chrome_muted}" %>"><%= text %></p>
+          <% end %>
+        </div>
+      </div>
+    </div>
+
+    <% if highlights.any? %>
+      <div class="mt-6 min-w-0">
+        <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, dark: dark_chrome?) %>
+      </div>
     <% end %>
 
-    <div class="<%= form_card_classes %> <%= form_column_classes %> <%= form_width_class %> <%= form_body_classes %>">
-      <% if success? %>
-        <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
-      <% else %>
-        <%= content %>
-        <% if note.present? %>
-          <div class="mt-5 rounded-xl px-3.5 py-3 text-xs leading-relaxed ring-1 ring-slate-200 <%= palette.soft_bg %> <%= palette.soft_text %>">
-            <span class="min-w-0 break-words"><%= note %></span>
+    <div class="mt-8 grid min-w-0 items-start gap-6 lg:grid-cols-12">
+      <% if show_summary? %>
+        <section class="min-w-0 overflow-hidden rounded-2xl bg-white ring-1 ring-neutral-900/[0.06] <%= summary_column_classes %>" aria-label="<%= t("comp_page_skeletons.document.summary") %>">
+          <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
+            <h2 class="min-w-0 break-words text-sm font-semibold text-slate-900"><%= t("comp_page_skeletons.document.summary") %></h2>
+            <p class="shrink-0 text-xs text-slate-400"><%= t("comp_page_skeletons.document.read_only") %></p>
           </div>
-        <% end %>
+          <dl class="divide-y divide-slate-100">
+            <% summary_rows.each do |label, value| %>
+              <div class="grid min-w-0 grid-cols-1 gap-1 px-5 py-4 sm:grid-cols-3 sm:gap-4 sm:px-6">
+                <dt class="min-w-0 break-words text-sm text-slate-500"><%= label %></dt>
+                <dd class="min-w-0 break-words text-sm font-medium text-slate-900 sm:col-span-2"><%= value %></dd>
+              </div>
+            <% end %>
+          </dl>
+        </section>
       <% end %>
+
+      <div class="<%= form_card_classes %> <%= form_column_classes %> <%= form_width_class %> <%= form_body_classes %>">
+        <% if success? %>
+          <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+        <% else %>
+          <%= content %>
+          <% if note.present? %>
+            <div class="mt-5 rounded-xl px-3.5 py-3 text-xs leading-relaxed ring-1 ring-slate-200 <%= palette.soft_bg %> <%= palette.soft_text %>">
+              <span class="min-w-0 break-words"><%= note %></span>
+            </div>
+          <% end %>
+        <% end %>
+      </div>
     </div>
   </div>
 </div>

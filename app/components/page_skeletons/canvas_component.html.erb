@@ -32,7 +32,7 @@
     </div>
 
     <% if highlights.any? %>
-      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, variant: :strip) %>
+      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, variant: :strip, dark: dark_chrome?) %>
     <% end %>
 
     <div class="mt-8 <%= card_classes %> <%= form_body_classes %>">

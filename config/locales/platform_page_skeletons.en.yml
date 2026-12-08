@@ -35,6 +35,8 @@ en:
       archived: "%{name} (archived)"
     gallery:
       source: "Source: %{style}"
+      swatches: "Backdrop and accent"
+      empty_filtered: "No skeletons match these filters. Try another category or search."
     form:
       details: "Details"
       tokens: "Tokens"
@@ -49,6 +51,11 @@ en:
       archived: "Archived"
       create: "Create skeleton"
       source_style: "Source style: %{style}"
+      archived_hint: "Hidden from pickers. Pages that still name it fall back to their own theme."
+      look: "Current look"
+      look_hint: "Shows the preferred layout with the last saved tokens."
+      source: "Source"
+      open_preview: "Open full preview"
     preview:
       back_index: "Back to catalog"
       back_edit: "Edit"
@@ -99,6 +106,16 @@ en:
       label: "Page skeleton"
       none: "None — use each page's own theme"
       hint: "Applies this style to the domain's public and member form pages. A page can still override it."
+      picker:
+        preview: "Live preview"
+        device: "Preview device"
+        desktop: "Desktop"
+        mobile: "Mobile"
+        frame_title: "Preview of %{name}"
+        loading: "Loading preview…"
+        none_title: "No page skeleton"
+        none_description: "Pages keep their own theme. Pick a skeleton to see how they will look."
+        no_results: "No skeletons match your search."
     settings:
       label: "Skeleton"
       follow_domain: "Follow domain default"

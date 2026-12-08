@@ -5,16 +5,21 @@ module Websites
     # Owner toolbar above a full-size catalog preview: back, entry name, page
     # switcher (skeletons) and edit.
     class CatalogPreviewBarComponent < ApplicationComponent
-      def initialize(name:, pages:, current_slug:, edit_path:, back_path:, page_path: nil)
+      def initialize(name:, pages:, current_slug:, edit_path:, back_path:, page_path: nil, switcher_label: nil)
         @name = name
         @pages = Array(pages)
         @current_slug = current_slug.to_s
         @edit_path = edit_path
         @back_path = back_path
         @page_path = page_path
+        @switcher_label = switcher_label
       end
 
       attr_reader :name, :pages, :edit_path, :back_path
+
+      def switcher_label
+        @switcher_label.presence || t("website.platform.preview.pages")
+      end
 
       def page_switcher?
         @page_path.respond_to?(:call) && pages.size > 1

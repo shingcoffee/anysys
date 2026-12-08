@@ -2,18 +2,26 @@
 
 module PageSkeletons
   module Admin
+    # Full-size owner preview: the website catalog preview bar (frames as the
+    # switcher) above the live frame around the sample form. +embed+ drops
+    # the bar so pickers can show the bare page in an iframe.
     class PreviewComponent < ApplicationComponent
       PreviewPage = Struct.new(:configuration_json, :name, keyword_init: true)
 
-      def initialize(skeleton:, layout:, frame:, frames:, customer_id:)
+      def initialize(skeleton:, layout:, frame:, frames:, customer_id:, embed: false)
         @skeleton = skeleton
         @layout = layout
         @frame = frame.to_s.presence || skeleton.frame.to_s
         @frames = Array(frames)
         @customer_id = customer_id
+        @embed = embed
       end
 
       attr_reader :skeleton, :layout, :frame, :frames, :customer_id
+
+      def embed?
+        @embed
+      end
 
       def index_path
         helpers.admin_maintenance_platform_page_skeletons_path(customer_id)
@@ -27,16 +35,15 @@ module PageSkeletons
         helpers.preview_admin_maintenance_platform_page_skeleton_path(customer_id, skeleton.key, frame: frame_key)
       end
 
-      def frame_items
+      def frame_pages
         frames.map do |item|
-          key = item.is_a?(Array) ? item.last.to_s : item.to_s
-          label = if item.is_a?(Array)
-            item.first
-          else
-            I18n.t("page_skeletons.catalog.#{key}.name", default: key)
-          end
-          { key: key, label: label, current: key == frame }
+          key = item.to_s
+          { "title" => I18n.t("page_skeletons.catalog.#{key}.name", default: key), "slug" => key }
         end
+      end
+
+      def frame_path
+        ->(key) { preview_path(key) }
       end
 
       def preview_page

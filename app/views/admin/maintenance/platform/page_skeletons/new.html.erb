@@ -4,8 +4,8 @@
         { label: t("platform_page_skeletons.breadcrumbs.page_skeletons"), path: admin_maintenance_platform_page_skeletons_path(current_customer_id) },
         { label: t("platform_page_skeletons.new.title") }
       ],
-      title: t("platform_page_skeletons.new.title"),
-      description: t("platform_page_skeletons.new.description")
+      title: t("platform_page_skeletons.index.title"),
+      description: t("platform_page_skeletons.index.description")
     ) do %>
   <%= render PageSkeletons::Admin::FormComponent.new(
         skeleton: @skeleton,

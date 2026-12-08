@@ -138,6 +138,11 @@ module PageSkeletons
       skin.chrome_muted
     end
 
+    # Public chrome painted straight onto a dark backdrop (not inside a card).
+    def dark_chrome?
+      public_shell? && skin.dark?
+    end
+
     def title_classes
       "min-w-0 break-words [overflow-wrap:anywhere]"
     end

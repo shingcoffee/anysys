@@ -26,10 +26,10 @@
     <% end %>
 
     <% if highlights.any? %>
-      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette) %>
+      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, dark: dark_chrome?) %>
     <% end %>
 
-    <div class="mt-10 min-w-0 <%= form_body_classes %>">
+    <div class="mt-10 min-w-0 <%= form_body_classes %> <%= form_surface_classes %> <%= prose_classes %>">
       <% if success? %>
         <div class="rounded-2xl bg-white p-6 shadow-float ring-1 ring-stone-200/80 sm:p-9">
           <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>

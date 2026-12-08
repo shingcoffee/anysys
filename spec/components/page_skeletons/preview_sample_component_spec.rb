@@ -15,4 +15,14 @@ RSpec.describe PageSkeletons::PreviewSampleComponent, type: :component do
     expect(page).to have_text(I18n.t("platform_page_skeletons.preview.sample.fields.city"))
     expect(page).to have_text(I18n.t("platform_page_skeletons.preview.sample.fields.attachment"))
   end
+
+
+  it "keeps only the first fields in compact mode" do
+    render_inline(described_class.new(theme: {}, compact: true))
+    expect(page).to have_field(I18n.t("platform_page_skeletons.preview.sample.fields.full_name"))
+    expect(page).to have_select(I18n.t("platform_page_skeletons.preview.sample.fields.role"))
+    expect(page).to have_text(I18n.t("platform_page_skeletons.preview.sample.fields.plan"))
+    expect(page).not_to have_field(I18n.t("platform_page_skeletons.preview.sample.fields.notes"))
+    expect(page).not_to have_text(I18n.t("platform_page_skeletons.preview.sample.fields.attachment"))
+  end
 end

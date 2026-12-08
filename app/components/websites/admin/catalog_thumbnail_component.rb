@@ -3,16 +3,18 @@
 module Websites
   module Admin
     # Live scaled page preview inside a browser-window frame. Only the first
-    # few sections render so a large catalog stays cheap.
+    # few sections render so a large catalog stays cheap. A block replaces the
+    # section render, so other catalogs (page skeletons) reuse the same frame.
     class CatalogThumbnailComponent < ApplicationComponent
       SECTION_LIMIT = 3
       FRAME_CLASS = "aspect-[4/5] md:aspect-[16/10]"
 
-      def initialize(sections:, theme:, page_component_class: nil, frame_class: FRAME_CLASS)
+      def initialize(sections: [], theme: nil, page_component_class: nil, frame_class: FRAME_CLASS, dark: nil)
         @sections = Array(sections)
         @theme = theme
         @page_component_class = page_component_class
         @frame_class = frame_class
+        @dark = dark
       end
 
       attr_reader :theme, :frame_class
@@ -37,10 +39,18 @@ module Websites
         I18n.t("website.sections.#{type}.name")
       end
 
+      def dark?
+        @dark.nil? ? theme&.dark? : @dark
+      end
+
+      def stage_class
+        theme&.body_class
+      end
+
       # The window crops a full page render, so tall heroes get sliced. Fading
       # the bottom edge to the preview background makes the cut read as depth.
       def fade_class
-        theme.dark? ? "from-neutral-950 to-transparent" : "from-white to-transparent"
+        dark? ? "from-neutral-950 to-transparent" : "from-white to-transparent"
       end
 
       private

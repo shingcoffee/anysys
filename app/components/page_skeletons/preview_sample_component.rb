@@ -2,12 +2,18 @@
 
 module PageSkeletons
   # Realistic sample fields so an owner can preview tokens on real inputs.
+  # +compact+ keeps the first few fields for catalog thumbnails.
   class PreviewSampleComponent < ApplicationComponent
-    def initialize(theme: {})
+    def initialize(theme: {}, compact: false)
       @theme = theme.is_a?(Hash) ? theme.stringify_keys : {}
+      @compact = compact
     end
 
     attr_reader :theme
+
+    def compact?
+      @compact
+    end
 
     def field(name)
       t("platform_page_skeletons.preview.sample.fields.#{name}")

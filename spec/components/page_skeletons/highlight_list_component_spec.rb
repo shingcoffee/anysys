@@ -39,4 +39,19 @@ RSpec.describe PageSkeletons::HighlightListComponent, type: :component do
     expect(rendered_content).to include("sm:grid-cols-2")
     expect(rendered_content).to include("xl:grid-cols-4")
   end
+
+
+  it "switches list text and icon tiles to light tones on a dark backdrop" do
+    render_inline(described_class.new(highlights: highlights, palette: palette, dark: true))
+    expect(page).to have_css("p.text-slate-100", text: "Search")
+    expect(page).to have_css("p.text-slate-400", text: "Find records.")
+    expect(page).to have_css("span.bg-white\\/10")
+    expect(page).not_to have_css(".text-slate-900")
+  end
+
+  it "keeps chips unchanged when dark is requested" do
+    render_inline(described_class.new(highlights: highlights, palette: palette, variant: :chips, dark: true))
+    expect(page).to have_css("li", text: "Search")
+    expect(page).not_to have_css(".text-slate-100")
+  end
 end

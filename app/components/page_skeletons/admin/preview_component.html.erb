@@ -1,26 +1,15 @@
-<div class="flex min-h-screen min-w-0 flex-col">
-  <header class="sticky top-0 z-30 border-b border-border-subtle bg-surface/95 backdrop-blur">
-    <div class="flex min-w-0 flex-col gap-3 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <%= render ButtonComponent.new(variant: :ghost, size: :sm, tag: :a, href: index_path) do %>
-          <%= t("platform_page_skeletons.preview.back_index") %>
-        <% end %>
-        <%= render ButtonComponent.new(variant: :secondary, size: :sm, tag: :a, href: edit_path) do %>
-          <%= t("platform_page_skeletons.preview.back_edit") %>
-        <% end %>
-        <h1 class="min-w-0 break-words text-sm font-semibold text-text-primary"><%= skeleton.display_name %></h1>
-      </div>
-      <nav class="flex min-w-0 flex-wrap items-center gap-1.5" aria-label="<%= t("platform_page_skeletons.preview.frames") %>">
-        <% frame_items.each do |item| %>
-          <%= link_to preview_path(item[:key]),
-                class: item[:current] ? "inline-flex h-8 items-center rounded-full bg-accent px-3 text-xs font-semibold text-white" : "inline-flex h-8 items-center rounded-full bg-surface px-3 text-xs font-medium text-text-secondary ring-1 ring-inset ring-border-subtle hover:bg-surface-hover",
-                aria: { current: (item[:current] ? "page" : nil) } do %>
-            <%= item[:label] %>
-          <% end %>
-        <% end %>
-      </nav>
-    </div>
-  </header>
+<div class="flex min-h-screen min-w-0 flex-col" data-page-skeleton-preview="true">
+  <% unless embed? %>
+    <%= render Websites::Admin::CatalogPreviewBarComponent.new(
+          name: skeleton.display_name,
+          pages: frame_pages,
+          current_slug: frame,
+          edit_path: edit_path,
+          back_path: index_path,
+          page_path: frame_path,
+          switcher_label: t("platform_page_skeletons.preview.frames")
+        ) %>
+  <% end %>
 
   <div class="min-w-0 flex-1">
     <%= render PageSkeletons::FrameComponent.new(

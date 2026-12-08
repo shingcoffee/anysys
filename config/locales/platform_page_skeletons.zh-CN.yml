@@ -35,6 +35,8 @@ zh-CN:
       archived: "%{name}（已归档）"
     gallery:
       source: "来源：%{style}"
+      swatches: "背景与强调色"
+      empty_filtered: "没有符合筛选条件的骨架。请换个分类或关键词。"
     form:
       details: "基本信息"
       tokens: "令牌"
@@ -49,6 +51,11 @@ zh-CN:
       archived: "已归档"
       create: "创建骨架"
       source_style: "来源风格：%{style}"
+      archived_hint: "不再出现在选择列表中。仍引用它的页面将改用自身主题。"
+      look: "当前效果"
+      look_hint: "以首选布局展示最近一次保存的令牌。"
+      source: "来源"
+      open_preview: "打开完整预览"
     preview:
       back_index: "返回目录"
       back_edit: "编辑"
@@ -99,6 +106,16 @@ zh-CN:
       label: "页面骨架"
       none: "无 — 使用各页面自身主题"
       hint: "将该风格应用到本业务域的公开与会员表单页。页面仍可单独覆盖。"
+      picker:
+        preview: "实时预览"
+        device: "预览设备"
+        desktop: "桌面端"
+        mobile: "移动端"
+        frame_title: "%{name} 预览"
+        loading: "正在加载预览…"
+        none_title: "未选择页面骨架"
+        none_description: "页面沿用各自主题。选择骨架即可预览实际效果。"
+        no_results: "没有匹配的骨架。"
     settings:
       label: "骨架"
       follow_domain: "跟随业务域默认"

@@ -43,4 +43,20 @@ RSpec.describe PageSkeletons::EditorialComponent, type: :component do
     expect(page).to have_css("[data-page-skeleton-success]")
     expect(page).not_to have_css("p#policy")
   end
+
+
+  it "scopes long-form styling to the form body so the header and highlights keep their type" do
+    render_editorial
+    expect(page).not_to have_css("article[class*='[&_p]']")
+    expect(page).to have_css("article > div[class*='[&_p]:mt-4']", text: "Reading copy.")
+  end
+
+  it "puts the form on a light card only for dark backdrops" do
+    render_editorial
+    expect(page).not_to have_css("article > div.bg-white", text: "Reading copy.")
+
+    render_editorial(style: build_style(backdrop: "midnight"))
+    expect(page).to have_css("article > div.bg-white.text-slate-900", text: "Reading copy.")
+    expect(page).to have_css("p.text-slate-100", text: "Find records")
+  end
 end

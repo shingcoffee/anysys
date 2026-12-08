@@ -27,7 +27,7 @@
       <% if show_aside? %>
         <aside class="min-w-0 space-y-4 lg:order-last lg:col-span-4 lg:sticky lg:top-6" data-page-skeleton-sidebar-aside>
           <% if highlights.any? %>
-            <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, collapse_below_lg: true) %>
+            <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, collapse_below_lg: true, dark: dark_chrome?) %>
           <% end %>
           <%= render PageSkeletons::FormSummaryComponent.new(layout: layout, palette: palette, tone: :light) %>
           <% if !success? && note.present? %>

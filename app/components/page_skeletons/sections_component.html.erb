@@ -24,7 +24,7 @@
     </header>
 
     <% if highlights.any? %>
-      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette) %>
+      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, dark: dark_chrome?) %>
     <% end %>
 
     <% if show_section_index? %>

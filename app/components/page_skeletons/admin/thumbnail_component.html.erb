@@ -1,0 +1,5 @@
+<%= render Websites::Admin::CatalogThumbnailComponent.new(frame_class: frame_class, dark: dark?) do %>
+  <%= render PageSkeletons::FrameComponent.new(layout: layout, page: preview_page, shell: :public, brand_name: brand_name) do %>
+    <%= render PageSkeletons::PreviewSampleComponent.new(theme: theme, compact: true) %>
+  <% end %>
+<% end %>

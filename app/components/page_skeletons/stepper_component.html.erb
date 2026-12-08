@@ -24,7 +24,9 @@
     </header>
 
     <% if highlights.any? && !show_rail? %>
-      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette) %>
+      <div class="-mt-4 mb-10 min-w-0">
+        <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, variant: :strip, dark: dark_chrome?) %>
+      </div>
     <% end %>
 
     <div class="<%= show_rail? ? 'grid min-w-0 items-start gap-8 lg:grid-cols-[16.5rem_minmax(0,1fr)] lg:gap-12' : 'min-w-0' %>">

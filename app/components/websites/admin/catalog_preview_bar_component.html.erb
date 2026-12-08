@@ -9,7 +9,7 @@
       <span class="truncate text-sm font-semibold"><%= name %></span>
     </div>
     <% if page_switcher? %>
-      <nav class="order-last -mx-1 flex w-full min-w-0 gap-1 overflow-x-auto px-1 [scrollbar-width:none] md:order-none md:mx-0 md:w-auto md:flex-1 md:justify-center" aria-label="<%= t("website.platform.preview.pages") %>">
+      <nav class="order-last -mx-1 flex w-full min-w-0 gap-1 overflow-x-auto px-1 [scrollbar-width:none] md:order-none md:mx-0 md:w-auto md:flex-1 md:justify-center" aria-label="<%= switcher_label %>">
         <% pages.each do |page| %>
           <a href="<%= page_href(page) %>" class="<%= page_link_class(page) %>" <% if current?(page) %>aria-current="page"<% end %>><%= page["title"] %></a>
         <% end %>

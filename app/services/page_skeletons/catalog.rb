@@ -24,6 +24,16 @@ module PageSkeletons
       options + [[I18n.t("platform_page_skeletons.options.archived", name: kept.display_name), kept.key]]
     end
 
+    # Records behind +skeleton_options+, for pickers that render each look.
+    def skeleton_choices(keep: nil)
+      return [] unless PageSkeleton.table_exists?
+
+      choices = PageSkeleton.active.to_a
+      return choices if keep.blank? || choices.any? { |row| row.key == keep.to_s }
+
+      choices + PageSkeleton.where(key: keep.to_s).to_a
+    end
+
     def icon_options
       ICONS.map { |icon| [I18n.t("page_skeletons.icons.#{icon}"), icon] }
     end

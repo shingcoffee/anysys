@@ -1,26 +1,42 @@
-<div class="mx-auto max-w-3xl min-w-0">
+<div class="flex min-w-0 flex-col gap-5" data-page-skeleton-editor="true">
+  <%= render Websites::Admin::CatalogEditorHeaderComponent.new(
+        title: heading,
+        description: heading_description,
+        back_path: index_path
+      ) do |header| %>
+    <% header.with_actions do %>
+      <div class="flex flex-wrap items-center gap-2">
+        <% if preview_path %>
+          <%= render ButtonComponent.new(variant: :secondary, size: :sm, tag: :a, href: preview_path, target: "_blank", rel: "noopener") do %>
+            <%= t("platform_page_skeletons.actions.preview") %>
+          <% end %>
+        <% end %>
+        <%= render ButtonComponent.new(variant: :primary, size: :sm, tag: :button, type: :submit, form: form_id) do %>
+          <%= submit_label %>
+        <% end %>
+      </div>
+    <% end %>
+  <% end %>
+
   <% if alert_messages.any? %>
-    <div class="mb-5" role="alert">
+    <div role="alert">
       <%= render AlertComponent.new(message: safe_join(alert_messages.map { |message| tag.span(message, class: "block") }), type: :error) %>
     </div>
   <% end %>
 
-  <%= form_with model: skeleton, url: form_url, method: form_method, scope: :page_skeleton, class: "flex flex-col gap-5" do |f| %>
-    <section class="card overflow-hidden">
-      <header class="border-b border-border-subtle px-6 py-4">
-        <h2 class="section-header"><%= t("platform_page_skeletons.form.details") %></h2>
-      </header>
-      <div class="flex flex-col gap-5 px-6 py-5">
-        <% if persisted? && skeleton.source_style.present? %>
-          <p class="text-sm text-text-secondary"><%= t("platform_page_skeletons.form.source_style", style: skeleton.source_style) %></p>
-        <% end %>
-
-        <div class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+  <div class="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <%= form_with model: skeleton, url: form_url, method: form_method, scope: :page_skeleton, id: form_id,
+                  class: "card min-w-0 overflow-clip" do |f| %>
+      <section class="flex flex-col" aria-labelledby="page-skeleton-details-heading">
+        <header class="border-b border-border-subtle px-5 py-4 sm:px-6">
+          <h3 id="page-skeleton-details-heading" class="section-header"><%= t("platform_page_skeletons.form.details") %></h3>
+        </header>
+        <div class="grid min-w-0 grid-cols-1 gap-5 px-5 py-5 sm:px-6 md:grid-cols-2">
           <% unless persisted? %>
             <div class="min-w-0 space-y-2">
               <%= f.label :key, t("platform_page_skeletons.form.key"), class: "form-label form-label-required" %>
-              <%= f.text_field :key, maxlength: 80, required: true, class: "input-field min-h-11 w-full" %>
-              <p class="text-xs text-text-secondary"><%= t("platform_page_skeletons.form.key_hint") %></p>
+              <%= f.text_field :key, maxlength: 80, required: true, autocomplete: "off", spellcheck: false, class: "input-field min-h-11 w-full font-mono" %>
+              <p class="text-xs text-text-tertiary"><%= t("platform_page_skeletons.form.key_hint") %></p>
             </div>
           <% end %>
 
@@ -49,45 +65,94 @@
             <%= f.number_field :position, class: "input-field min-h-11 w-full" %>
           </div>
 
-          <div class="flex min-h-11 min-w-0 items-center gap-2">
-            <%= f.check_box :archived, class: "size-4 rounded border-border-subtle" %>
-            <%= f.label :archived, t("platform_page_skeletons.form.archived"), class: "text-sm text-text-primary" %>
+          <div class="min-w-0 md:self-end">
+            <%= f.label :archived, class: "flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 ring-1 ring-inset ring-border-subtle transition-colors duration-150 hover:bg-surface-hover" do %>
+              <%= f.check_box :archived, class: "size-4 shrink-0 rounded border-border-strong text-accent focus-visible:ring-2 focus-visible:ring-accent" %>
+              <span class="min-w-0">
+                <span class="block text-sm font-medium text-text-primary"><%= t("platform_page_skeletons.form.archived") %></span>
+                <span class="block text-xs text-text-tertiary"><%= t("platform_page_skeletons.form.archived_hint") %></span>
+              </span>
+            <% end %>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="card overflow-hidden">
-      <header class="border-b border-border-subtle px-6 py-4">
-        <h2 class="section-header"><%= t("platform_page_skeletons.form.tokens") %></h2>
-        <p class="mt-1 text-sm text-text-secondary"><%= t("platform_page_skeletons.form.tokens_hint") %></p>
+      <section class="flex flex-col border-t border-border-subtle" aria-labelledby="page-skeleton-tokens-heading">
+        <header class="border-b border-border-subtle px-5 py-4 sm:px-6">
+          <h3 id="page-skeleton-tokens-heading" class="section-header"><%= t("platform_page_skeletons.form.tokens") %></h3>
+          <p class="mt-1 text-sm text-text-secondary"><%= t("platform_page_skeletons.form.tokens_hint") %></p>
+        </header>
+        <div class="flex min-w-0 flex-col divide-y divide-border-subtle">
+          <% token_options.each do |token, values| %>
+            <fieldset class="grid min-w-0 grid-cols-1 gap-3 px-5 py-4 sm:px-6 lg:grid-cols-[9rem_minmax(0,1fr)] lg:gap-6" data-token-group="<%= token %>">
+              <legend class="sr-only"><%= token_label(token) %></legend>
+              <p class="text-sm font-medium text-text-primary lg:pt-2.5" aria-hidden="true"><%= token_label(token) %></p>
+              <div class="flex min-w-0 flex-wrap gap-2">
+                <% values.each do |value| %>
+                  <label for="<%= token_input_id(token, value) %>" class="cursor-pointer">
+                    <input type="radio"
+                           id="<%= token_input_id(token, value) %>"
+                           name="page_skeleton[tokens][<%= token %>]"
+                           value="<%= value %>"
+                           class="peer sr-only"
+                           <%= "checked" if token_value(token) == value %>>
+                    <span class="<%= token_option_class %>">
+                      <% if accent_token?(token) %>
+                        <span class="size-3.5 shrink-0 rounded-full ring-1 ring-black/10 <%= accent_dot_class(value) %>" aria-hidden="true"></span>
+                      <% end %>
+                      <%= token_value_label(token, value) %>
+                    </span>
+                  </label>
+                <% end %>
+              </div>
+            </fieldset>
+          <% end %>
+        </div>
+      </section>
+
+      <%= render Admin::Maintenance::Platform::ModuleSettings::FormActionsComponent.new(
+            cancel_path: index_path,
+            submit_label: submit_label,
+            sticky: true
+          ) %>
+    <% end %>
+
+    <aside class="card min-w-0 overflow-hidden xl:sticky xl:top-6" aria-labelledby="page-skeleton-look-heading" data-page-skeleton-look="true">
+      <header class="flex items-center justify-between gap-3 border-b border-border-subtle px-5 py-4">
+        <h3 id="page-skeleton-look-heading" class="section-header"><%= t("platform_page_skeletons.form.look") %></h3>
+        <%= render PageSkeletons::Admin::SwatchesComponent.new(style: skeleton.style) %>
       </header>
-      <div class="grid min-w-0 grid-cols-1 gap-4 px-6 py-5 sm:grid-cols-2">
-        <% token_options.each do |token, values| %>
-          <div class="min-w-0 space-y-2">
-            <label class="form-label" for="page_skeleton_tokens_<%= token %>"><%= token_label(token) %></label>
-            <select id="page_skeleton_tokens_<%= token %>" name="page_skeleton[tokens][<%= token %>]" class="input-field min-h-11 w-full">
-              <% values.each do |value| %>
-                <option value="<%= value %>" <%= "selected" if token_value(token) == value %>><%= token_value_label(token, value) %></option>
-              <% end %>
-            </select>
+      <div class="p-4">
+        <div class="overflow-hidden rounded-xl ring-1 ring-border-subtle">
+          <%= render PageSkeletons::Admin::ThumbnailComponent.new(skeleton: skeleton, frame_class: "aspect-[4/5]") %>
+        </div>
+        <p class="mt-3 text-xs text-text-tertiary"><%= t("platform_page_skeletons.form.look_hint") %></p>
+      </div>
+      <dl class="divide-y divide-border-subtle border-t border-border-subtle text-sm">
+        <% if persisted? %>
+          <div class="flex items-center justify-between gap-3 px-5 py-3">
+            <dt class="text-text-tertiary"><%= t("platform_page_skeletons.form.key") %></dt>
+            <dd class="min-w-0 truncate font-mono text-xs text-text-primary"><%= skeleton.key %></dd>
           </div>
         <% end %>
-      </div>
-    </section>
-
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-      <%= render ButtonComponent.new(type: "submit", class: "min-h-11 w-full justify-center sm:w-auto") do %>
-        <%= submit_label %>
-      <% end %>
-      <%= render ButtonComponent.new(tag: :a, href: index_path, variant: :secondary, class: "min-h-11 w-full justify-center sm:w-auto") do %>
-        <%= t("common.actions.cancel") %>
-      <% end %>
-      <% if preview_path %>
-        <%= render ButtonComponent.new(tag: :a, href: preview_path, variant: :ghost, class: "min-h-11 w-full justify-center sm:w-auto") do %>
-          <%= t("platform_page_skeletons.actions.preview") %>
+        <div class="flex items-center justify-between gap-3 px-5 py-3">
+          <dt class="text-text-tertiary"><%= t("platform_page_skeletons.form.frame") %></dt>
+          <dd class="min-w-0 truncate text-text-primary"><%= frame_label %></dd>
+        </div>
+        <% if source_style %>
+          <div class="flex items-center justify-between gap-3 px-5 py-3">
+            <dt class="shrink-0 text-text-tertiary"><%= t("platform_page_skeletons.form.source") %></dt>
+            <dd class="min-w-0 truncate text-text-primary"><%= source_style %></dd>
+          </div>
         <% end %>
+      </dl>
+      <% if preview_path %>
+        <div class="border-t border-border-subtle p-4">
+          <%= render ButtonComponent.new(variant: :secondary, size: :sm, tag: :a, href: preview_path, target: "_blank", rel: "noopener", full_width: true, class: "justify-center") do %>
+            <%= t("platform_page_skeletons.form.open_preview") %>
+          <% end %>
+        </div>
       <% end %>
-    </div>
-  <% end %>
+    </aside>
+  </div>
 </div>

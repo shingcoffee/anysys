@@ -312,6 +312,16 @@ RSpec.describe "Admin::Maintenance::Platform::PageSkeletons", type: :request do
         expect(response.body).not_to include("not_a_frame")
         expect(response.body).to include("spotlight")
       end
+
+      it "drops the preview bar in embed mode so pickers can frame the bare page" do
+        get preview_path(skeleton.key)
+        expect(response.body).to include(I18n.t("website.platform.preview.badge"))
+
+        get preview_path(skeleton.key), params: { embed: "1" }
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("data-page-skeleton-preview")
+        expect(response.body).not_to include(I18n.t("website.platform.preview.badge"))
+      end
     end
   end
 

@@ -119,16 +119,18 @@ module PageSkeletons
       "inset" => "bg-slate-50 shadow-inner ring-1 ring-inset ring-slate-200"
     }.freeze
 
+    # Light cards on a dark backdrop reset the text colour; otherwise fields
+    # inherit the light chrome text and disappear on the white surface.
     SURFACE_ON_DARK = {
-      "elevated" => "bg-white shadow-float ring-1 ring-white/20",
-      "flat" => "bg-white ring-1 ring-white/25",
-      "outline" => "bg-white ring-2 ring-white/40",
-      "glass" => "bg-white/90 backdrop-blur-md shadow-float ring-1 ring-white/40",
-      "clay" => "bg-white shadow-sm ring-1 ring-white/20",
-      "soft" => "bg-white shadow-sm ring-1 ring-white/20",
-      "brutal" => "bg-white ring-2 ring-white",
-      "paper" => "bg-white shadow-sm ring-1 ring-white/20",
-      "inset" => "bg-white shadow-inner ring-1 ring-inset ring-slate-200"
+      "elevated" => "bg-white text-slate-900 shadow-float ring-1 ring-white/20",
+      "flat" => "bg-white text-slate-900 ring-1 ring-white/25",
+      "outline" => "bg-white text-slate-900 ring-2 ring-white/40",
+      "glass" => "bg-white/90 text-slate-900 backdrop-blur-md shadow-float ring-1 ring-white/40",
+      "clay" => "bg-white text-slate-900 shadow-sm ring-1 ring-white/20",
+      "soft" => "bg-white text-slate-900 shadow-sm ring-1 ring-white/20",
+      "brutal" => "bg-white text-slate-900 ring-2 ring-white",
+      "paper" => "bg-white text-slate-900 shadow-sm ring-1 ring-white/20",
+      "inset" => "bg-white text-slate-900 shadow-inner ring-1 ring-inset ring-slate-200"
     }.freeze
 
     SURFACE_MEMBER = {

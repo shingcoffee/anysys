@@ -5,8 +5,10 @@
     <span class="size-1.5 rounded-full bg-emerald-400/80"></span>
   </div>
   <div class="absolute inset-0 top-7 overflow-hidden">
-    <div class="pointer-events-none select-none origin-top-left scale-[0.4] w-[250%] <%= theme.body_class %>" inert>
-      <% if render_live_preview? %>
+    <div class="pointer-events-none select-none origin-top-left scale-[0.4] w-[250%] <%= stage_class %>" inert>
+      <% if content? %>
+        <%= content %>
+      <% elsif render_live_preview? %>
         <%= render page_component_class.new(sections: preview_sections, theme: theme) %>
       <% else %>
         <ul class="flex flex-col gap-2 p-6">

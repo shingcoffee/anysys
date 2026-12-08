@@ -44,4 +44,19 @@ RSpec.describe Websites::Admin::CatalogThumbnailComponent, type: :component do
     expect(page).not_to have_css("main")
     expect(page).not_to have_text(I18n.t("website.sections.cta_band.name"))
   end
+
+
+  it "renders block content inside the same frame and honours an explicit dark flag" do
+    render_inline(described_class.new(dark: true)) { "<p id='custom-stage'>Stage</p>".html_safe }
+
+    expect(page).to have_css("[data-catalog-thumbnail] [inert] p#custom-stage", text: "Stage")
+    expect(page).not_to have_css("main")
+    expect(page).to have_css(".from-neutral-950")
+  end
+
+  it "fades to white when neither a theme nor a dark flag is given" do
+    render_inline(described_class.new) { "<p>Stage</p>".html_safe }
+
+    expect(page).to have_css(".from-white")
+  end
 end

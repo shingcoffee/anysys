@@ -75,4 +75,16 @@ RSpec.describe PageSkeletons::DocumentComponent, type: :component do
     expect(page).to have_css("[data-page-skeleton-success]")
     expect(page).not_to have_css("input#edit-email")
   end
+
+
+  it "centres the public frame in a padded page container" do
+    render_frame(layout: build_layout(key: "document", fields: fields), shell: :public, html: "<input id='edit-email'>")
+    expect(page).to have_css("[data-page-skeleton='document'].min-h-screen > div.mx-auto.max-w-6xl.px-4")
+    expect(page).to have_css("h1", text: "Your account")
+  end
+
+  it "lights the highlight text on a dark backdrop" do
+    render_frame(layout: build_layout(key: "document", fields: fields, style: build_style(backdrop: "ink")), shell: :public)
+    expect(page).to have_css("p.text-slate-100", text: "Find records")
+  end
 end

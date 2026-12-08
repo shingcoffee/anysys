@@ -41,6 +41,13 @@ RSpec.describe PageSkeletons::Skin do
     expect(skin.form_card_classes(:public)).to include("bg-white/90")
   end
 
+  it "resets the text colour on every light surface over a dark backdrop" do
+    PageSkeletons::Tokens::OPTIONS.fetch("surface").each do |surface|
+      skin = described_class.for(build_style(backdrop: "ink", surface: surface))
+      expect(skin.form_card_classes(:public)).to include("text-slate-900")
+    end
+  end
+
   it "uses complete literal backdrop classes" do
     %w[plain tint gradient mesh aurora grid dots paper midnight ink].each do |backdrop|
       skin = described_class.for(build_style(backdrop: backdrop, accent: "indigo"))

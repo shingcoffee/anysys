@@ -2,10 +2,13 @@
 
 module PageSkeletons
   class HighlightListComponent < ApplicationComponent
-    def initialize(highlights:, palette:, on_brand: false, compact: false, variant: :list, collapse_below_lg: false, centered: false)
+    # +dark+ is for list / strip highlights sitting directly on a dark backdrop.
+    def initialize(highlights:, palette:, on_brand: false, compact: false, variant: :list, collapse_below_lg: false, centered: false,
+                   dark: false)
       @highlights = Array(highlights)
       @palette = palette
       @on_brand = on_brand
+      @dark = dark
       @compact = compact
       @variant = variant.to_sym
       @collapse_below_lg = collapse_below_lg
@@ -24,6 +27,10 @@ module PageSkeletons
 
     def compact?
       @compact
+    end
+
+    def dark?
+      @dark && !on_brand? && !chips?
     end
 
     def chips?
@@ -57,7 +64,7 @@ module PageSkeletons
     end
 
     def icon_wrap_classes
-      if on_brand?
+      if on_brand? || dark?
         "inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15"
       else
         "inline-flex size-9 shrink-0 items-center justify-center rounded-lg #{palette.icon_tile}"
@@ -68,7 +75,7 @@ module PageSkeletons
       if chips?
         on_brand? ? "size-3.5 shrink-0 text-white/80" : "size-3.5 shrink-0"
       else
-        on_brand? ? "size-4 text-white/80" : "size-4"
+        on_brand? || dark? ? "size-4 text-white/80" : "size-4"
       end
     end
 
@@ -77,6 +84,8 @@ module PageSkeletons
         "min-w-0 break-words"
       elsif on_brand?
         "min-w-0 break-words text-sm font-medium text-white"
+      elsif dark?
+        "min-w-0 break-words text-sm font-medium text-slate-100"
       else
         "min-w-0 break-words text-sm font-medium text-slate-900"
       end
@@ -86,9 +95,9 @@ module PageSkeletons
       if on_brand?
         "mt-0.5 hidden text-xs leading-relaxed text-white/70 lg:block"
       elsif collapse_below_lg?
-        "mt-0.5 hidden text-xs leading-relaxed text-slate-500 lg:block"
+        "mt-0.5 hidden text-xs leading-relaxed #{dark? ? 'text-slate-400' : 'text-slate-500'} lg:block"
       else
-        "mt-0.5 min-w-0 break-words text-xs leading-relaxed text-slate-500"
+        "mt-0.5 min-w-0 break-words text-xs leading-relaxed #{dark? ? 'text-slate-400' : 'text-slate-500'}"
       end
     end
 
