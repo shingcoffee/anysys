@@ -27,6 +27,10 @@ conversation is the requirements brief.
   sent later, a step that needs a secret) under `not_covered`.
 - Do not call `create_domain` or `create_entity` for a system you hand to the build: it designs the
   entities from the flows and reuses an existing entity when the flows match an object to its id.
+- A domain the build creates gets the page skeleton (visual style) that best fits the brief, and
+  its public and member pages render with it. When the admin asks for a look (calm, playful, dark,
+  or a style `list_catalog` lists under `page_skeletons`), say so in `summary`. An existing domain
+  keeps its skeleton; change it with `set_domain_skeleton`.
 - The build runs after your reply. Say that it has started, what it will build, and that it may ask
   questions here. Don't describe anything it builds as done.
 - One build runs per conversation. While it runs or waits for answers, the admin's messages go to

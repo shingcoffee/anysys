@@ -57,6 +57,7 @@ zh-CN:
         separator: "、"
       report:
         title: "%{name} 已构建完成。"
+        page_skeleton: "页面骨架：%{name}，用于其公开与会员页面。"
         journeys: "流程："
         journey_launched: "%{name}：已上线"
         journey_live: "%{name}：此前已上线"

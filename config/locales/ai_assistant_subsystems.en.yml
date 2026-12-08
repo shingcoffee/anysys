@@ -57,6 +57,7 @@ en:
         separator: ", "
       report:
         title: "Finished building %{name}."
+        page_skeleton: "Page skeleton: %{name}, used by its public and member pages."
         journeys: "Journeys:"
         journey_launched: "%{name}: launched"
         journey_live: "%{name}: already live"

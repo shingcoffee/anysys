@@ -2,10 +2,10 @@
 
 module AiAssistant
   module Subsystems
-    # The message a finished build posts: the entities it designed or reused,
-    # what is live and what is still a draft and why, the form processing and
-    # what the admin has to set up, what the build doesn't cover, and the
-    # pre-check's notes.
+    # The message a finished build posts: the domain's page skeleton, the
+    # entities it designed or reused, what is live and what is still a draft
+    # and why, the form processing and what the admin has to set up, what the
+    # build doesn't cover, and the pre-check's notes.
     class Report
       def initialize(build:, results:)
         @build = build
@@ -15,6 +15,7 @@ module AiAssistant
       def body
         AiAssistant::Assistant::Markdown.paragraphs(
           t("title", name: @build.name),
+          skeleton_line,
           section("entities", entity_lines),
           section("journeys", journey_lines),
           section("processing", processing_lines),
@@ -29,6 +30,12 @@ module AiAssistant
 
       def section(key, lines)
         ([t(key)] + lines.map { |line| "- #{line}" }).join("\n") if lines.any?
+      end
+
+      def skeleton_line
+        key = EntityDomain.for_customer(@build.customer_id).where(id: @results["domain_id"]).pick(:page_skeleton_key)
+        skeleton = key.present? && PageSkeleton.active.find_by(key: key)
+        t("page_skeleton", name: skeleton.display_name) if skeleton
       end
 
       def entity_lines

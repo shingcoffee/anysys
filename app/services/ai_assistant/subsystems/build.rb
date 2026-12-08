@@ -3,7 +3,8 @@
 module AiAssistant
   module Subsystems
     # Runs a sub-system build from its stored stage:
-    # - domain: creates or reuses the brief's business area;
+    # - domain: reuses the brief's business area, or creates it with the page
+    #   skeleton that best fits the brief (ChooseSkeleton);
     # - journeys: the model designs the business flows from the brief
     #   (AuthorFlows), and may ask the admin once;
     # - review: the platform owner approves the flows, or says what to
@@ -74,14 +75,22 @@ module AiAssistant
         nil
       end
 
+      # The skeleton is chosen before taking the lock, so by the time it is
+      # held the domain may exist and the skeleton may have been archived.
       def create_domain
+        skeleton = ChooseSkeleton.call(build: @build, chat: chat(ChooseSkeleton::ATTEMPTS))
         customer.with_lock do
-          result = EntityDomains::Activities::Save.call(
-            domain: EntityDomain.new(customer_id: customer.id), customer_id: customer.id,
-            params: { "name" => brief.domain_name, "description" => brief.domain_description.presence }.compact
-          )
-          result.model if result.success?
+          EntityDomain.find_by_name(customer.id, brief.domain_name) || save_domain(skeleton)
         end
+      end
+
+      def save_domain(skeleton)
+        skeleton = nil unless skeleton && PageSkeleton.active.exists?(key: skeleton)
+        result = EntityDomains::Activities::Save.call(
+          domain: EntityDomain.new(customer_id: customer.id), customer_id: customer.id,
+          params: { "name" => brief.domain_name, "description" => brief.domain_description.presence, "page_skeleton_key" => skeleton }.compact
+        )
+        result.model if result.success?
       end
 
       def run_journeys

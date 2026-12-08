@@ -5,7 +5,7 @@ module Operations
     key "start_subsystem_build"
     version 2
     title "Start sub-system build"
-    summary "Build a whole working sub-system from the requirements brief once you have analysed the real-world scenarios and the admin has answered your questions. A background build creates or reuses the domain, designs the business flows (the journeys people walk), designs the entities those flows need, builds a page for every journey step, writes the processing each submit needs, sets the pages to use it, launches the journeys that are ready, and reports back in this conversation. Do not call create_domain or create_entity for a sub-system you hand to this build. The build may ask the admin further questions in this conversation and leaves out anything that needs a password, token or secret. One build runs per conversation at a time."
+    summary "Build a whole working sub-system from the requirements brief once you have analysed the real-world scenarios and the admin has answered your questions. A background build reuses the domain or creates it with the page skeleton that best fits the brief, designs the business flows (the journeys people walk), designs the entities those flows need, builds a page for every journey step, writes the processing each submit needs, sets the pages to use it, launches the journeys that are ready, and reports back in this conversation. Do not call create_domain or create_entity for a sub-system you hand to this build. The build may ask the admin further questions in this conversation and leaves out anything that needs a password, token or secret. One build runs per conversation at a time."
     schema "start_subsystem_build.json"
     annotations destructive: false, confirmation: :never
 

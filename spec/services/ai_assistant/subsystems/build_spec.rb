@@ -120,6 +120,95 @@ RSpec.describe AiAssistant::Subsystems::Build do
     expect(build_messages.map(&:body).join).not_to match(flowchart_word)
   end
 
+  describe "with page skeletons to pick from" do
+    let!(:calm) { create(:page_skeleton, key: "calm_clinic", name: "Calm clinic", description: "Best for healthcare forms.") }
+    let!(:bold) { create(:page_skeleton, key: "bold_blocks", name: "Bold blocks", description: "Best for launches.") }
+
+    def skeleton_json(key) = { page_skeleton: key }.to_json
+
+    it "creates the domain with the skeleton the model picks, renders its pages with it and reports it" do
+      build = start
+
+      calls = run(build, skeleton_json("bold_blocks"), flows_json, entities_json, apply(log_step))
+
+      expect(build.reload.status).to eq("finished")
+      expect(calls.first.first[:content]).to include("You choose the page skeleton")
+      expect(calls.second.first[:content]).to include("You design the business flows")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to eq("bold_blocks")
+      booking_page = page(build.results.dig("journeys", "record_booking", "pages", "booking"))
+      expect(Current.set(customer: customer) { PageSkeletons::Resolver.call(page: booking_page) }.style.key).to eq("bold_blocks")
+      expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.report.page_skeleton", name: "Bold blocks"))
+    end
+
+    it "keeps an existing domain's skeleton without asking for one" do
+      create(:entity_domain, customer: customer, name: "Venue Bookings", page_skeleton_key: "calm_clinic")
+      build = start
+
+      calls = run(build, flows_json, entities_json, apply(log_step))
+
+      expect(build.reload.status).to eq("finished")
+      expect(calls.map { |messages| messages.first[:content] }.join).not_to include("You choose the page skeleton")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to eq("calm_clinic")
+      expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.report.page_skeleton", name: "Calm clinic"))
+    end
+
+    it "creates the domain without a skeleton when the model never names a listed one" do
+      build = start
+
+      run(build, skeleton_json("glassy"), "not json", flows_json, entities_json, apply(log_step))
+
+      expect(build.reload.status).to eq("finished")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to be_nil
+      expect(build_messages.last.body).not_to include("Calm clinic", "Bold blocks")
+    end
+
+    def choosing(build, meanwhile:)
+      replies = [flows_json, entities_json]
+      chat = lambda do |messages, **|
+        if messages.first[:content].include?("You choose the page skeleton")
+          meanwhile.call
+          next { outcome: :success, text: skeleton_json("bold_blocks"), raw: {} }
+        end
+        { outcome: :success, text: replies.shift || apply(log_step), raw: {} }
+      end
+      described_class.call(build: build.reload, chat: chat)
+    end
+
+    it "reuses a same-name domain created while the skeleton was being chosen" do
+      build = start
+      existing = nil
+
+      choosing(build, meanwhile: -> { existing = create(:entity_domain, customer: customer, name: "Venue Bookings") })
+
+      expect(build.reload.status).to eq("finished")
+      expect(build.results["domain_id"]).to eq(existing.id)
+      expect(existing.reload.page_skeleton_key).to be_nil
+    end
+
+    it "creates the domain without the skeleton when it was archived while being chosen" do
+      build = start
+
+      choosing(build, meanwhile: -> { bold.update!(archived: true) })
+
+      expect(build.reload.status).to eq("finished")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to be_nil
+    end
+
+    it "retries the choice later, before creating the domain, when the AI service can't be reached" do
+      build = start
+      clear_enqueued_jobs
+
+      expect { run(build, { outcome: :unreachable }) }.to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id)
+      expect(build.reload).to have_attributes(status: "running", stage: "domain")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings")).to be_nil
+
+      run(build, skeleton_json("calm_clinic"), flows_json, entities_json, apply(log_step))
+
+      expect(build.reload.status).to eq("finished")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to eq("calm_clinic")
+    end
+  end
+
   it "sends the flows' problems back to the model and builds the repaired flows" do
     broken = venue_flows.deep_dup
     broken["journeys"].second["steps"].first["status_choices"] = %w[Approved Cancelled]
