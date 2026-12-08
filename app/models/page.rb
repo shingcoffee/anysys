@@ -112,6 +112,7 @@ class Page < ApplicationRecord
   validate :configuration_must_have_required_structure
   validate :entity_id_must_be_present
   validate :form_settings_are_valid
+  validate :presentation_is_valid
   validate :configuration_is_well_formed
   validate :live_bridge_audiences_hold, if: :live_inputs_changed?
 
@@ -235,6 +236,18 @@ class Page < ApplicationRecord
   def validate_metadata_structure
     metadata = configuration_json["metadata"]
     errors.add(:configuration, I18n.t("maint_core.errors.validations.configuration_metadata_not_object")) if metadata && !metadata.is_a?(Hash)
+  end
+
+  def presentation_is_valid
+    presentation = configuration_json&.dig("presentation")
+    return if presentation.nil?
+    return errors.add(:base, I18n.t("page_skeletons.errors.skeleton")) unless presentation.is_a?(Hash)
+
+    input = presentation.slice(*Pages::Contracts::Presentation::Input.members.map(&:to_s))
+    contract = Pages::Contracts::Presentation.new(Pages::Contracts::Presentation::Input.new)
+    return if contract.validate(input)
+
+    contract.errors.messages.each_value { |messages| messages.each { |message| errors.add(:base, message) } }
   end
 
   def form_settings_are_valid

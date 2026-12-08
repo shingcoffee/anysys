@@ -21,6 +21,7 @@ en:
     public_pages:
       empty: "This form has no content yet."
       not_found: "Page not found"
+      document_title: "Anysys"
     forms:
       submit: "Submit"
     composite:

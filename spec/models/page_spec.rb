@@ -534,6 +534,43 @@ RSpec.describe Page, "form_settings leftover after_submit" do
   end
 end
 
+RSpec.describe Page, "presentation" do
+  let(:customer) { create(:customer) }
+
+  def page_with(presentation)
+    build(:page, customer: customer, configuration: {
+      pages: [{ id: "page_1", name: "Page 1", order: 1, fields: [] }], metadata: {}, presentation: presentation
+    }.to_json)
+  end
+
+  it "accepts valid presentation copy and pages without any" do
+    expect(page_with({ skeleton: "spotlight", eyebrow: "Join", highlights: [{ icon: "book", title: "Borrow" }] })).to be_valid
+    expect(build(:page, customer: customer)).to be_valid
+  end
+
+  it "rejects an unknown skeleton, over-long copy, unknown icons and too many highlights" do
+    page = page_with({ skeleton: "poster", eyebrow: "x" * 61, highlights: Array.new(5) { { icon: "rocket", title: "T" } } })
+
+    expect(page).not_to be_valid
+    expect(page.errors[:base]).to include(I18n.t("page_skeletons.errors.skeleton"), I18n.t("page_skeletons.errors.eyebrow"),
+                                          I18n.t("page_skeletons.errors.highlights"))
+  end
+
+  it "rejects an icon outside the catalog" do
+    page = page_with({ highlights: [{ icon: "rocket", title: "T" }] })
+
+    expect(page).not_to be_valid
+    expect(page.errors[:base]).to include(I18n.t("page_skeletons.errors.icon"))
+  end
+
+  it "rejects a presentation that is not an object" do
+    page = page_with("spotlight")
+
+    expect(page).not_to be_valid
+    expect(page.errors[:base]).to include(I18n.t("page_skeletons.errors.skeleton"))
+  end
+end
+
 RSpec.describe Page, "searchable and sortable field keys" do
   describe "#searchable_field_keys" do
     it "defaults to name and description" do

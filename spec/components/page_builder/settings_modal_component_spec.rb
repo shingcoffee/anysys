@@ -8,7 +8,30 @@ require "rails_helper"
 RSpec.describe PageBuilder::SettingsModalComponent, type: :component do
   let_it_be(:customer) { create(:customer) }
 
-  before { Current.customer = customer }
+  before do
+    Current.customer = customer
+    stub_const("PageSkeletons::Catalog", Class.new do
+      def self.options
+        [
+          ["Automatic", "auto"],
+          ["Spotlight", "spotlight"]
+        ]
+      end
+
+      def self.icon_options
+        [
+          ["Check", "check"],
+          ["Search", "search"]
+        ]
+      end
+
+      def self.skeleton_options(keep: nil)
+        [
+          ["Editorial indigo", "editorial_indigo"]
+        ]
+      end
+    end)
+  end
   after  { Current.customer = nil }
 
   def render_modal(page: build(:page, customer: customer))
@@ -24,11 +47,12 @@ RSpec.describe PageBuilder::SettingsModalComponent, type: :component do
 
   it "renders the core sections and opens on the After submit pane by default" do
     render_modal
-    %w[general steps after_submit].each do |key|
+    %w[general presentation steps after_submit].each do |key|
       expect(page).to have_css("button[data-page-settings-target='tab'][data-section='#{key}']")
     end
     expect(page).to have_css("[data-page-settings-target='panel'][data-section='after_submit']:not(.hidden)")
     expect(page).to have_css("[data-page-settings-target='panel'][data-section='general'].hidden")
+    expect(page).to have_css("[data-page-settings-target='panel'][data-section='presentation'].hidden")
     expect(page).to have_css("[data-page-settings-target='panel'][data-section='steps'].hidden")
   end
 
@@ -77,9 +101,9 @@ RSpec.describe PageBuilder::SettingsModalComponent, type: :component do
       ].to_json)
     end
 
-    it "adds an Inputs section right after General" do
+    it "adds an Inputs section after General and Presentation" do
       render_modal
-      expect(page.all("button[data-page-settings-target='tab']").map { |tab| tab["data-section"] }.first(2)).to eq(%w[general inputs])
+      expect(page.all("button[data-page-settings-target='tab']").map { |tab| tab["data-section"] }.first(3)).to eq(%w[general presentation inputs])
       expect(page).to have_css("[data-page-settings-target='panel'][data-section='inputs'].hidden")
     end
 
@@ -159,6 +183,86 @@ RSpec.describe PageBuilder::SettingsModalComponent, type: :component do
     it "does not show a per-page captcha toggle (throttle lives in Captcha settings)" do
       render_modal
       expect(page).not_to have_css("[data-section='security']")
+    end
+  end
+
+  describe "presentation" do
+    it "renders the skeleton select, copy fields, and four highlight rows" do
+      render_modal
+      expect(page).to have_css("select[data-property='page_skeleton'][data-action='change->page-builder#updatePresentation']")
+      expect(page).to have_css("select[data-property='page_skeleton'] option[value='domain'][selected]")
+      expect(page).to have_css("select[data-property='page_skeleton'] option[value='none']")
+      expect(page).to have_css("select[data-property='page_skeleton'] option[value='editorial_indigo']")
+      expect(page).to have_css("select[data-property='skeleton'][data-action='change->page-builder#updatePresentation']")
+      expect(page).to have_css("select[data-property='skeleton'] option[value='auto'][selected]")
+      expect(page).to have_css("select[data-property='skeleton'] option[value='spotlight']")
+      expect(page).to have_text(I18n.t("comp_page_builder.settings_modal.skeleton_hint"))
+      %w[eyebrow title note].each do |prop|
+        expect(page).to have_css("input[data-property='#{prop}'][data-action='input->page-builder#updatePresentation']")
+      end
+      expect(page).to have_css("textarea[data-property='subtitle'][data-action='input->page-builder#updatePresentation']")
+      4.times do |i|
+        expect(page).to have_css("select[data-property='highlights.#{i}.icon'][data-action='change->page-builder#updatePresentation']")
+        expect(page).to have_css("input[data-property='highlights.#{i}.title'][data-action='input->page-builder#updatePresentation']")
+        expect(page).to have_css("input[data-property='highlights.#{i}.body'][data-action='input->page-builder#updatePresentation']")
+        expect(page).to have_text(I18n.t("comp_page_builder.settings_modal.highlight_n", n: i + 1))
+      end
+    end
+
+    it "prefills presentation copy and highlight rows from configuration" do
+      page_record = build(:page, customer: customer, name: "Library signup",
+        configuration: {
+          presentation: {
+            skeleton: "spotlight",
+            eyebrow: "Join the library",
+            title: "Your library account",
+            subtitle: "Open a membership in a minute.",
+            note: "We never share your email.",
+            highlights: [
+              { "icon" => "search", "title" => "Search the catalogue", "body" => "Find books across branches." },
+              "not-a-hash"
+            ]
+          }
+        }.to_json)
+      render_modal(page: page_record)
+
+      expect(page).to have_css("select[data-property='skeleton'] option[value='spotlight'][selected]")
+      expect(page).to have_css("input[data-property='eyebrow'][value='Join the library']")
+      expect(page).to have_css("input[data-property='title'][value='Your library account'][placeholder='Library signup']")
+      expect(page).to have_css("textarea[data-property='subtitle']", text: "Open a membership in a minute.")
+      expect(page).to have_css("input[data-property='note'][value='We never share your email.']")
+      expect(page).to have_css("select[data-property='highlights.0.icon'] option[value='search'][selected]")
+      expect(page).to have_css("input[data-property='highlights.0.title'][value='Search the catalogue']")
+      expect(page).to have_css("input[data-property='highlights.0.body'][value='Find books across branches.']")
+      expect(page).to have_css("select[data-property='highlights.1.icon'] option[value='check'][selected]")
+      expect(page).to have_css("input[data-property='highlights.1.title'][value='']")
+    end
+
+    it "defaults the skeleton to auto when the stored value is blank" do
+      page_record = build(:page, customer: customer,
+        configuration: { presentation: { skeleton: "" } }.to_json)
+      render_modal(page: page_record)
+      expect(page).to have_css("select[data-property='skeleton'] option[value='auto'][selected]")
+    end
+
+    it "selects the stored page skeleton and treats a blank value as follow-domain" do
+      page_record = build(:page, customer: customer,
+        configuration: { presentation: { page_skeleton: "editorial_indigo" } }.to_json)
+      render_modal(page: page_record)
+      expect(page).to have_css("select[data-property='page_skeleton'] option[value='editorial_indigo'][selected]")
+
+      blank = build(:page, customer: customer,
+        configuration: { presentation: { page_skeleton: "" } }.to_json)
+      render_modal(page: blank)
+      expect(page).to have_css("select[data-property='page_skeleton'] option[value='domain'][selected]")
+    end
+
+    it "renders a catalog description under the skeleton select when one exists" do
+      allow(I18n).to receive(:t).and_call_original
+      allow(I18n).to receive(:t).with("page_skeletons.catalog.auto.description", default: nil)
+        .and_return("Picks a layout from this page.")
+      render_modal
+      expect(page).to have_text("Picks a layout from this page.")
     end
   end
 end

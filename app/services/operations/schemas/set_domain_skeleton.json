@@ -1,0 +1,32 @@
+{
+  "title": "Set domain skeleton",
+  "description": "Set the default visual style for all public and member form pages in one sub-system of this workspace. Name the domain as list_catalog lists it. Send an active page style key from list_catalog's page_skeletons, or none to clear the default. Does not change per-page overrides. Applies immediately.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["domain", "skeleton"],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Name of the sub-system, as list_catalog lists it. Unique per workspace, case-insensitive. Example: Academics."
+    },
+    "skeleton": {
+      "type": "string",
+      "pattern": "^(none|[a-z0-9]+(?:_[a-z0-9]+)*)$",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Active page style key from list_catalog's page_skeletons, or none to clear the sub-system default so pages use their own theme."
+    }
+  },
+  "examples": [
+    {
+      "domain": "Academics",
+      "skeleton": "glassmorphism"
+    },
+    {
+      "domain": "Academics",
+      "skeleton": "none"
+    }
+  ]
+}

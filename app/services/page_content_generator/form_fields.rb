@@ -60,6 +60,7 @@ class PageContentGenerator
       kwargs[:disabled] = "true" if field["storage"] == "computed" || field_boundary.read_only_fields?
 
       kwargs[:help_text] = rb_str(field["help_text"]) if field["help_text"].present?
+      add_rows_kwarg(kwargs, field)
 
       # Pass options for select, multi-select, and radio fields
       dynamic_opts_config = field["dynamic_options"]
@@ -152,7 +153,14 @@ class PageContentGenerator
     end
 
     def journey_progress
-      %(<%= render Journeys::ProgressComponent.new(journey: @journey, current_key: @journey_step&.key) if @journey %>)
+      %(<%= render Journeys::ProgressComponent.new(journey: @journey, current_key: @journey_step&.key) if @journey && !@page_skeleton&.journey_rail %>)
+    end
+
+    def add_rows_kwarg(kwargs, field)
+      return unless %w[textarea rich-text].include?(field["html_type"].to_s)
+      return if field["rows"].nil? || field["rows"] == ""
+
+      kwargs[:rows] = field["rows"].to_i.clamp(2, 12).to_s
     end
 
     # Passed to the form component as its +extra_action+, beside the submit button.

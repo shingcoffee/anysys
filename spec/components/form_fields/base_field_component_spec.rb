@@ -28,6 +28,8 @@ RSpec.describe FormFields::BaseFieldComponent, type: :component do
     render_stub
     expect(rendered_content).to have_css("div > label")
     expect(rendered_content).to have_css("input[name='email'][type='text']")
+    expect(rendered_content).to include("min-w-0")
+    expect(rendered_content).to include("break-words")
   end
 
   it "wires the label's for attribute to the input id" do
@@ -90,5 +92,23 @@ RSpec.describe FormFields::BaseFieldComponent, type: :component do
     expect(rendered.css("div, label")).to be_empty
     expect(rendered.at_css("input")["class"]).to eq("input-field")
     expect(rendered.at_css("input")["aria-describedby"]).to eq("entry_email_help")
+  end
+
+  it "renders help_text as a description and wires aria-describedby" do
+    render_stub(help_text: "The number on the front of your ID.")
+    expect(page).to have_css("p#field_email_help", text: "The number on the front of your ID.")
+    expect(page).to have_css("input[aria-describedby='field_email_help']")
+  end
+
+  it "does not leak help_text as an HTML attribute on the input" do
+    render_stub(help_text: "The number on the front of your ID.")
+    expect(page).not_to have_css("input[help_text]")
+    expect(page).not_to have_css("input[help-text]")
+  end
+
+  it "omits the description when help_text is blank" do
+    render_stub
+    expect(page).not_to have_css("p#field_email_help")
+    expect(page).not_to have_css("input[aria-describedby]")
   end
 end

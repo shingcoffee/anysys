@@ -42,6 +42,20 @@ RSpec.describe "Admin::Maintenance::PageRenders", type: :request do
       get render_url
       expect(response.body).to include(CGI.escapeHTML(page_record.name))
     end
+
+    it "keeps the intro copy and the themed card, since no skeleton frames this view" do
+      config = page_record.configuration_json.deep_dup
+      config["pages"] = [{ "id" => "page_1", "fields" => [
+        { "id" => "h1", "property_type" => "layout", "field_type" => "heading", "content" => "Welcome aboard" },
+        { "id" => "f1", "field_type" => "text", "html_type" => "text", "label" => "Nickname" }
+      ] }]
+      page_record.update!(configuration_json: config)
+
+      get render_url
+
+      expect(response.body).to include("Welcome aboard")
+      expect(response.body).not_to include("data-page-skeleton=")
+    end
   end
 
   # -------------------------------------------------------------------------

@@ -1,0 +1,75 @@
+<div class="<%= aurora_classes %>" data-page-skeleton="cover" data-page-skeleton-shell="<%= shell %>">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0">
+    <div class="absolute -left-24 top-16 size-[28rem] rounded-full blur-3xl <%= palette.brand_glow_a %>"></div>
+    <div class="absolute -right-16 bottom-0 size-[22rem] rounded-full blur-3xl <%= palette.brand_glow_b %>"></div>
+    <div class="absolute inset-0 opacity-[0.18] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]">
+      <svg class="size-full" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="<%= pattern_id %>" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1.2" cy="1.2" r="1.1" fill="white"/>
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#<%= pattern_id %>)"/>
+      </svg>
+    </div>
+  </div>
+
+  <% if public_shell? %>
+    <div class="relative flex min-w-0 items-center justify-between gap-4">
+      <% if brand_name.present? %>
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold text-white shadow-lg ring-1 ring-white/20 <%= palette.icon_tile_on_brand %>">
+            <%= brand_initial %>
+          </span>
+          <span class="min-w-0 break-words text-sm font-semibold tracking-tight"><%= brand_name %></span>
+        </div>
+      <% else %>
+        <span></span>
+      <% end %>
+      <%= render LocaleSwitcherComponent.new(labelled: true, inverted: true) %>
+    </div>
+  <% end %>
+
+  <div class="relative mx-auto flex w-full max-w-md min-w-0 flex-1 flex-col justify-center <%= public_shell? ? 'py-10 sm:py-14' : 'py-2' %>">
+    <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+
+    <div class="<%= card_classes %> <%= form_body_classes %>">
+      <% if eyebrow.present? || title.present? || subtitle.present? || intro_items.any? %>
+        <header class="mb-6 min-w-0">
+          <% if eyebrow.present? %>
+            <p class="min-w-0 break-words text-[11px] font-semibold uppercase tracking-[0.16em] <%= palette.eyebrow %>"><%= eyebrow %></p>
+          <% end %>
+          <h1 class="<%= eyebrow.present? ? 'mt-2' : '' %> <%= title_classes %> text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl"><%= title %></h1>
+          <% if subtitle.present? %>
+            <p class="mt-2 min-w-0 break-words text-pretty text-sm leading-relaxed text-slate-500"><%= subtitle %></p>
+          <% end %>
+          <% intro_items.each do |type, text| %>
+            <% if type == "heading" %>
+              <p class="mt-4 min-w-0 break-words text-base font-medium tracking-tight text-slate-900"><%= text %></p>
+            <% else %>
+              <p class="mt-2 min-w-0 break-words text-sm leading-relaxed text-slate-500"><%= text %></p>
+            <% end %>
+          <% end %>
+        </header>
+      <% end %>
+
+      <% if success? %>
+        <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+      <% else %>
+        <%= content %>
+        <% if note.present? %>
+          <p class="mt-5 flex items-start justify-center gap-1.5 text-center text-xs leading-relaxed text-slate-500">
+            <%= render PageSkeletons::IconComponent.new(name: "lock", css: "mt-px size-3.5 shrink-0 text-slate-400") %>
+            <span class="min-w-0 break-words"><%= note %></span>
+          </p>
+        <% end %>
+      <% end %>
+    </div>
+
+    <% if highlights.any? %>
+      <div class="mt-5 min-w-0">
+        <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, on_brand: true, variant: :chips, centered: true) %>
+      </div>
+    <% end %>
+  </div>
+</div>

@@ -22,3 +22,6 @@ if Customer.exists?(id: Websites::HomeSite::CUSTOMER_ID) &&
   Websites::HomeSite.apply!
   puts "Ensured the platform-owner marketing site at /#{Websites::HomeSite::CUSTOMER_ID}/site"
 end
+
+PageSkeletons::Seeds.sync!
+puts "Ensured #{PageSkeleton.active.count} page skeletons"

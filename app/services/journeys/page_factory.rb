@@ -41,7 +41,7 @@ module Journeys
     # +choices+: { slug => option values } a choice field offers here; the
     # person must pick one of them.
     def create(entity, base, audience, name: nil, inputs: [], drop: [], only: nil, modes: %w[create], signup: nil, success_message: nil,
-               heading: nil, choices: {})
+               heading: nil, choices: {}, presentation: nil)
       page = new_page(entity, admin_form: audience == ADMIN && inputs.empty? && signup.nil? && only.nil? && modes == %w[create] && choices.empty?)
       return unless page
 
@@ -53,7 +53,9 @@ module Journeys
       shaping = Shaping.new(input: inputs.first, drop: drop, keep: only&.map(&:to_s), choices: choices.transform_keys(&:to_s))
       config = shape_fields(config.merge("form_settings" => settings), entity, shaping)
       config = with_heading(config, heading) if heading.present?
-      page.configuration_json = signup ? with_identity_fields(config) : config
+      config = signup ? with_identity_fields(config) : config
+      config = with_presentation(config, presentation) if presentation
+      page.configuration_json = config
       page.flowchart = signup || page.flowchart || Flowcharts::DefaultPageFlowchart.for_customer(@customer)
       page.action_key = Pages::ActionKeys.unique(base, customer_id: @customer.id)
       page.name = name.first(100) if name
@@ -134,6 +136,15 @@ module Journeys
 
     def with_heading(config, heading)
       prepend_fields(config, [PageTemplateApplier::LayoutElementBuilder.section_header(heading)])
+    end
+
+    def with_presentation(config, raw)
+      raw = raw.is_a?(Hash) ? raw.stringify_keys : {}
+      hints = Array(raw["field_hints"]).grep(Hash)
+      presentation = PageSkeletons::Presentation.from_hash(raw.merge("skeleton" => PageSkeletons::AUTO)).to_h
+      presentation["skeleton"] = PageSkeletons::AUTO
+      next_config = config.merge("presentation" => presentation)
+      hints.any? ? PageSkeletons.apply_field_copy(next_config, hints) : next_config
     end
 
     def prepend_fields(config, leading)

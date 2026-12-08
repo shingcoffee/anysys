@@ -21,6 +21,7 @@
     public_pages:
       empty: "此表单暂无内容。"
       not_found: "页面不存在"
+      document_title: "Anysys"
     forms:
       submit: "提交"
     composite:

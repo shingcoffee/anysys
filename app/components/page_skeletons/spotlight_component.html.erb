@@ -1,0 +1,51 @@
+<div class="<%= grid_classes %>" data-page-skeleton="spotlight" data-page-skeleton-shell="<%= shell %>">
+  <div class="min-w-0 <%= brand_wrap_classes %>">
+    <%= render PageSkeletons::BrandPanelComponent.new(
+          layout: layout,
+          palette: palette,
+          brand_name: brand_name,
+          shell: shell,
+          locale: public_shell?,
+          sticky: public_shell?,
+          skin: skin
+        ) %>
+  </div>
+
+  <% if member_shell? %>
+    <div class="<%= form_wrap_classes %> <%= form_inner_classes %> <%= form_body_classes %>">
+      <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+      <% if success? %>
+        <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+      <% else %>
+        <%= render PageSkeletons::FormHeaderComponent.new(purpose: layout.purpose) %>
+        <%= content %>
+        <% if note.present? %>
+          <p class="mt-4 text-center text-xs leading-relaxed text-slate-500"><span class="min-w-0 break-words"><%= note %></span></p>
+        <% end %>
+      <% end %>
+    </div>
+  <% else %>
+    <div class="<%= form_wrap_classes %>">
+      <div aria-hidden="true" class="pointer-events-none absolute inset-0 <%= palette.form_glow %>"></div>
+      <% if public_shell? %>
+        <div class="relative hidden justify-end px-6 pt-5 lg:flex">
+          <%= render LocaleSwitcherComponent.new(labelled: true, inverted: skin.dark?) %>
+        </div>
+      <% end %>
+      <div class="<%= form_inner_classes %>">
+        <div class="<%= form_surface_classes %> <%= form_body_classes %>">
+          <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+          <% if success? %>
+            <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+          <% else %>
+            <%= render PageSkeletons::FormHeaderComponent.new(purpose: layout.purpose) %>
+            <%= content %>
+            <% if note.present? %>
+              <p class="mt-4 text-center text-xs leading-relaxed text-slate-500"><span class="min-w-0 break-words"><%= note %></span></p>
+            <% end %>
+          <% end %>
+        </div>
+      </div>
+    </div>
+  <% end %>
+</div>

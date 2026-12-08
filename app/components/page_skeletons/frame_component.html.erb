@@ -1,0 +1,51 @@
+<% if public_shell? %>
+  <div class="<%= public_root_classes %>"
+       <% if root_style_attr %>style="<%= root_style_attr %>"<% end %>
+       data-page-skeleton-frame="public"
+       data-page-skeleton-hue="<%= hue %>"
+       <% if style_key %>data-page-skeleton-style="<%= style_key %>"<% end %>>
+    <% if font_stylesheet_url %>
+      <link rel="stylesheet" href="<%= font_stylesheet_url %>">
+    <% end %>
+    <% unless full_bleed? %>
+      <div class="relative z-20 flex min-w-0 items-center justify-between gap-4 px-4 pt-4 sm:px-6">
+        <% if brand_name.present? %>
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-sm font-semibold text-white shadow-lg ring-1 ring-white/20 <%= palette.icon_tile_on_brand %>">
+              <%= brand_initial %>
+            </span>
+            <span class="min-w-0 break-words text-sm font-semibold tracking-tight <%= skin.chrome_text %>"><%= brand_name %></span>
+          </div>
+        <% else %>
+          <span></span>
+        <% end %>
+        <%= render LocaleSwitcherComponent.new(labelled: true, inverted: locale_switcher_inverted?) %>
+      </div>
+    <% end %>
+
+    <% if notice.present? || alert.present? %>
+      <div class="relative z-20 mx-auto w-full min-w-0 max-w-3xl px-4 pt-4 sm:px-6">
+        <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+      </div>
+    <% end %>
+
+    <main class="min-w-0">
+      <%= render skeleton_class.new(**skeleton_args) do %>
+        <%= content %>
+      <% end %>
+    </main>
+  </div>
+<% else %>
+  <div class="w-full min-w-0 <%= font_class %>"
+       <% if root_style_attr %>style="<%= root_style_attr %>"<% end %>
+       data-page-skeleton-frame="member"
+       data-page-skeleton-hue="<%= hue %>"
+       <% if style_key %>data-page-skeleton-style="<%= style_key %>"<% end %>>
+    <% if font_stylesheet_url %>
+      <link rel="stylesheet" href="<%= font_stylesheet_url %>">
+    <% end %>
+    <%= render skeleton_class.new(**skeleton_args) do %>
+      <%= content %>
+    <% end %>
+  </div>
+<% end %>

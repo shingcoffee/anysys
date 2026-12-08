@@ -56,4 +56,10 @@ RSpec.describe FormFields::CheckboxFieldComponent, type: :component do
     render_checkbox(field_name: :newsletter, label: 'Newsletter')
     expect(page).to have_css('input[name="newsletter"]')
   end
+
+  it 'lets a long label wrap instead of overflowing' do
+    render_checkbox(field_name: :terms, label: 'I accept the very long terms and conditions of this library')
+
+    expect(page).to have_css('label.min-w-0.break-words')
+  end
 end

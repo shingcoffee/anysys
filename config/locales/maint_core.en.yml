@@ -639,6 +639,7 @@ en:
         moved: "%{name} was moved."
       errors:
         name_taken: "is already used by another domain"
+        page_skeleton: "Choose a recognised page style."
         entity_unavailable: "One or more selected entities are not available in this workspace."
         domain_unavailable: "That domain is not available in this workspace."
         invalid_customer: "This domain or entity does not belong to this workspace."

@@ -29,7 +29,8 @@ module EntityDomains
           attrs = {
             "name" => input.fetch("name", domain.name).to_s.strip,
             "description" => input.fetch("description", domain.description).to_s.strip.presence,
-            "color" => input.fetch("color", domain.color).to_s.presence || ::EntityDomain::COLORS.first
+            "color" => input.fetch("color", domain.color).to_s.presence || ::EntityDomain::COLORS.first,
+            "page_skeleton_key" => (input.key?("page_skeleton_key") ? input["page_skeleton_key"].to_s.strip.presence : domain.page_skeleton_key)
           }
           contract = ctx[:contract] = Contracts::EntityDomain.new(domain)
           return true if contract.validate(attrs)
@@ -48,6 +49,7 @@ module EntityDomains
           domain.errors.add(:name, I18n.t("maint_core.entity_domains.errors.name_taken"))
           false
         end
+
       end
 
       def self.call(domain:, params:, customer_id:)

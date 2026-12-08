@@ -55,7 +55,7 @@ module Admin
       end
 
       def domain_params
-        params.require(:entity_domain).permit(:name, :description, :color)
+        params.require(:entity_domain).permit(:name, :description, :color, :page_skeleton_key)
       end
     end
   end

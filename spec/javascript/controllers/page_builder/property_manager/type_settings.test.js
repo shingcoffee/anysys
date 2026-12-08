@@ -38,6 +38,39 @@ describe("TypeSettingsMixin.populateTypeSettings", () => {
     expect(shown(section, "fieldRows")).toBe(false) // belongs to textarea, not text
   })
 
+  it("shows fieldRows for textarea and rich-text", () => {
+    const { pm, ctrl } = newPM()
+    const section = withSection(ctrl, ["fieldRows", "fieldToolbar", "fieldMaxLength"])
+    pm.populateTypeSettings(field({ id: "f1", field_type: "textarea", property_type: "string" }))
+    expect(shown(section, "fieldRows")).toBe(true)
+
+    pm.populateTypeSettings(field({ id: "f2", field_type: "rich-text", property_type: "string" }))
+    expect(shown(section, "fieldRows")).toBe(true)
+    expect(shown(section, "fieldToolbar")).toBe(true)
+  })
+
+  it("clamps the Rows input to 2..12 and defaults missing rows to 3", () => {
+    const { pm, ctrl } = newPM()
+    withSection(ctrl, ["fieldRows"])
+    ctrl.hasFieldRowsTarget = true
+    ctrl.fieldRowsTarget = document.createElement("input")
+
+    pm.populateTypeSettings(field({ id: "f1", field_type: "textarea", property_type: "string" }))
+    expect(ctrl.fieldRowsTarget.value).toBe("3")
+
+    pm.populateTypeSettings(field({ id: "f1", field_type: "textarea", property_type: "string", rows: 8 }))
+    expect(ctrl.fieldRowsTarget.value).toBe("8")
+
+    pm.populateTypeSettings(field({ id: "f1", field_type: "textarea", property_type: "string", rows: 99 }))
+    expect(ctrl.fieldRowsTarget.value).toBe("12")
+
+    pm.populateTypeSettings(field({ id: "f1", field_type: "textarea", property_type: "string", rows: "" }))
+    expect(ctrl.fieldRowsTarget.value).toBe("3")
+
+    pm.populateTypeSettings(field({ id: "f1", field_type: "textarea", property_type: "string", rows: 0 }))
+    expect(ctrl.fieldRowsTarget.value).toBe("2")
+  })
+
   it("hides the whole section for a layout field", () => {
     const { pm, ctrl } = newPM()
     withSection(ctrl, ["fieldMaxLength"])

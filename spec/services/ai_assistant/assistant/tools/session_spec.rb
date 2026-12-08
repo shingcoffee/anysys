@@ -366,6 +366,22 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     )
   end
 
+  it "lists active page styles and each domain's current page_skeleton" do
+    live = create(:page_skeleton, key: "catalog_glass", name: "Glass", category: "general",
+                  source_style: "Glassmorphism", frame: "hero", description: "Best for layered cards.")
+    create(:page_skeleton, key: "catalog_old", name: "Old", archived: true)
+    domain.update!(page_skeleton_key: live.key)
+
+    result = session.call("list_catalog")
+
+    expect(result["page_skeletons"]).to include(
+      include("key" => "catalog_glass", "name" => "Glass", "category" => "general",
+              "source_style" => "Glassmorphism", "frame" => "hero")
+    )
+    expect(result["page_skeletons"].map { |row| row["key"] }).not_to include("catalog_old")
+    expect(result["domains"]).to include(include("name" => "Academics", "page_skeleton" => "catalog_glass"))
+  end
+
   it "lists catalog entities in the public vocabulary" do
     create(:entity, :with_name_status_schema, customer: customer, name: "Mine")
     create(:entity, customer: create(:customer), name: "Theirs")

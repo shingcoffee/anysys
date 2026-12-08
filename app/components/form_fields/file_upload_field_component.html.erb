@@ -42,7 +42,7 @@
     <p class="mt-0.5 text-xs text-gray-500"><%= t("comp_form_fields.file_upload.keep_current_hint") %></p>
   <% end %>
 
-  <% if html_attributes[:help_text].present? %>
-    <p class="mt-1 text-sm text-gray-500"><%= html_attributes[:help_text] %></p>
+  <% if help_text.present? %>
+    <p id="<%= help_id %>" class="mt-1.5 text-xs leading-relaxed text-slate-500"><%= help_text %></p>
   <% end %>
 </div>

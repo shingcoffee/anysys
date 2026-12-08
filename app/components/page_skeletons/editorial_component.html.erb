@@ -1,0 +1,48 @@
+<div class="relative isolate <%= skin.editorial_root %> <%= public_shell? ? 'min-h-screen' : '' %>" data-page-skeleton="editorial" data-page-skeleton-shell="<%= shell %>">
+  <% if public_shell? %>
+    <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-[28rem] <%= palette.form_glow %>"></div>
+    <div aria-hidden="true" class="pointer-events-none absolute right-0 top-24 size-80 rounded-full blur-3xl <%= palette.brand_glow_b %>"></div>
+  <% end %>
+
+  <article class="<%= article_classes %>">
+    <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+
+    <% if eyebrow.present? %>
+      <p class="min-w-0 break-words text-[11px] font-semibold uppercase tracking-[0.18em] <%= palette.eyebrow %>"><%= eyebrow %></p>
+    <% end %>
+    <h1 class="<%= eyebrow.present? ? 'mt-4' : '' %> <%= title_classes %> font-serif text-[2.35rem] font-semibold leading-[1.12] tracking-tight <%= skin.editorial_chrome_text %> sm:text-5xl"><%= title %></h1>
+    <% if subtitle.present? %>
+      <p class="mt-4 min-w-0 break-words text-sm <%= skin.editorial_chrome_muted %>"><%= subtitle %></p>
+    <% end %>
+
+    <div class="mt-8 h-px bg-gradient-to-r from-transparent via-stone-300 to-transparent"></div>
+
+    <% intro_items.each do |type, text| %>
+      <% if type == "heading" %>
+        <p class="mt-10 min-w-0 break-words font-serif text-xl font-semibold tracking-tight <%= skin.editorial_chrome_text %>"><%= text %></p>
+      <% else %>
+        <p class="mt-10 min-w-0 break-words font-serif text-xl leading-relaxed <%= skin.editorial_body_text %> sm:text-[1.35rem] sm:leading-[1.7]"><%= text %></p>
+      <% end %>
+    <% end %>
+
+    <% if highlights.any? %>
+      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette) %>
+    <% end %>
+
+    <div class="mt-10 min-w-0 <%= form_body_classes %>">
+      <% if success? %>
+        <div class="rounded-2xl bg-white p-6 shadow-float ring-1 ring-stone-200/80 sm:p-9">
+          <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+        </div>
+      <% else %>
+        <%= content %>
+      <% end %>
+    </div>
+
+    <% if !success? && note.present? %>
+      <aside class="mt-10 rounded-2xl border p-5 sm:p-6 <%= palette.soft_bg %>">
+        <p class="min-w-0 break-words text-sm leading-relaxed <%= palette.soft_text %>"><%= note %></p>
+      </aside>
+    <% end %>
+  </article>
+</div>

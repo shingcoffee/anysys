@@ -70,6 +70,24 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
     expect(Journeys::LaunchChecks.new(booking.journey).errors).to eq([])
   end
 
+  it "stores journey presentation copy on the sign-up page and keeps the page name" do
+    booking = assemble("request_booking")
+    signup = assemble("member_signup", built: { "request_booking" => { "first_action_key" => booking.first_action_key } })
+    member_page = page(signup, "member")
+    stored = member_page.configuration_json["presentation"]
+    phone = member_page.input_fields.find { |field| field["property_slug"] == "phone" }
+
+    expect(member_page.name).to eq("Join the club: Your details")
+    expect(stored["skeleton"]).to eq("auto")
+    expect(stored["eyebrow"]).to eq("Join the club")
+    expect(stored["title"]).to eq("Your details")
+    expect(stored["subtitle"]).to eq("Open a membership in a minute.")
+    expect(stored["highlights"].first).to include("icon" => "book", "title" => "Search the catalogue")
+    expect(stored["note"]).to eq("We never share your email.")
+    expect(phone["placeholder"]).to eq("Mobile number")
+    expect(phone["help_text"]).to eq("We text your card here.")
+  end
+
   it "starts a member's journey from their own approved bookings and edits that record" do
     result = assemble("pay_booking")
     record = steps(result).fetch("record")

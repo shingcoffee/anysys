@@ -1,0 +1,21 @@
+<%= render AdminPageComponent.new(
+      breadcrumbs: [
+        { label: t("platform_page_skeletons.breadcrumbs.maintenance"), path: admin_maintenance_path(current_customer_id) },
+        { label: t("platform_page_skeletons.breadcrumbs.page_skeletons") }
+      ],
+      title: t("platform_page_skeletons.index.title"),
+      description: t("platform_page_skeletons.index.description"),
+      actions: [
+        { label: t("platform_page_skeletons.index.new"),
+          path: new_admin_maintenance_platform_page_skeleton_path(current_customer_id),
+          variant: :primary, icon: :plus }
+      ]
+    ) do %>
+  <%= render PageSkeletons::Admin::GalleryComponent.new(
+        skeletons: @skeletons,
+        customer_id: current_customer_id,
+        category: @category,
+        query: @query,
+        show_archived: @show_archived
+      ) %>
+<% end %>

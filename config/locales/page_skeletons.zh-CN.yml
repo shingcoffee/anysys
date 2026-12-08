@@ -1,0 +1,94 @@
+zh-CN:
+  page_skeletons:
+    catalog:
+      auto:
+        name: "自动"
+        description: "根据页面字段与用途自动选择布局。"
+      spotlight:
+        name: "焦点"
+        description: "短表单与要点面板并排展示。"
+      stepper:
+        name: "步骤条"
+        description: "带进度条的流程步骤页。"
+      classic:
+        name: "经典"
+        description: "适合较长表单或多步向导的居中卡片。"
+      editorial:
+        name: "编辑式"
+        description: "无输入项时的阅读型布局。"
+      document:
+        name: "文档"
+        description: "用于更新已有记录的审阅布局。"
+      minimal:
+        name: "极简"
+        description: "居中、无卡片装饰的布局，适合一到三个快捷字段。"
+      cover:
+        name: "封面"
+        description: "全幅品牌背景上的短注册页。"
+      hero:
+        name: "主视觉"
+        description: "品牌色横幅，表单卡片叠在其下沿。"
+      sidebar:
+        name: "侧栏"
+        description: "带粘性摘要的长表单布局。"
+      sections:
+        name: "分节"
+        description: "带本页目录的长表单布局。"
+      canvas:
+        name: "画布"
+        description: "适合密排多列表单的宽工作区。"
+    icons:
+      check: "勾选"
+      sparkles: "闪光"
+      shield: "盾牌"
+      lock: "锁"
+      clock: "时钟"
+      calendar: "日历"
+      search: "搜索"
+      bookmark: "书签"
+      book: "书本"
+      heart: "心形"
+      star: "星标"
+      user: "用户"
+      users: "用户群"
+      mail: "邮件"
+      phone: "电话"
+      map_pin: "地点"
+      credit_card: "银行卡"
+      document: "文档"
+      chart: "图表"
+      gift: "礼物"
+      bolt: "闪电"
+      globe: "地球"
+      home: "首页"
+      chat: "对话"
+      truck: "货车"
+      academic: "学术"
+      briefcase: "公文包"
+    actions:
+      sign_up: "创建账户"
+      create: "提交"
+      update: "保存更改"
+      continue: "继续"
+      content: "提交"
+    errors:
+      skeleton: "请选择已支持的页面布局。"
+      eyebrow: "眉题最多 60 个字符。"
+      title: "标题最多 120 个字符。"
+      subtitle: "副标题最多 280 个字符。"
+      note: "备注最多 200 个字符。"
+      highlights: "最多添加四条要点。"
+      highlight_title: "要点标题最多 60 个字符。"
+      highlight_body: "要点正文最多 160 个字符。"
+      icon: "请选择已支持的要点图标。"
+      page_skeleton: "请选择已支持的页面风格、none，或跟随业务域默认。"
+      key: "键名须为小写字母、数字和下划线。"
+      key_taken: "该键名已被使用。"
+      key_immutable: "键名创建后不可更改。"
+      reserved_key: "该键名为保留字。"
+      name: "请填写不超过 80 个字符的名称。"
+      description: "描述最多 280 个字符。"
+      category: "请选择通用、落地页或移动端。"
+      frame: "请选择自动或已支持的页面布局。"
+      tokens: "请选择已支持的风格令牌。"
+    version_description: "已更新展示文案"

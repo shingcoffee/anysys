@@ -35,7 +35,7 @@ export const TypeSettingsMixin = {
     this._populateTypeSettingValue("fieldMinLength", field.min_length)
     this._populateTypeSettingValue("fieldPattern", field.pattern)
     this._populateTypeSettingValue("fieldAutocomplete", field.autocomplete)
-    this._populateTypeSettingValue("fieldRows", field.rows)
+    this._populateTypeSettingValue("fieldRows", this._clampRows(field.rows))
     this._populateTypeSettingValue("fieldResize", field.resize)
     this._populateTypeSettingCheckbox("fieldShowToggle", field.show_toggle)
     this._populateTypeSettingCheckbox("fieldAllowBlank", field.allow_blank)

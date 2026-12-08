@@ -78,6 +78,7 @@ end
     "admin/maintenance/platform/customer_restorations" => "update",
     "admin/maintenance/platform/module_settings" => "index show update configuration developer",
     "admin/maintenance/platform/industry_templates" => "index show edit update",
+    "admin/maintenance/platform/page_skeletons" => "index new create edit update preview",
     "admin/maintenance/platform/industry_template_assignments" => "create destroy",
     "admin/maintenance/platform/industry_template_cards" => "show",
     "admin/maintenance/platform/industry_template_default_seeds" => "create destroy",

@@ -29,4 +29,10 @@ RSpec.describe FormFields::DateTimeFieldComponent, type: :component do
     expect(page).to have_css('input#entry_opens_at[type="datetime-local"]')
     expect(page).not_to have_css('label')
   end
+
+  it 'renders a leading calendar icon' do
+    render_field
+    expect(page).to have_css('svg.pointer-events-none[aria-hidden="true"]')
+    expect(page).to have_css('input.pl-10\\!')
+  end
 end

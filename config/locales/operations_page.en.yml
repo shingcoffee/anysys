@@ -3,6 +3,11 @@ en:
     violations:
       page:
         not_found: "No page with the action key %{key} is visible to the %{audience} audience."
+        id_not_found: "No page with id %{id} belongs to this workspace."
+        field_not_found: "This page has no field named %{field}."
         processing_refused: "%{page} cannot use the form processing %{name}: %{errors}"
+        presentation_refused: "%{page} could not take this presentation: %{errors}"
       processing:
         id_not_found: "This workspace has no form processing with id %{id}."
+      page_skeleton:
+        not_found: "No active page style named %{key} was found."

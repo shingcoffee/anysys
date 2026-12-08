@@ -63,4 +63,17 @@ RSpec.describe FormFields::EmailFieldComponent, type: :component do
     render_field(theme: { 'primary_color' => 'blue' })
     expect(page).to have_css('input.ring-blue-500')
   end
+
+  it 'renders a leading envelope icon and left padding' do
+    render_field
+    expect(page).to have_css('svg.pointer-events-none[aria-hidden="true"]')
+    expect(page).to have_css('input.pl-10\\!')
+  end
+
+  it 'renders help_text without leaking it onto the input' do
+    render_field(help_text: 'Work email only')
+    expect(page).to have_css('p#field_email_help', text: 'Work email only')
+    expect(page).to have_css('input[aria-describedby="field_email_help"]')
+    expect(page).not_to have_css('input[help_text]')
+  end
 end

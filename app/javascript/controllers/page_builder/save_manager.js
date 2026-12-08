@@ -35,6 +35,7 @@ export class SaveManager extends BaseManager {
       rules: this.c.configuration.rules,
       calculations: this.c.configuration.calculations,
       theme: this.c.configuration.theme,
+      presentation: this.c.configuration.presentation,
       preview_active_page: activePageId
     }
 
@@ -73,7 +74,8 @@ export class SaveManager extends BaseManager {
       wizard_settings: this.c.configuration.wizard_settings,
       rules: this.c.configuration.rules,
       calculations: this.c.configuration.calculations,
-      theme: this.c.configuration.theme
+      theme: this.c.configuration.theme,
+      presentation: this.c.configuration.presentation
     }
 
     // Preserve existing captcha config so a save can't wipe a historical flag.

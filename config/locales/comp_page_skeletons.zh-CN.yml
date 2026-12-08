@@ -1,0 +1,35 @@
+"zh-CN":
+  comp_page_skeletons:
+    brand:
+      asks: "需要填写"
+      duration:
+        one: "约 1 分钟"
+        other: "约 %{count} 分钟"
+      more_fields:
+        one: "另有 1 项"
+        other: "另有 %{count} 项"
+    form:
+      heading:
+        sign_up: "创建账户"
+        create: "填写信息"
+        update: "更新信息"
+        continue: "填写信息"
+    success:
+      headline: "一切就绪"
+      submit_another: "再提交一份"
+    stepper:
+      current: "当前"
+    document:
+      summary: "摘要"
+      read_only: "只读"
+    sections:
+      title: "本页内容"
+      aria: "表单章节"
+    summary:
+      aria: "需要填写"
+      fields:
+        one: "%{count} 个字段"
+        other: "%{count} 个字段"
+    aria:
+      highlights: "要点"
+      summary: "摘要"

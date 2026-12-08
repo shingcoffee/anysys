@@ -328,6 +328,7 @@ en:
         module_settings: "Module Settings"
         billing: "Billing"
         industry_templates: "Industry Templates"
+        page_skeletons: "Page skeletons"
         code_generators: "Code Generators"
         developer_docs: "Developer reference"
         shared_resources: "Shared Resources"

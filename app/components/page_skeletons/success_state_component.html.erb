@@ -1,0 +1,17 @@
+<div class="w-full text-center" data-page-skeleton-success>
+  <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-50 ring-8 ring-emerald-50/80">
+    <span class="inline-flex size-12 items-center justify-center rounded-full bg-gradient-to-b from-emerald-400 to-emerald-600 text-white shadow-md shadow-emerald-600/30">
+      <%= render PageSkeletons::IconComponent.new(name: "check", css: "size-6", stroke_width: "2.25") %>
+    </span>
+  </div>
+
+  <h2 class="mt-6 text-2xl font-semibold tracking-tight text-slate-900"><%= t("comp_page_skeletons.success.headline") %></h2>
+  <p class="mt-2 text-pretty text-[15px] leading-relaxed text-slate-600"><%= message %></p>
+
+  <% if restart? %>
+    <a href="<%= restart_url %>"
+       class="mt-6 inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-medium text-slate-500 motion-safe:transition-colors hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-400">
+      <%= t("comp_page_skeletons.success.submit_another") %>
+    </a>
+  <% end %>
+</div>

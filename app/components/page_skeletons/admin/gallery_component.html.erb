@@ -1,0 +1,92 @@
+<div class="flex flex-col gap-6" data-page-skeletons-gallery="true">
+  <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+    <nav class="flex min-w-0 flex-wrap items-center gap-2" aria-label="<%= t("platform_page_skeletons.filters.category") %>">
+      <%= link_to all_filter_path,
+            class: category.blank? ? "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-3 text-sm font-semibold text-white shadow-xs" : "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface px-3 text-sm font-medium text-text-secondary ring-1 ring-inset ring-border-subtle hover:bg-surface-hover hover:text-text-primary",
+            aria: { current: (category.blank? ? "page" : nil) } do %>
+        <%= t("platform_page_skeletons.filters.all") %>
+      <% end %>
+      <% filter_items.each do |item| %>
+        <%= link_to item[:path],
+              class: category == item[:id] ? "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-3 text-sm font-semibold text-white shadow-xs" : "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface px-3 text-sm font-medium text-text-secondary ring-1 ring-inset ring-border-subtle hover:bg-surface-hover hover:text-text-primary",
+              aria: { current: (category == item[:id] ? "page" : nil) } do %>
+          <%= item[:label] %>
+        <% end %>
+      <% end %>
+    </nav>
+
+    <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+      <%= form_with url: search_path, method: :get, local: true, class: "min-w-0 flex-1" do %>
+        <% if category.present? %>
+          <%= hidden_field_tag :category, category %>
+        <% end %>
+        <% if show_archived? %>
+          <%= hidden_field_tag :archived, "1" %>
+        <% end %>
+        <label class="sr-only" for="page-skeletons-search"><%= t("platform_page_skeletons.filters.search") %></label>
+        <input id="page-skeletons-search" type="search" name="q" value="<%= query %>"
+               placeholder="<%= t("platform_page_skeletons.filters.search_placeholder") %>"
+               class="input-field min-h-11 w-full">
+      <% end %>
+      <%= link_to archived_toggle_path,
+            class: "inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-text-secondary ring-1 ring-inset ring-border-subtle hover:bg-surface-hover hover:text-text-primary" do %>
+        <%= show_archived? ? t("platform_page_skeletons.filters.hide_archived") : t("platform_page_skeletons.filters.show_archived") %>
+      <% end %>
+    </div>
+  </div>
+
+  <% if empty? %>
+    <div class="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-16 text-center">
+      <h2 class="text-body font-semibold text-text-primary"><%= t("platform_page_skeletons.index.empty_title") %></h2>
+      <p class="mt-1 text-sm text-text-secondary"><%= t("platform_page_skeletons.index.empty_description") %></p>
+    </div>
+  <% else %>
+    <div class="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" role="list">
+      <% skeletons.each do |skeleton| %>
+        <% skin = skin_for(skeleton) %>
+        <article class="group flex min-w-0 flex-col overflow-hidden rounded-xl bg-surface ring-1 ring-border-subtle" role="listitem" data-skeleton-key="<%= skeleton.key %>">
+          <div class="h-28 min-w-0 <%= skin.root_bg %> p-3">
+            <div class="flex h-full min-w-0 overflow-hidden <%= skin.swatch_card %>">
+              <div class="w-1.5 shrink-0 <%= skin.accent_bar %>"></div>
+              <div class="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-3">
+                <div class="h-2 w-2/3 rounded-full bg-slate-200"></div>
+                <div class="h-2 w-full rounded-full bg-slate-100"></div>
+                <div class="h-2 w-1/2 rounded-full bg-slate-100"></div>
+              </div>
+            </div>
+          </div>
+          <div class="flex min-w-0 flex-1 flex-col px-4 py-4">
+            <div class="flex min-w-0 items-start justify-between gap-2">
+              <h3 class="min-w-0 break-words text-md font-semibold leading-snug tracking-tight text-text-primary"><%= skeleton.display_name %></h3>
+              <% if skeleton.archived? %>
+                <%= render BadgeComponent.new(variant: :warning, size: :sm) do %>
+                  <%= t("platform_page_skeletons.badges.archived") %>
+                <% end %>
+              <% end %>
+            </div>
+            <p class="mt-1 min-w-0 truncate text-xs text-text-secondary"><%= skeleton.key %></p>
+            <% if skeleton.source_style.present? %>
+              <p class="mt-0.5 min-w-0 truncate text-xs text-text-secondary"><%= t("platform_page_skeletons.gallery.source", style: skeleton.source_style) %></p>
+            <% end %>
+            <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
+              <%= render BadgeComponent.new(variant: :info, size: :sm) do %>
+                <%= category_label(skeleton.category) %>
+              <% end %>
+              <%= render BadgeComponent.new(variant: :default, size: :sm) do %>
+                <%= frame_label(skeleton.frame) %>
+              <% end %>
+            </div>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <%= render ButtonComponent.new(variant: :secondary, size: :sm, tag: :a, href: preview_path(skeleton)) do %>
+                <%= t("platform_page_skeletons.actions.preview") %>
+              <% end %>
+              <%= render ButtonComponent.new(variant: :primary, size: :sm, tag: :a, href: edit_path(skeleton)) do %>
+                <%= t("common.actions.edit") %>
+              <% end %>
+            </div>
+          </div>
+        </article>
+      <% end %>
+    </div>
+  <% end %>
+</div>

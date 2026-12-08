@@ -210,6 +210,20 @@ describe("SaveManager", () => {
       expect(global.fetch).toHaveBeenCalled()
     })
 
+    it("saves the page presentation", async () => {
+      const presentation = { skeleton: "spotlight", eyebrow: "Join", highlights: [{ icon: "search", title: "Find" }] }
+      const { ctrl } = ctrlFor({
+        configuration: { pages: [{ id: "p1", fields: [] }], theme: {}, presentation },
+      })
+      global.fetch = vi.fn(async (_url, opts) => {
+        const config = JSON.parse(JSON.parse(opts.body).page.configuration)
+        expect(config.presentation).toEqual(presentation)
+        return { status: 200, ok: true, json: async () => ({}) }
+      })
+      await new SaveManager(ctrl).performSave()
+      expect(global.fetch).toHaveBeenCalled()
+    })
+
     it("sends no CSRF token when the meta tag is absent", async () => {
       const { ctrl } = ctrlFor()
       global.fetch = vi.fn(async (_url, opts) => {

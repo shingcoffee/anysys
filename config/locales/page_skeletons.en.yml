@@ -1,0 +1,94 @@
+en:
+  page_skeletons:
+    catalog:
+      auto:
+        name: "Automatic"
+        description: "Pick a layout from the page's fields and purpose."
+      spotlight:
+        name: "Spotlight"
+        description: "A short form beside a highlight panel."
+      stepper:
+        name: "Stepper"
+        description: "A journey step with a progress rail."
+      classic:
+        name: "Classic"
+        description: "A centred card for longer or multi-step forms."
+      editorial:
+        name: "Editorial"
+        description: "A reading layout for pages without inputs."
+      document:
+        name: "Document"
+        description: "A review layout for updating an existing record."
+      minimal:
+        name: "Minimal"
+        description: "A centred, chrome-free layout for one to three quick fields."
+      cover:
+        name: "Cover"
+        description: "A short sign-up on a full-bleed brand background."
+      hero:
+        name: "Hero"
+        description: "A brand banner with the form card overlapping it."
+      sidebar:
+        name: "Sidebar"
+        description: "A long form with a sticky summary of what it asks."
+      sections:
+        name: "Sections"
+        description: "A long form with an on-this-page index of its sections."
+      canvas:
+        name: "Canvas"
+        description: "A wide workspace for dense, multi-column forms."
+    icons:
+      check: "Check"
+      sparkles: "Sparkles"
+      shield: "Shield"
+      lock: "Lock"
+      clock: "Clock"
+      calendar: "Calendar"
+      search: "Search"
+      bookmark: "Bookmark"
+      book: "Book"
+      heart: "Heart"
+      star: "Star"
+      user: "User"
+      users: "Users"
+      mail: "Mail"
+      phone: "Phone"
+      map_pin: "Map pin"
+      credit_card: "Credit card"
+      document: "Document"
+      chart: "Chart"
+      gift: "Gift"
+      bolt: "Bolt"
+      globe: "Globe"
+      home: "Home"
+      chat: "Chat"
+      truck: "Truck"
+      academic: "Academic"
+      briefcase: "Briefcase"
+    actions:
+      sign_up: "Create account"
+      create: "Submit"
+      update: "Save changes"
+      continue: "Continue"
+      content: "Submit"
+    errors:
+      skeleton: "Choose a recognised page layout."
+      eyebrow: "Eyebrow must be 60 characters or fewer."
+      title: "Title must be 120 characters or fewer."
+      subtitle: "Subtitle must be 280 characters or fewer."
+      note: "Note must be 200 characters or fewer."
+      highlights: "Add at most four highlights."
+      highlight_title: "Highlight title must be 60 characters or fewer."
+      highlight_body: "Highlight body must be 160 characters or fewer."
+      icon: "Choose a recognised highlight icon."
+      page_skeleton: "Choose a recognised page style, none, or the domain default."
+      key: "Use a lowercase key with letters, numbers and underscores."
+      key_taken: "This key is already used."
+      key_immutable: "The key cannot be changed."
+      reserved_key: "This key is reserved."
+      name: "Enter a name of at most 80 characters."
+      description: "Description must be 280 characters or fewer."
+      category: "Choose general, landing or mobile."
+      frame: "Choose automatic or a recognised page layout."
+      tokens: "Choose recognised token values."
+    version_description: "Updated presentation"

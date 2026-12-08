@@ -126,6 +126,7 @@ RSpec.describe MaintenanceContributor do
       support_tickets_node = nodes.find { |n| n.label == "Support tickets" }
       module_settings_node = nodes.find { |n| n.label == "Module Settings" }
       templates_node = nodes.find { |n| n.label == "Industry Templates" }
+      page_skeletons_node = nodes.find { |n| n.label == "Page skeletons" }
       generators_node = nodes.find { |n| n.label == "Code Generators" }
 
       expect(customers_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/customers")
@@ -136,6 +137,9 @@ RSpec.describe MaintenanceContributor do
       expect(nodes.map(&:label).index("Support tickets")).to eq(nodes.map(&:label).index("Announcements") + 1)
       expect(module_settings_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/module_settings")
       expect(templates_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/industry_templates")
+      expect(page_skeletons_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/page_skeletons")
+      expect(page_skeletons_node.match_prefix).to eq("/#{platform_customer.id}/admin/maintenance/platform/page_skeletons")
+      expect(nodes.map(&:label).index("Page skeletons")).to eq(nodes.map(&:label).index("Industry Templates") + 1)
       expect(generators_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/code_generators")
 
       docs_node = nodes.find { |n| n.label == "Developer reference" }
@@ -159,7 +163,7 @@ RSpec.describe MaintenanceContributor do
     it "does not include platform-only items" do
       nodes = contribute(member_context)
       labels = nodes.map(&:label)
-      expect(labels).not_to include("Platform", "Customers", "Customer hostnames", "Announcements", "Support tickets", "Module Settings", "Industry Templates", "Code Generators", "Developer reference", "Shared Resources")
+      expect(labels).not_to include("Platform", "Customers", "Customer hostnames", "Announcements", "Support tickets", "Module Settings", "Industry Templates", "Page skeletons", "Code Generators", "Developer reference", "Shared Resources")
     end
   end
 end

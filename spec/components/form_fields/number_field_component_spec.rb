@@ -93,4 +93,21 @@ RSpec.describe FormFields::NumberFieldComponent, type: :component do
     render_field(theme: { 'primary_color' => 'blue' })
     expect(page).to have_css('input.ring-blue-500')
   end
+
+  it 'keeps a plain number input icon-less' do
+    render_field
+    expect(page).not_to have_css('svg.pointer-events-none')
+  end
+
+  it 'renders a leading banknote icon for currency fields' do
+    render_field(html_type: 'currency')
+    expect(page).to have_css('svg.pointer-events-none[aria-hidden="true"]')
+    expect(page).to have_css('input.pl-10\\!')
+  end
+
+  it 'renders help_text without leaking it onto the input' do
+    render_field(help_text: 'Whole numbers only')
+    expect(page).to have_css('p#field_quantity_help', text: 'Whole numbers only')
+    expect(page).not_to have_css('input[help_text]')
+  end
 end

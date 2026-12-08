@@ -268,10 +268,11 @@ RSpec.describe PageContentGenerator, "theme propagation and graceful degradation
       field
     end
 
-    it "collapses a half-width field to full on mobile, half from md up" do
+    it "collapses a half-width field to full on mobile, half from the container md rung" do
       generated = described_class.new(make_page(fields: [text_field("a", width: "half"),
                                                          text_field("b", width: "half")])).generate
-      expect(generated).to include("col-span-12 md:col-span-6")
+      expect(generated).to include("col-span-12")
+      expect(generated).to include("@md:col-span-6")
     end
 
     it "honors an explicitly authored mobile width over the full-width default" do
@@ -279,8 +280,8 @@ RSpec.describe PageContentGenerator, "theme propagation and graceful degradation
         text_field("a", width: "half", responsive_widths: { "mobile" => "half" }),
         text_field("b", width: "half", responsive_widths: { "mobile" => "half" })
       ])).generate
-      expect(generated).to match(/class="[^"]*\bcol-span-6\b[^"]*"/)
-      expect(generated).not_to include("md:col-span-6")
+      expect(generated).to match(/class="@container min-w-0 [^"]*\bcol-span-6\b[^"]*"/)
+      expect(generated).to include("@md:col-span-6")
     end
 
     it "treats unknown width values as full rows (no grid, no col-span classes)" do
@@ -294,8 +295,9 @@ RSpec.describe PageContentGenerator, "theme propagation and graceful degradation
     it "emits only literal breakpoint classes (no interpolation artifacts)" do
       generated = described_class.new(make_page(fields: [text_field("a", width: "third"),
                                                          text_field("b", width: "third")])).generate
-      expect(generated).to include("md:col-span-4")
-      expect(generated).not_to match(/md:#\{/)
+      expect(generated).to include("@md:col-span-6")
+      expect(generated).to include("@2xl:col-span-4")
+      expect(generated).not_to match(/@md:#\{/)
     end
   end
 

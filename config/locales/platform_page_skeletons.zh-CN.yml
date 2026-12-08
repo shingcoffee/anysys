@@ -1,0 +1,106 @@
+zh-CN:
+  platform_page_skeletons:
+    nav: "页面骨架"
+    breadcrumbs:
+      maintenance: "维护"
+      page_skeletons: "页面骨架"
+    flash:
+      created: "页面骨架已创建。"
+      updated: "页面骨架已更新。"
+      save_failed: "无法保存页面骨架。"
+    index:
+      title: "页面骨架"
+      description: "用于公开页与会员表单页的视觉风格。"
+      new: "新建骨架"
+      empty_title: "暂无页面骨架"
+      empty_description: "可以新建骨架，或显示已归档的风格。"
+    new:
+      title: "新建页面骨架"
+      description: "向目录添加可供业务域与页面选用的视觉风格。"
+    edit:
+      title: "编辑页面骨架"
+      description: "正在更新 %{name}。"
+    filters:
+      category: "分类"
+      all: "全部"
+      search: "搜索"
+      search_placeholder: "按名称、键名或来源搜索"
+      show_archived: "显示已归档"
+      hide_archived: "隐藏已归档"
+    actions:
+      preview: "预览"
+    badges:
+      archived: "已归档"
+    options:
+      archived: "%{name}（已归档）"
+    gallery:
+      source: "来源：%{style}"
+    form:
+      details: "基本信息"
+      tokens: "令牌"
+      tokens_hint: "应用于公开页与会员表单页的有界视觉令牌。"
+      key: "键名"
+      key_hint: "仅小写字母、数字和下划线，创建后不可更改。"
+      name: "名称"
+      description: "说明"
+      category: "分类"
+      frame: "首选布局"
+      position: "排序"
+      archived: "已归档"
+      create: "创建骨架"
+      source_style: "来源风格：%{style}"
+    preview:
+      back_index: "返回目录"
+      back_edit: "编辑"
+      frames: "布局"
+      sample:
+        brand: "Harbor"
+        eyebrow: "加入项目"
+        title: "创建账号"
+        subtitle: "填写少量信息，即可开通工作区。"
+        note: "我们不会分享你的邮箱。"
+        submit: "继续"
+        sections:
+          contact: "联系方式"
+          details: "详细信息"
+        highlights:
+          0:
+            title: "引导式设置"
+            body: "从注册到可用工作区，路径简短清晰。"
+          1:
+            title: "默认安全"
+            body: "资料仅留在本租户，不会对外出售。"
+          2:
+            title: "适配手机"
+            body: "长标签与宽行在手机上也能完整换行。"
+          3:
+            title: "任意字段组合"
+            body: "文本、文件与高输入框都保持可读节奏。"
+        fields:
+          full_name: "姓名"
+          email: "邮箱"
+          role: "角色"
+          plan: "方案"
+          notes: "备注"
+          start_date: "开始日期"
+          terms: "我已同意条款"
+          attachment: "附件"
+          city: "城市"
+          region: "地区"
+          postal: "邮编"
+        options:
+          member: "会员"
+          admin: "管理员"
+          owner: "所有者"
+          starter: "入门"
+          growth: "成长"
+          scale: "规模"
+    domain:
+      label: "页面骨架"
+      none: "无 — 使用各页面自身主题"
+      hint: "将该风格应用到本业务域的公开与会员表单页。页面仍可单独覆盖。"
+    settings:
+      label: "骨架"
+      follow_domain: "跟随业务域默认"
+      none: "无 — 使用本页自身主题"
+      hint: "跟随业务域默认风格、使用本页自身主题，或锁定目录中的某个骨架。"

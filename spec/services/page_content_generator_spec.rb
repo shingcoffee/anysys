@@ -80,7 +80,7 @@ RSpec.describe PageContentGenerator do
     it "uses submit_button_text from settings" do
       result = described_class.new(page).generate
 
-      expect(result).to include('submit_text: "Send"')
+      expect(result).to include('submit_text: page_submit_label("Send")')
     end
 
     it "generates WizardComponent for multi-page forms" do
@@ -151,6 +151,12 @@ RSpec.describe PageContentGenerator do
       it "uses TextareaFieldComponent" do
         result = described_class.new(page).generate
         expect(result).to include("render FormFields::TextareaFieldComponent")
+      end
+
+      it "passes clamped rows when the field sets them" do
+        fields.first["rows"] = 20
+        result = described_class.new(page).generate
+        expect(result).to include("rows: 12")
       end
     end
 
@@ -283,10 +289,16 @@ RSpec.describe PageContentGenerator do
     it "applies appropriate Tailwind width classes" do
       result = described_class.new(page).generate
 
-      # Full-width fields render standalone; half and third use grid col-span classes
+      # Full-width fields render standalone; half and third use the container ladder
       expect(result).to include("grid grid-cols-12")
-      expect(result).to include("col-span-6")
-      expect(result).to include("col-span-4")
+      expect(result).to include("@md:col-span-6")
+      expect(result).to include("@2xl:col-span-4")
+    end
+
+    it "top-aligns row cells and keeps a vertical gap when they stack" do
+      result = described_class.new(page).generate
+
+      expect(result).to include('class="grid grid-cols-12 gap-x-4 gap-y-5 items-start"')
     end
   end
 
@@ -392,7 +404,7 @@ RSpec.describe PageContentGenerator do
     it "uses submit_text from settings" do
       result = described_class.new(page).generate
 
-      expect(result).to include('submit_text: "Finish"')
+      expect(result).to include('submit_text: page_submit_label("Finish")')
     end
   end
 
@@ -845,7 +857,7 @@ RSpec.describe PageContentGenerator do
       result = described_class.new(page).generate
       # Theme is now passed unconditionally; the || {} fallback ensures components
       # always receive a hash (never nil), even when the page has no theme key.
-      expect(result).to include('theme: (@page.configuration_json["theme"] || {})')
+      expect(result).to include('theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {})')
       # Generated ERB must be syntactically valid Ruby
       expect { ERB.new(result) }.not_to raise_error
     end
@@ -1247,19 +1259,17 @@ RSpec.describe PageContentGenerator do
     end
   end
 
-  describe "#generate — responsive_col_span branches (lines 259-260)" do
-    # tablet == mobile → no md: class emitted (line 259 :else)
-    # desktop == tablet but != mobile → only lg: class emitted (line 260 :else)
+  describe "#generate — container ladder and tablet override" do
     let(:base_config) do
-      lambda do |responsive_widths|
+      lambda do |responsive_widths, width: "half"|
         {
           "pages" => [{
             "id" => "p1",
             "fields" => [
               { "id" => "f1", "property_slug" => "a", "property_type" => "string", "html_type" => "text",
-                "label" => "A", "width" => "half", "responsive_widths" => responsive_widths },
+                "label" => "A", "width" => width, "responsive_widths" => responsive_widths },
               { "id" => "f2", "property_slug" => "b", "property_type" => "string", "html_type" => "text",
-                "label" => "B", "width" => "third", "responsive_widths" => responsive_widths }
+                "label" => "B", "width" => width, "responsive_widths" => responsive_widths }
             ]
           }],
           "metadata" => {}
@@ -1267,22 +1277,24 @@ RSpec.describe PageContentGenerator do
       end
     end
 
-    it "omits md: class when tablet == mobile (line 259 :else branch)" do
-      # mobile=full, tablet defaults to desktop(half) — tablet != mobile → md: emitted normally.
-      # To omit md:, set tablet explicitly equal to mobile:
-      config = base_config.call({ "mobile" => "half", "tablet" => "half" })
-      page   = ui_page(config)
-      result = described_class.new(page).generate
-      expect(result).not_to include("md:col-span-6")
+    it "keeps the desktop ladder when tablet equals the desktop width" do
+      config = base_config.call({ "mobile" => "half", "tablet" => "half" }, width: "half")
+      result = described_class.new(ui_page(config)).generate
+      expect(result).to include("@md:col-span-6")
+      expect(result).not_to include("lg:col-span")
     end
 
-    it "includes lg: class when desktop != tablet (line 260 :then branch)" do
-      # mobile=full, tablet=half, desktop=third — all different → both md: and lg: emitted
-      config = base_config.call({ "mobile" => "full", "tablet" => "half" })
-      # fields have width "third" (desktop); tablet "half" != desktop "third" → lg: class
-      page   = ui_page(config)
-      result = described_class.new(page).generate
-      expect(result).to include("lg:col-span-4")
+    it "makes every cell of a shared row its own container" do
+      config = base_config.call({}, width: "half")
+      result = described_class.new(ui_page(config)).generate
+      expect(result).to include('<div class="@container min-w-0 col-span-12 @md:col-span-6">')
+    end
+
+    it "replaces the first ladder rung when tablet differs from desktop width" do
+      config = base_config.call({ "mobile" => "full", "tablet" => "half" }, width: "third")
+      result = described_class.new(ui_page(config)).generate
+      expect(result).to include("min-w-0 col-span-12 @md:col-span-6 @2xl:col-span-4")
+      expect(result).not_to include("lg:col-span")
     end
   end
 
@@ -1506,6 +1518,152 @@ RSpec.describe PageContentGenerator do
 
       expect(result).to include('data-field-id="f2"')
       expect(result).not_to include("<fieldset disabled")
+    end
+  end
+
+  describe "page skeletons" do
+    it "omits claimed intro heading and paragraph elements and emits page_submit_label" do
+      config = {
+        "pages" => [{
+          "id" => "page_1",
+          "fields" => [
+            { "id" => "h1", "property_type" => "layout", "field_type" => "heading", "content" => "Hello" },
+            { "id" => "p1", "property_type" => "layout", "field_type" => "paragraph", "content" => "Welcome." },
+            { "id" => "f1", "property_slug" => "email", "property_type" => "email", "html_type" => "email", "label" => "Email" }
+          ]
+        }]
+      }
+      page = ui_page(config)
+      skeleton = PageSkeletons::Resolver.call(page: page)
+
+      result = described_class.new(page, skeleton: skeleton).generate
+
+      expect(skeleton.claims_intro?).to be(true)
+      expect(result).not_to include("HeadingElementComponent")
+      expect(result).not_to include("ParagraphElementComponent")
+      expect(result).to include("EmailFieldComponent")
+      expect(result).to include("submit_text: page_submit_label")
+      expect(result).not_to include('t("public_views.forms.submit")')
+    end
+
+    it "renders the page wrapper bare so the skeleton owns the card" do
+      result = described_class.new(ui_page({ "pages" => [{ "id" => "page_1", "fields" => [
+        { "id" => "f1", "property_slug" => "email", "property_type" => "email", "html_type" => "email", "label" => "Email" }
+      ] }] })).generate
+
+      expect(result).to include("FormFields::PageComponent.new(page: @page, bare: !@page_skeleton.nil?,")
+    end
+  end
+
+  describe "container wrapper, width ladder, wide inputs and section anchors" do
+    def pair(html_type, width:, options: nil, responsive_widths: nil, extra: {})
+      [1, 2].map do |n|
+        field = {
+          "id" => "f#{n}", "property_slug" => "f#{n}", "property_type" => "string",
+          "html_type" => html_type, "label" => "F#{n}", "width" => width
+        }.merge(extra)
+        field["options"] = options if options
+        field["responsive_widths"] = responsive_widths if responsive_widths
+        field
+      end
+    end
+
+    def generate_for(fields, theme: nil)
+      config = { "pages" => [{ "id" => "p1", "fields" => fields }], "metadata" => {} }
+      config["theme"] = theme if theme
+      described_class.new(ui_page(config)).generate
+    end
+
+    it "wraps rows in one @container that uses the theme field spacing" do
+      result = generate_for(pair("text", width: "half"), theme: { "field_spacing" => "relaxed" })
+
+      expect(result).to include('<div class="@container space-y-8">')
+      expect(result).to include('class="grid grid-cols-12 gap-x-4 gap-y-5 items-start"')
+    end
+
+    def with_companion(width, html_type: "text", **extra)
+      companion = width == "quarter" ? "half" : "quarter"
+      [
+        { "id" => "f1", "property_slug" => "f1", "property_type" => "string",
+          "html_type" => html_type, "label" => "F1", "width" => width }.merge(extra),
+        { "id" => "f2", "property_slug" => "f2", "property_type" => "string",
+          "html_type" => "text", "label" => "F2", "width" => companion }
+      ]
+    end
+
+    it "emits the container ladder for every desktop width" do
+      expect(generate_for(with_companion("half"))).to include("min-w-0 col-span-12 @md:col-span-6")
+      expect(generate_for(with_companion("third"))).to include("min-w-0 col-span-12 @md:col-span-6 @2xl:col-span-4")
+      expect(generate_for(with_companion("quarter"))).to include("min-w-0 col-span-12 @md:col-span-6 @3xl:col-span-3")
+      expect(generate_for(with_companion("two_thirds"))).to include("min-w-0 col-span-12 @2xl:col-span-8")
+      expect(generate_for(with_companion("three_quarters"))).to include("min-w-0 col-span-12 @2xl:col-span-9")
+      expect(generate_for(pair("text", width: "full"))).not_to include("@md:col-span")
+    end
+
+    it "starts a wide input's rung at @2xl" do
+      expect(generate_for(pair("textarea", width: "half"))).to include("min-w-0 col-span-12 @2xl:col-span-6")
+      expect(generate_for(pair("rich-text", width: "third"))).to include("@2xl:col-span-4")
+      expect(generate_for(pair("file", width: "quarter"))).to include("@2xl:col-span-3")
+      expect(generate_for(pair("multi-select", width: "half"))).to include("@2xl:col-span-6")
+      many = Array.new(5) { |i| { "label" => "O#{i}", "value" => i.to_s } }
+      expect(generate_for(pair("radio", width: "half", options: many))).to include("@2xl:col-span-6")
+      few = [{ "label" => "A" }, { "label" => "B" }]
+      expect(generate_for(pair("radio", width: "half", options: few))).to include("@md:col-span-6")
+    end
+
+    it "replaces the first ladder rung when an explicit tablet width differs from desktop" do
+      result = generate_for(pair("text", width: "half", responsive_widths: { "tablet" => "third" }))
+
+      expect(result).to include("min-w-0 col-span-12 @md:col-span-4")
+      expect(result).not_to include("@md:col-span-6")
+    end
+
+    it "puts a parameterized, escaped section anchor on heading and section wrappers" do
+      result = generate_for([
+        { "id" => "About You", "field_type" => "heading", "property_type" => "layout", "content" => "Hello" },
+        { "id" => 'sec>"', "field_type" => "section", "property_type" => "layout", "label" => "Details" },
+        { "id" => "!!!", "field_type" => "heading", "property_type" => "layout", "content" => "Skip" },
+        { "id" => "div1", "field_type" => "divider", "property_type" => "layout" }
+      ])
+
+      expect(result).to include('<div data-field-id="About You" id="page-section-about-you" class="scroll-mt-24">')
+      expect(result).to include('id="page-section-sec"')
+      expect(result).to include("scroll-mt-24")
+      expect(result).not_to include('id="page-section-"')
+      expect(result).to include('<div data-field-id="div1">')
+      expect(result).not_to match(/data-field-id="div1"[^>]*scroll-mt-24/)
+    end
+
+    it "wraps wizard steps and content-only pages in a container" do
+      wizard = ui_page({
+        "pages" => [
+          { "id" => "p1", "fields" => [{ "id" => "a", "property_slug" => "a", "property_type" => "string", "html_type" => "text", "label" => "A" }] },
+          { "id" => "p2", "fields" => [{ "id" => "b", "property_slug" => "b", "property_type" => "string", "html_type" => "text", "label" => "B" }] }
+        ],
+        "metadata" => {}
+      })
+      content_only = ui_page({
+        "pages" => [{ "id" => "p1", "fields" => [
+          { "id" => "h1", "field_type" => "heading", "property_type" => "layout", "content" => "Hi" }
+        ] }],
+        "metadata" => {}
+      })
+
+      expect(described_class.new(wizard).generate.scan('<div class="@container space-y-5">').size).to eq(2)
+      expect(described_class.new(content_only).generate).to include('<div class="@container space-y-5">')
+    end
+
+    it "wraps nested column rows in their own container" do
+      result = generate_for([
+        { "id" => "f_cols", "field_type" => "columns", "property_type" => "layout",
+          "column_layout" => "50-50",
+          "columns" => [
+            { "fields" => [{ "id" => "c1", "property_slug" => "c1", "property_type" => "string", "html_type" => "text", "label" => "C1" }] },
+            { "fields" => [{ "id" => "c2", "property_slug" => "c2", "property_type" => "string", "html_type" => "text", "label" => "C2" }] }
+          ] }
+      ])
+
+      expect(result.scan('<div class="@container space-y-5">').size).to eq(3)
     end
   end
 end

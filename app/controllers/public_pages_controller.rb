@@ -20,7 +20,7 @@ class PublicPagesController < ApplicationController
   include PageShortcuts::RouteContext
   include PageShortcuts::PublicPathContext
 
-  layout "public_page"
+  layout "page_skeleton"
 
   rescue_from ActiveRecord::RecordNotFound, with: :render_page_not_found
 
@@ -32,6 +32,10 @@ class PublicPagesController < ApplicationController
   def show
     assign_page_continuation
     prepare_page_render(@page, prefill: page_prefill_values)
+    return unless flash[:page_submitted].to_i == @page.id
+
+    @page_success_message = flash[:notice]
+    @page_restart_url = public_page_location(@page)
   end
 
   def submit

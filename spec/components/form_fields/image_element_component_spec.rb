@@ -13,6 +13,7 @@ RSpec.describe FormFields::ImageElementComponent, type: :component do
     render_image(alt_text: 'A photo')
     expect(page).to have_css('img[src="https://example.com/photo.jpg"]')
     expect(page).to have_css('img[alt="A photo"]')
+    expect(page).to have_css('img.h-auto.max-w-full')
   end
 
   it 'renders a placeholder when no URL is provided' do

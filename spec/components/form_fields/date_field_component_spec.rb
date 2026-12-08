@@ -63,4 +63,16 @@ RSpec.describe FormFields::DateFieldComponent, type: :component do
     render_field(theme: { 'primary_color' => 'blue' })
     expect(page).to have_css('input.ring-blue-500')
   end
+
+  it 'renders a leading calendar icon' do
+    render_field
+    expect(page).to have_css('svg.pointer-events-none[aria-hidden="true"]')
+    expect(page).to have_css('input.pl-10\\!')
+  end
+
+  it 'renders help_text without leaking it onto the input' do
+    render_field(help_text: 'Use the date on your card')
+    expect(page).to have_css('p#field_birthday_help', text: 'Use the date on your card')
+    expect(page).not_to have_css('input[help_text]')
+  end
 end

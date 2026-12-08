@@ -25,5 +25,9 @@ module FormFields
       base[:step] = step if step.present?
       base
     end
+
+    def render_input
+      tag.input(**input_attributes)
+    end
   end
 end

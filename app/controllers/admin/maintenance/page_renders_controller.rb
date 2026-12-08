@@ -14,7 +14,7 @@ module Admin
         @page = definition_scope(Page).find(params[:page_id])
         raise ActiveRecord::RecordNotFound unless @page.launched? && @page.visible_to?(:admin)
 
-        prepare_page_render(@page, quick_add_depth: 0)
+        prepare_page_render(@page, quick_add_depth: 0, skeleton: false)
       end
     end
   end

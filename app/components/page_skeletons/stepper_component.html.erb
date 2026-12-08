@@ -1,0 +1,47 @@
+<div class="relative isolate <%= public_shell? ? 'min-h-screen' : '' %>" data-page-skeleton="stepper" data-page-skeleton-shell="<%= shell %>">
+  <% if public_shell? %>
+    <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-72 <%= palette.form_glow %>"></div>
+  <% end %>
+
+  <div class="relative mx-auto w-full min-w-0 <%= member_shell? ? 'max-w-6xl' : 'max-w-5xl' %> <%= public_shell? ? 'px-4 pb-16 pt-8 sm:px-6 sm:pt-10 lg:px-8 lg:pt-8' : '' %>">
+    <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+
+    <header class="mb-8 max-w-2xl min-w-0">
+      <% if eyebrow.present? %>
+        <p class="min-w-0 break-words text-[11px] font-semibold uppercase tracking-[0.16em] <%= palette.eyebrow %>"><%= eyebrow %></p>
+      <% end %>
+      <h1 class="<%= eyebrow.present? ? 'mt-2' : '' %> <%= title_classes %> text-3xl font-semibold tracking-tight <%= chrome_text %> sm:text-4xl"><%= title %></h1>
+      <% if subtitle.present? %>
+        <p class="mt-3 min-w-0 break-words text-sm leading-relaxed <%= chrome_muted %>"><%= subtitle %></p>
+      <% end %>
+      <% intro_items.each do |type, text| %>
+        <% if type == "heading" %>
+          <p class="mt-4 min-w-0 break-words text-lg font-medium tracking-tight <%= chrome_text %>"><%= text %></p>
+        <% else %>
+          <p class="mt-2 min-w-0 break-words text-sm leading-relaxed <%= chrome_muted %>"><%= text %></p>
+        <% end %>
+      <% end %>
+    </header>
+
+    <% if highlights.any? && !show_rail? %>
+      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette) %>
+    <% end %>
+
+    <div class="<%= show_rail? ? 'grid min-w-0 items-start gap-8 lg:grid-cols-[16.5rem_minmax(0,1fr)] lg:gap-12' : 'min-w-0' %>">
+      <% if show_rail? %>
+        <%= render PageSkeletons::StepRailComponent.new(journey: journey, journey_step: journey_step, palette: palette) %>
+      <% end %>
+
+      <div class="<%= form_card_classes %> <%= form_width_class %> <%= form_body_classes %>">
+        <% if success? %>
+          <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+        <% else %>
+          <%= content %>
+          <% if note.present? %>
+            <p class="mt-6 text-center text-xs leading-relaxed text-slate-500"><span class="min-w-0 break-words"><%= note %></span></p>
+          <% end %>
+        <% end %>
+      </div>
+    </div>
+  </div>
+</div>

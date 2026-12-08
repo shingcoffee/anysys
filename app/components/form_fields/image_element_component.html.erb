@@ -1,6 +1,6 @@
 <figure class="<%= alignment_class(alignment) %>">
   <% if image_present? %>
-    <img src="<%= image_url %>" alt="<%= alt_text %>" class="inline-block max-w-full rounded-lg">
+    <img src="<%= image_url %>" alt="<%= alt_text %>" class="inline-block h-auto max-w-full rounded-lg">
   <% else %>
     <div class="inline-flex items-center justify-center w-full h-48 <%= neutral(:track) %> rounded-lg border-2 border-dashed border-gray-300">
       <div class="text-center">

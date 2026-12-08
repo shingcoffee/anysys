@@ -1,0 +1,15 @@
+<%= render AdminPageComponent.new(
+      breadcrumbs: [
+        { label: t("platform_page_skeletons.breadcrumbs.maintenance"), path: admin_maintenance_path(current_customer_id) },
+        { label: t("platform_page_skeletons.breadcrumbs.page_skeletons"), path: admin_maintenance_platform_page_skeletons_path(current_customer_id) },
+        { label: t("platform_page_skeletons.new.title") }
+      ],
+      title: t("platform_page_skeletons.new.title"),
+      description: t("platform_page_skeletons.new.description")
+    ) do %>
+  <%= render PageSkeletons::Admin::FormComponent.new(
+        skeleton: @skeleton,
+        customer_id: current_customer_id,
+        errors: @errors
+      ) %>
+<% end %>

@@ -2,9 +2,21 @@
   <%= render_input %>
 <% else %>
   <div class="<%= wrapper_classes %>">
-    <label for="<%= field_id %>" class="<%= label_classes %>">
+    <label for="<%= field_id %>" class="<%= label_classes %> min-w-0 break-words">
       <%= label %><%= required_indicator %>
     </label>
-    <%= render_input %>
+    <% if leading_icon_path %>
+      <div class="relative">
+        <svg class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="<%= leading_icon_path %>"/>
+        </svg>
+        <%= render_input %>
+      </div>
+    <% else %>
+      <%= render_input %>
+    <% end %>
+    <% if help_text.present? %>
+      <p id="<%= help_id %>" class="mt-1.5 min-w-0 break-words text-xs leading-relaxed text-slate-500"><%= help_text %></p>
+    <% end %>
   </div>
 <% end %>

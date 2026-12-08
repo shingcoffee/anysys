@@ -3,6 +3,11 @@ zh-CN:
     violations:
       page:
         not_found: "未找到对 %{audience} 受众可见、操作键为 %{key} 的页面。"
+        id_not_found: "本工作区没有 ID 为 %{id} 的页面。"
+        field_not_found: "此页面没有名为 %{field} 的字段。"
         processing_refused: "%{page} 无法使用表单处理 %{name}：%{errors}"
+        presentation_refused: "%{page} 无法应用此展示设置：%{errors}"
       processing:
         id_not_found: "本工作区没有 ID 为 %{id} 的表单处理。"
+      page_skeleton:
+        not_found: "未找到名为 %{key} 的可用页面风格。"

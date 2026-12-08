@@ -190,11 +190,11 @@ RSpec.describe "Public page shortcut routing", type: :request do
 
     get "/join"
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include("from-violet-950")
+    expect(response.body).to include('data-page-skeleton-hue="violet"')
     get "/#{other_customer.id}/join"
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include("from-slate-50")
-    expect(response.body).not_to include("from-violet-950")
+    expect(response.body).to include('data-page-skeleton-hue="indigo"')
+    expect(response.body).not_to include('data-page-skeleton-hue="violet"')
     expect(shared.reload.current_version_id).to eq(global_head)
   end
 

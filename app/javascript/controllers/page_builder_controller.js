@@ -594,6 +594,7 @@ export default class extends Controller {
   updateSubmissionModes() { this.propertyManager.updateSubmissionModes() }
   updatePageInputs() { this.propertyManager.updatePageInputs() }
   updateWizardSettings(event) { this.propertyManager.updateWizardSettings(event) }
+  updatePresentation(event) { this.propertyManager.updatePresentation(event) }
   showFormSettings() { this.propertyManager.showFormSettings() }
   updateTheme(event) { this.propertyManager.updateTheme(event) }
   applyThemePreset(event) { this.propertyManager.applyThemePreset(event) }

@@ -23,6 +23,34 @@ RSpec.describe "Member::Pages", type: :request do
     "/#{cid}/member/pages/#{page_id}"
   end
 
+  # A launched member form so the skeleton frame actually mounts (empty
+  # factory pages take the EmptyStateComponent branch instead).
+  def member_form_page(cust = customer)
+    entity = Current.set(customer: cust) do
+      create(:entity, customer: cust, property_schema: [
+        { "name" => "Full Name", "name_slug" => "full_name", "type" => "String", "html_type" => "text" }
+      ].to_json)
+    end
+    Current.set(customer: cust) do
+      create(:page, :for_member,
+             customer: cust,
+             entity: entity,
+             launched: true,
+             configuration: {
+               form_settings: { modes: ["create"] },
+               metadata: { entity_id: entity.id, entity_name: entity.name },
+               pages: [{
+                 id: "page_1", name: "Page 1", order: 1,
+                 fields: [{
+                   id: "field_name", field_type: "text_input",
+                   property_slug: "full_name", property_type: "string",
+                   label: "Full Name", required: false, width: "full", order: 0
+                 }]
+               }]
+             }.to_json)
+    end
+  end
+
   # -------------------------------------------------------------------------
   # Authentication gate
   # -------------------------------------------------------------------------
@@ -135,11 +163,12 @@ RSpec.describe "Member::Pages", type: :request do
 
     before { sign_in member }
 
-    it "renders the member page header above the content" do
+    it "renders the skeleton frame instead of the member page header" do
       get show_url(customer.id, content_page.id)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("data-member-title")
+      expect(response.body).to include('data-page-skeleton="minimal"')
       expect(response.body).to include(CGI.escapeHTML(content_page.name))
+      expect(response.body).not_to include("data-member-title")
     end
 
     it "does NOT double-wrap the self-contained form in a full-width member card" do
@@ -196,6 +225,66 @@ RSpec.describe "Member::Pages", type: :request do
       sign_in admin
       head show_url
       expect(response).to have_http_status(:ok)
+    end
+
+    it "renders the skeleton frame on a same-tenant admin GET of a member form page" do
+      form_page = member_form_page
+      sign_in admin
+      get show_url(customer.id, form_page.id)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("data-page-skeleton=")
+    end
+
+    it "refuses an admin POST or PATCH to the member page" do
+      form_page = member_form_page
+      sign_in admin
+      url = show_url(customer.id, form_page.id)
+
+      post url
+      expect(response).not_to have_http_status(:ok)
+      expect([302, 303, 403, 404]).to include(response.status)
+
+      patch url
+      expect(response).not_to have_http_status(:ok)
+      expect([302, 303, 403, 404]).to include(response.status)
+    end
+  end
+
+  # -------------------------------------------------------------------------
+  # Skeleton frame — member auth matrix on a page that actually mounts it
+  # -------------------------------------------------------------------------
+
+  describe "skeleton frame authorization" do
+    let!(:form_page) { member_form_page }
+
+    it "lets a same-tenant member see the skeleton on their customer's page" do
+      sign_in member
+      get show_url(customer.id, form_page.id)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("data-page-skeleton=")
+    end
+
+    it "blocks a member of another customer from the page URL" do
+      other_customer = create(:customer)
+      other_member = create(:user, :member, customer: other_customer)
+      sign_in other_member
+
+      get show_url(customer.id, form_page.id)
+
+      # TenantContext intercepts cross-tenant signed-in users; the response
+      # is either a redirect from the tenant guard or a non-200 from the
+      # audience gate — either is correct tenant isolation.
+      expect(response).not_to have_http_status(:ok)
+      expect(response.body).not_to include("data-page-skeleton=")
+    end
+
+    it "redirects an anonymous visitor to sign in" do
+      get show_url(customer.id, form_page.id)
+
+      expect(response).to redirect_to("/auth/sign_in")
+      expect(response.body).not_to include("data-page-skeleton=")
     end
   end
 
@@ -264,6 +353,57 @@ RSpec.describe "Member::Pages", type: :request do
       # surface registry and 404; a 200 proves Member::PagesController won.
       get show_url
       expect(response).to have_http_status(:ok)
+    end
+  end
+
+  # -------------------------------------------------------------------------
+  # Same-page success — flash[:page_submitted] drives the skeleton success
+  # state; the Member shell must not also show the notice.
+  # -------------------------------------------------------------------------
+
+  describe "same-page success state" do
+    let(:entity) do
+      Current.set(customer: customer) do
+        create(:entity, customer: customer, property_schema: [
+          { "name" => "Full Name", "name_slug" => "full_name", "type" => "String", "html_type" => "text" }
+        ].to_json)
+      end
+    end
+
+    let!(:form_page) do
+      Current.set(customer: customer) do
+        create(:page, :for_member,
+               customer: customer,
+               entity: entity,
+               launched: true,
+               configuration: {
+                 form_settings: { modes: ["create"], success_message: "Saved for you." },
+                 metadata: { entity_id: entity.id, entity_name: entity.name },
+                 pages: [{
+                   id: "page_1", name: "Page 1", order: 1,
+                   fields: [{
+                     id: "field_name", field_type: "text_input",
+                     property_slug: "full_name", property_type: "string",
+                     label: "Full Name", required: false, width: "full", order: 0
+                   }]
+                 }]
+               }.to_json)
+      end
+    end
+
+    before { sign_in member }
+
+    it "shows the success message once and does not duplicate it in the member shell" do
+      post "/#{customer.id}/page/#{form_page.public_uuid}", params: { entity: { full_name: "Grace" } }
+
+      expect(response).to redirect_to("/#{customer.id}/member/pages/#{form_page.id}")
+      expect(flash[:page_submitted]).to eq(form_page.id)
+      expect(flash[:notice]).to eq("Saved for you.")
+
+      follow_redirect!
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body.scan("Saved for you.").size).to eq(1)
     end
   end
 

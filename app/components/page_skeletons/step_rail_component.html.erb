@@ -1,0 +1,62 @@
+<nav aria-label="<%= summary %>" data-role="journey-progress" data-page-skeleton-step-rail>
+  <div class="mb-6 lg:hidden">
+    <p class="mb-3 text-xs font-medium text-slate-500"><%= summary %></p>
+    <ol class="relative flex">
+      <span aria-hidden="true" class="absolute left-[16%] right-[16%] top-4 h-px bg-slate-200"></span>
+      <% steps.each_with_index do |step, index| %>
+        <%= tag.li class: "relative flex flex-1 flex-col items-center text-center",
+                   data: { state: state(index) },
+                   aria: { current: ("step" if state(index) == :current) } do %>
+          <span class="relative z-10 flex size-8 items-center justify-center rounded-full text-xs font-semibold <%= marker_classes(index) %>">
+            <% if state(index) == :done %>
+              <%= render PageSkeletons::IconComponent.new(name: "check", css: "size-3.5", stroke_width: "2") %>
+            <% else %>
+              <span aria-hidden="true"><%= index + 1 %></span>
+            <% end %>
+            <span class="<%= visually_hidden_class %>"><%= [index + 1, label_for(step).presence].compact.join(". ") %></span>
+          </span>
+          <% if state(index) == :current %>
+            <span class="mt-2 text-[11px] font-medium text-slate-900"><%= label_for(step) %></span>
+          <% else %>
+            <span class="mt-2 text-[11px] text-slate-400"><%= label_for(step) %></span>
+          <% end %>
+        <% end %>
+      <% end %>
+    </ol>
+  </div>
+
+  <ol class="relative hidden lg:sticky lg:top-8 lg:block">
+    <span aria-hidden="true" class="absolute left-[15px] top-4 h-[calc(100%-2rem)] w-px bg-slate-200"></span>
+    <% steps.each_with_index do |step, index| %>
+      <%= tag.li class: ["relative flex gap-4", ("pb-10" unless index == steps.size - 1)],
+                 data: { state: state(index) },
+                 aria: { current: ("step" if state(index) == :current) } do %>
+        <span class="relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold <%= marker_classes(index) %>">
+          <% if state(index) == :done %>
+            <%= render PageSkeletons::IconComponent.new(name: "check", css: "size-3.5", stroke_width: "2") %>
+          <% else %>
+            <span aria-hidden="true"><%= index + 1 %></span>
+          <% end %>
+          <span class="<%= visually_hidden_class %>"><%= [index + 1, label_for(step).presence].compact.join(". ") %></span>
+        </span>
+        <div class="min-w-0 pt-0.5">
+          <% if state(index) == :current %>
+            <p class="text-sm font-semibold text-slate-900"><%= label_for(step) %></p>
+          <% else %>
+            <p class="text-sm font-medium text-slate-600"><%= label_for(step) %></p>
+          <% end %>
+          <% if description_for(step).present? %>
+            <% if state(index) == :upcoming %>
+              <p class="mt-0.5 text-xs leading-relaxed text-slate-400"><%= description_for(step) %></p>
+            <% else %>
+              <p class="mt-0.5 text-xs leading-relaxed text-slate-500"><%= description_for(step) %></p>
+            <% end %>
+          <% end %>
+          <% if state(index) == :current %>
+            <p class="mt-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider <%= current_badge_classes %>"><%= t("comp_page_skeletons.stepper.current") %></p>
+          <% end %>
+        </div>
+      <% end %>
+    <% end %>
+  </ol>
+</nav>

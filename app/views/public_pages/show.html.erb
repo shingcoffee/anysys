@@ -1,5 +1,19 @@
-<% if @content.present? %>
-  <%= render inline: @content %>
-<% else %>
-  <p class="text-sm text-gray-400 text-center py-12"><%= t("public_views.public_pages.empty") %></p>
+<%= render PageSkeletons::FrameComponent.new(
+      layout: @page_skeleton,
+      page: @page,
+      shell: :public,
+      brand_name: current_customer&.name,
+      notice: (flash[:notice] unless @page_success_message),
+      alert: flash[:alert],
+      success_message: @page_success_message,
+      restart_url: @page_restart_url,
+      journey: @journey,
+      journey_step: @journey_step,
+      values: @page_prefill || {}
+    ) do %>
+  <% if @content.present? %>
+    <%= render inline: @content %>
+  <% else %>
+    <%= render PageSkeletons::EmptyStateComponent.new %>
+  <% end %>
 <% end %>

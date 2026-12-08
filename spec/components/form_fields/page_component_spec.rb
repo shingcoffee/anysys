@@ -27,6 +27,14 @@ RSpec.describe FormFields::PageComponent, type: :component do
     expect(rendered_content).to have_css("div.rounded-lg")
   end
 
+  it "drops the card chrome when bare, keeping the font and custom class" do
+    render_page(bare: true, css_class: "extra", theme: { "font_family" => "serif", "form_width" => "sm", "form_shadow" => "lg" })
+
+    wrapper = Nokogiri::HTML.fragment(rendered_content).at_css("div")
+    expect(wrapper[:class].split).to include("extra")
+    expect(wrapper[:class]).not_to match(/max-w-|rounded-lg|shadow-lg|\bp-6\b|mx-auto/)
+  end
+
   it "applies custom form width from theme" do
     render_page(theme: { "form_width" => "sm" })
 

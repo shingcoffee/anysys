@@ -24,7 +24,8 @@ module PageRendering
   # +prefill+ is the display-only hash from Pages::Prefill.values.
   # +presentation+ goes to PageContentGenerator; +form+ (cancel_path:,
   # frame:) to the Admin::Pages::FormComponent the :entry presentation renders.
-  def prepare_page_render(page, submit_params: {}, quick_add_depth: nil, prefill: {}, presentation: :themed, form: {})
+  # +skeleton+ is for views that wrap the content in PageSkeletons::FrameComponent.
+  def prepare_page_render(page, submit_params: {}, quick_add_depth: nil, prefill: {}, presentation: :themed, form: {}, skeleton: true)
     @form_action = public_page_submit_path(customer_id: current_customer_id, uuid: page.public_uuid, **submit_params)
     @page_quick_add_depth = quick_add_depth
     @page_prefill = prefill
@@ -32,7 +33,8 @@ module PageRendering
     @page_form_options = form.merge(action: @form_action)
     @page_bindings = page_bindings_for(page)
     assign_journey_context(page, starting: submit_params[:entry_id].blank?)
-    @content = page.generate_content(presentation: presentation)
+    @page_skeleton = (PageSkeletons::Resolver.call(page: page, journey: @journey, journey_step: @journey_step) if skeleton && presentation == :themed)
+    @content = page.generate_content(presentation: presentation, skeleton: @page_skeleton)
   end
 
   # The journey step this page renders as (progress, "Save and add another");

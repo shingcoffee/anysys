@@ -1,0 +1,316 @@
+zh-CN:
+  page_skeletons:
+    categories:
+      general: "通用"
+      landing: "落地页"
+      mobile: "移动端"
+    tokens:
+      accent:
+        label: "强调色"
+        values:
+          indigo: "靛蓝"
+          blue: "蓝色"
+          emerald: "翠绿"
+          rose: "玫红"
+          amber: "琥珀"
+          violet: "紫罗兰"
+          teal: "青绿"
+          slate: "石板灰"
+      neutral:
+        label: "中性色"
+        values:
+          neutral: "中性"
+          warm: "暖灰"
+          cool: "冷灰"
+      corners:
+        label: "圆角"
+        values:
+          sharp: "直角"
+          soft: "微圆"
+          round: "圆润"
+          pill: "胶囊"
+      type:
+        label: "字体"
+        values:
+          sans: "无衬线"
+          geometric: "几何无衬线"
+          grotesk: "怪诞体"
+          serif: "衬线"
+          display: "标题体"
+          elegant: "典雅"
+          technical: "技术体"
+          mono: "等宽"
+          expressive: "表现力"
+      backdrop:
+        label: "背景"
+        values:
+          plain: "素底"
+          tint: "浅染"
+          gradient: "渐变"
+          mesh: "网格渐变"
+          aurora: "极光"
+          grid: "网格"
+          dots: "圆点"
+          paper: "纸感"
+          midnight: "午夜"
+          ink: "墨黑"
+      surface:
+        label: "表面"
+        values:
+          elevated: "浮起"
+          flat: "扁平"
+          outline: "描边"
+          glass: "玻璃"
+          clay: "粘土"
+          soft: "柔和"
+          brutal: "粗野"
+          paper: "纸面"
+          inset: "内凹"
+      density:
+        label: "疏密"
+        values:
+          compact: "紧凑"
+          regular: "常规"
+          spacious: "疏朗"
+      inputs:
+        label: "输入框"
+        values:
+          outline: "描边"
+          filled: "填充"
+          underline: "下划线"
+      labels:
+        label: "标签"
+        values:
+          default: "默认"
+          bold: "加粗"
+          uppercase: "大写"
+      buttons:
+        label: "按钮"
+        values:
+          filled: "实心"
+          outline: "描边"
+          soft: "柔和"
+          gradient: "渐变"
+    styles:
+      minimalism_swiss:
+        name: "极简与瑞士风格"
+        description: "适合需要精确、克制、留白充分的 SaaS 与文档类表单。"
+      neumorphism:
+        name: "新拟态"
+        description: "适合健康、冥想等需要柔和凸起控件的表单。"
+      glassmorphism:
+        name: "玻璃拟态"
+        description: "适合现代 SaaS 浮层、生活方式应用，以及铺在鲜艳背景上的分层卡片。"
+      brutalism:
+        name: "野兽派"
+        description: "适合粗粝的作品集、编辑类与反设计表单，强调硬边与高对比。"
+      hyperrealism:
+        name: "三维超写实"
+        description: "适合需要触感与沉浸感的高端产品展示表单。"
+      vibrant_blocks:
+        name: "高饱和色块"
+        description: "适合用大胆色块拼出活力感的创业与年轻向表单。"
+      dark_oled:
+        name: "OLED 深色模式"
+        description: "适合夜间、编程与娱乐场景的纯黑底表单。"
+      accessible_ethical:
+        name: "无障碍与伦理"
+        description: "适合政务、医疗与教育等必须高度可读的表单。"
+      claymorphism:
+        name: "粘土拟态"
+        description: "适合儿童教育与趣味工具，控件厚实如玩具。"
+      aurora_ui:
+        name: "极光界面"
+        description: "适合铺满北极光渐变的高端生活方式与音乐表单。"
+      retro_futurism:
+        name: "复古未来"
+        description: "适合八十年代霓虹、游戏与娱乐表单，带有 CRT 气质。"
+      flat_design:
+        name: "扁平设计"
+        description: "适合跨平台 SaaS 与 MVP，保持简单、轻快。"
+      skeuomorphism:
+        name: "拟物"
+        description: "适合需要唤起真实材质感的奢侈品与经典产品表单。"
+      liquid_glass:
+        name: "液态玻璃"
+        description: "适合高端电商与品牌表单，面板通透、流动。"
+      motion_driven:
+        name: "动效驱动"
+        description: "适合按步骤推进的故事型、作品集表单。"
+      micro_interactions:
+        name: "微交互"
+        description: "适合每次点按都有反馈的短表单与移动端场景。"
+      inclusive_design:
+        name: "包容性设计"
+        description: "适合公共服务与金融表单，强调高对比与色觉友好。"
+      zero_interface:
+        name: "零界面"
+        description: "适合 AI 与语音优先场景，界面几乎隐于字段之后。"
+      soft_ui:
+        name: "柔和界面演进"
+        description: "适合现代企业与健康类表单，层次轻、对比更清晰。"
+      neubrutalism:
+        name: "新野兽派"
+        description: "适合 Z 世代品牌与类 Figma 工具，粗边框、平涂色。"
+      bento_box:
+        name: "便当盒网格"
+        description: "适合仪表盘与功能宫格表单，卡片模块化。"
+      y2k:
+        name: "Y2K 美学"
+        description: "适合时尚、音乐与怀旧表单，铬粉与青色交织。"
+      cyberpunk:
+        name: "赛博朋克"
+        description: "适合游戏、加密与科幻工具，像终端 HUD 一样阅读。"
+      organic_biophilic:
+        name: "有机亲自然"
+        description: "适合健康与可持续主题，分区流畅、色调泥土。"
+      ai_native:
+        name: "AI 原生界面"
+        description: "适合副驾驶与对话式工具，界面铬层极少。"
+      memphis:
+        name: "孟菲斯"
+        description: "适合创意机构与活动表单，充满八十年代几何。"
+      vaporwave:
+        name: "蒸汽波"
+        description: "适合音乐与娱乐表单，日落霓虹、怀旧气息。"
+      dimensional:
+        name: "维度分层"
+        description: "适合卡片密集的 SaaS 表单，面板层层悬浮。"
+      exaggerated_minimalism:
+        name: "夸张极简"
+        description: "适合时尚与奢侈品表单，靠字号与留白发声。"
+      kinetic_typography:
+        name: "动态字体"
+        description: "适合以超大标题带动的营销与叙事表单。"
+      parallax:
+        name: "视差叙事"
+        description: "适合按分区展开的品牌长故事表单。"
+      swiss_modernism:
+        name: "瑞士现代主义 2.0"
+        description: "适合企业、博物馆与编辑类表单，网格严谨。"
+      hud_scifi:
+        name: "科幻 HUD"
+        description: "适合航天与网络安全表单，像座舱叠加层。"
+      pixel_art:
+        name: "像素艺术"
+        description: "适合独立游戏、复古工具与怀旧营销表单。"
+      bento_grids:
+        name: "便当宫格"
+        description: "适合苹果式功能速览与整齐的多列表单。"
+      spatial_ui:
+        name: "空间界面"
+        description: "适合沉浸式与空间计算表单，毛玻璃窗格。"
+      eink_paper:
+        name: "电子墨水／纸感"
+        description: "适合阅读、手帐与慢表单，如墨水落在纸上。"
+      gen_z_chaos:
+        name: "Z 世代混乱／极繁"
+        description: "适合刻意撞色的生活方式与病毒营销表单。"
+      biomimetic:
+        name: "仿生／有机 2.0"
+        description: "适合生物科技与生成式表单，带有细胞般的生命感。"
+      anti_polish:
+        name: "反抛光／原始美学"
+        description: "适合艺术家与手作品牌，刻意保留未完成感。"
+      tactile_digital:
+        name: "可变形触感"
+        description: "适合消费与游戏表单，控件柔软、有物理感。"
+      nature_distilled:
+        name: "提炼自然"
+        description: "适合手作、水疗与有机产品表单，陶土与沙色。"
+      interactive_cursor:
+        name: "交互光标"
+        description: "适合机构与作品集表单，悬停与焦点即是表达。"
+      voice_first:
+        name: "语音优先多模态"
+        description: "适合助手与免手工具，表单几乎隐于语音之后。"
+      product_preview:
+        name: "三维产品预览"
+        description: "适合旁挂产品预览的电商配置表单。"
+      gradient_mesh:
+        name: "网格渐变／极光进化"
+        description: "适合时尚与音乐主视觉，多层渐变铺底。"
+      editorial_magazine:
+        name: "编辑网格／杂志"
+        description: "适合新闻与长文表单，如杂志跨页。"
+      chromatic_aberration:
+        name: "色差／RGB 分离"
+        description: "适合夜生活、音乐与故障科技表单，RGB 错位。"
+      vintage_analog:
+        name: "复古模拟／胶片"
+        description: "适合摄影、黑胶与怀旧表单，带模拟暖调。"
+      hero_centric:
+        name: "主视觉优先"
+        description: "适合 SaaS 与产品发布落地页，主视觉横幅压阵。"
+      conversion_optimized:
+        name: "转化优化"
+        description: "适合试用与获客表单，只保留一个高对比行动点。"
+      feature_showcase:
+        name: "功能展示"
+        description: "适合企业软件落地页，按分区介绍功能。"
+      minimal_direct:
+        name: "极简直接"
+        description: "适合独立产品与咨询落地页，字段极少。"
+      social_proof:
+        name: "社交证明"
+        description: "适合 B2B 落地页，表单旁陈列信任要点。"
+      product_demo:
+        name: "互动产品演示"
+        description: "适合软件落地页，分步带访客走一遍产品。"
+      trust_authority:
+        name: "信任与权威"
+        description: "适合医疗与金融落地页，必须显得资信可靠。"
+      storytelling:
+        name: "故事驱动"
+        description: "适合使命型品牌，按命名分区讲述故事。"
+      bauhaus:
+        name: "包豪斯"
+        description: "适合品牌感强的移动端引导，三原色与硬阴影。"
+      minimalist_monochrome:
+        name: "极简单色"
+        description: "适合奢侈时尚与编辑类移动表单，纯黑白。"
+      cinema_dark:
+        name: "电影感深色"
+        description: "适合金融科技与媒体移动表单，电影感深黑。"
+      saas_mobile:
+        name: "SaaS 移动精品"
+        description: "适合 B2B SaaS 与金融科技配套应用，电光蓝、精致。"
+      terminal_cli:
+        name: "终端命令行"
+        description: "适合开发者、Web3 与黑客文化移动工具。"
+      kinetic_brutalism:
+        name: "动态野兽派"
+        description: "适合音乐与文化旗舰移动表单，酸性字体。"
+      flat_mobile:
+        name: "扁平移动"
+        description: "适合跨平台移动仪表盘，二维、便于点按。"
+      material_you:
+        name: "Material You"
+        description: "适合安卓生态应用，色调表面与胶囊控件。"
+      neo_brutalism:
+        name: "移动新野兽派"
+        description: "适合 Z 世代创意工具，奶油底与贴纸般粗边。"
+      bold_typography:
+        name: "粗体海报"
+        description: "适合阅读与活动移动页，海报级标题主导。"
+      academia:
+        name: "学术风"
+        description: "适合知识管理与深读移动表单，红木与羊皮纸色。"
+      cyberpunk_hud:
+        name: "赛博朋克 HUD"
+        description: "适合游戏与加密配套应用，霓虹 HUD 铬层。"
+      bitcoin_defi:
+        name: "比特币 DeFi"
+        description: "适合钱包、NFT 市场与 DeFi 仪表盘，数字金。"
+      clay_mobile:
+        name: "移动粘土拟态"
+        description: "适合教育与青少年社交，控件如糖果粘土。"
+      enterprise_saas:
+        name: "企业 SaaS 移动"
+        description: "适合 B2B 与政务移动管理表单，必须可信。"
+      sketch_hand_drawn:
+        name: "手绘草稿"
+        description: "适合低保真创意与教育移动表单，如手绘草稿。"
+      neu_mobile:
+        name: "移动新拟态"
+        description: "适合智能家居与健康监测，粘土般凸起表面。"

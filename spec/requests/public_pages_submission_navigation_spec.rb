@@ -23,6 +23,7 @@ RSpec.describe "Page submission navigation", type: :request do
     post submit_path(page), params: { entity: { full_name: "Grace" } }
 
     expect(flash[:notice]).to eq("Welcome, student!")
+    expect(flash[:page_submitted]).to eq(page.id)
     expect(response).to redirect_to(submit_path(page))
   end
 
@@ -45,6 +46,7 @@ RSpec.describe "Page submission navigation", type: :request do
     expect(grace.data_json["full_name"]).to eq("Grace")
     expect(response).to redirect_to(admin_entity_entry_path(customer.id, student_entity, grace.id))
     expect(flash[:notice]).to eq(I18n.t("admin_misc.entities.entry_form.created"))
+    expect(flash[:page_submitted]).to be_nil
   end
 
   it "follows the journey's next step after a successful submit" do
@@ -57,5 +59,6 @@ RSpec.describe "Page submission navigation", type: :request do
     location = Addressable::URI.parse(response.location)
     expect(location.path).to eq(new_admin_entity_entry_path(customer.id, bridge_entity))
     expect(location.query_values).to include("page" => course_page.id.to_s, "run" => be_present)
+    expect(flash[:page_submitted]).to be_nil
   end
 end

@@ -116,6 +116,13 @@ RSpec.describe FormFields::SelectFieldComponent, type: :component do
     expect(page).to have_css('select.ring-blue-500')
   end
 
+  it 'renders help_text without leaking it onto the select' do
+    render_select(help_text: 'Pick your home branch')
+    expect(page).to have_css('p#field_color_help', text: 'Pick your home branch')
+    expect(page).to have_css('select[aria-describedby="field_color_help"]')
+    expect(page).not_to have_css('select[help_text]')
+  end
+
   it 'submits a multi-select as an array and marks every selected option' do
     render_select(field_name: "entity[colors]", multiple: true, value: %w[Red Blue])
     expect(page).to have_css('select[multiple][name="entity[colors][]"]')

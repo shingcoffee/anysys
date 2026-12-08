@@ -26,6 +26,39 @@ RSpec.describe "EntityDomains activities" do
                                                customer_id: customer.id)
     end
 
+    it "accepts an active page style key and treats a blank as none" do
+      style = create(:page_skeleton, key: "domain_glass", name: "Glass")
+      domain = EntityDomain.new
+      expect(save(domain, name: "Studio", page_skeleton_key: style.key)).to be_success
+      expect(domain.reload.page_skeleton_key).to eq("domain_glass")
+
+      expect(save(domain, name: "Studio", page_skeleton_key: "")).to be_success
+      expect(domain.reload.page_skeleton_key).to be_nil
+    end
+
+    it "rejects an archived or unknown page style" do
+      create(:page_skeleton, key: "old_domain_style", name: "Old", archived: true)
+      domain = EntityDomain.new
+
+      expect(save(domain, name: "Studio", page_skeleton_key: "old_domain_style").errors[:page_skeleton_key])
+        .to include(I18n.t("maint_core.entity_domains.errors.page_skeleton"))
+      expect(save(domain, name: "Studio", page_skeleton_key: "missing_style").errors[:page_skeleton_key])
+        .to include(I18n.t("maint_core.entity_domains.errors.page_skeleton"))
+    end
+
+    it "keeps saving a domain whose stored page style was archived later, but refuses switching to another archived one" do
+      kept = create(:page_skeleton, key: "kept_style", name: "Kept")
+      create(:page_skeleton, key: "other_old_style", name: "Other", archived: true)
+      domain = EntityDomain.new
+      expect(save(domain, name: "Studio", page_skeleton_key: kept.key)).to be_success
+      kept.update!(archived: true)
+
+      expect(save(domain, name: "Studio renamed", page_skeleton_key: kept.key)).to be_success
+      expect(domain.reload).to have_attributes(name: "Studio renamed", page_skeleton_key: "kept_style")
+      expect(save(domain, name: "Studio renamed", page_skeleton_key: "other_old_style").errors[:page_skeleton_key])
+        .to include(I18n.t("maint_core.entity_domains.errors.page_skeleton"))
+    end
+
     it "defaults a blank color to the first palette color" do
       domain = EntityDomain.new
       expect(save(domain, name: "Plain", color: "")).to be_success

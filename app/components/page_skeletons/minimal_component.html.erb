@@ -1,0 +1,45 @@
+<div class="relative isolate <%= public_shell? ? 'min-h-screen' : '' %>" data-page-skeleton="minimal" data-page-skeleton-shell="<%= shell %>">
+  <% if public_shell? %>
+    <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 top-0 h-72 <%= palette.form_glow %>"></div>
+  <% end %>
+
+  <div class="<%= column_classes %>">
+    <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+
+    <header class="min-w-0 <%= member_shell? ? 'mb-5' : 'mb-8 text-center' %>">
+      <% if eyebrow.present? %>
+        <p class="min-w-0 break-words text-[11px] font-semibold uppercase tracking-[0.16em] <%= palette.eyebrow %>"><%= eyebrow %></p>
+      <% end %>
+      <h1 class="<%= eyebrow.present? ? 'mt-2' : '' %> <%= title_classes %> font-semibold tracking-tight <%= chrome_text %> <%= public_shell? ? 'text-3xl sm:text-4xl' : 'text-2xl sm:text-3xl' %>"><%= title %></h1>
+      <% if subtitle.present? %>
+        <p class="mt-3 min-w-0 break-words text-pretty text-sm leading-relaxed <%= chrome_muted %>"><%= subtitle %></p>
+      <% end %>
+      <% intro_items.each do |type, text| %>
+        <% if type == "heading" %>
+          <p class="mt-4 min-w-0 break-words text-base font-medium tracking-tight <%= chrome_text %>"><%= text %></p>
+        <% else %>
+          <p class="mt-2 min-w-0 break-words text-sm leading-relaxed <%= chrome_muted %>"><%= text %></p>
+        <% end %>
+      <% end %>
+    </header>
+
+    <% if highlights.any? %>
+      <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, variant: :chips, centered: public_shell?) %>
+    <% end %>
+
+    <div class="<%= highlights.any? ? 'mt-6' : '' %> <%= surface_classes %> <%= form_body_classes %>">
+      <% if success? %>
+        <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+      <% else %>
+        <%= content %>
+      <% end %>
+    </div>
+
+    <% if !success? && note.present? %>
+      <p class="mt-4 flex items-start justify-center gap-1.5 text-center text-xs leading-relaxed <%= chrome_muted %>">
+        <%= render PageSkeletons::IconComponent.new(name: "lock", css: "mt-px size-3.5 shrink-0 text-slate-400") %>
+        <span class="min-w-0 break-words"><%= note %></span>
+      </p>
+    <% end %>
+  </div>
+</div>

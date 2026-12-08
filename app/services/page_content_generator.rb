@@ -54,10 +54,34 @@ class PageContentGenerator
   # Column grid helpers — mirrors the canvas editor's WIDTH_COLS / WIDTH_CLASSES
   WIDTH_COLS = { "full" => 12, "three_quarters" => 9, "two_thirds" => 8, "half" => 6, "third" => 4, "quarter" => 3 }.freeze
   COL_SPAN_CLASSES = { "full" => "col-span-12", "three_quarters" => "col-span-9", "two_thirds" => "col-span-8", "half" => "col-span-6", "third" => "col-span-4", "quarter" => "col-span-3" }.freeze
-  # Breakpoint variants must be full literal strings — Tailwind's scanner cannot
-  # discover interpolated "md:#{...}" classes, so they would compile to nothing.
-  MD_COL_SPAN_CLASSES = { "full" => "md:col-span-12", "three_quarters" => "md:col-span-9", "two_thirds" => "md:col-span-8", "half" => "md:col-span-6", "third" => "md:col-span-4", "quarter" => "md:col-span-3" }.freeze
-  LG_COL_SPAN_CLASSES = { "full" => "lg:col-span-12", "three_quarters" => "lg:col-span-9", "two_thirds" => "lg:col-span-8", "half" => "lg:col-span-6", "third" => "lg:col-span-4", "quarter" => "lg:col-span-3" }.freeze
+  # Container-query ladder — full literal strings so Tailwind's scanner can see them.
+  # Desktop width W steps up by container; wide inputs start their rung at @2xl.
+  CONTAINER_LADDER = {
+    "half" => "@md:col-span-6",
+    "third" => "@md:col-span-6 @2xl:col-span-4",
+    "quarter" => "@md:col-span-6 @3xl:col-span-3",
+    "two_thirds" => "@2xl:col-span-8",
+    "three_quarters" => "@2xl:col-span-9",
+    "full" => ""
+  }.freeze
+  WIDE_CONTAINER_LADDER = {
+    "half" => "@2xl:col-span-6",
+    "third" => "@2xl:col-span-4",
+    "quarter" => "@2xl:col-span-3",
+    "two_thirds" => "@2xl:col-span-8",
+    "three_quarters" => "@2xl:col-span-9",
+    "full" => ""
+  }.freeze
+  MD_CONTAINER_COL_SPAN = {
+    "full" => "@md:col-span-12",
+    "three_quarters" => "@md:col-span-9",
+    "two_thirds" => "@md:col-span-8",
+    "half" => "@md:col-span-6",
+    "third" => "@md:col-span-4",
+    "quarter" => "@md:col-span-3"
+  }.freeze
+  WIDE_HTML_TYPES = %w[textarea rich-text file image signature multi-select].freeze
+  WIDE_CHOICE_TYPES = %w[radio checkbox].freeze
   FULL_ROW_LAYOUT_TYPES = %w[section divider heading paragraph spacer alert callout quote columns card list code_block progress_bar video image button].freeze
 
   PRESENTATIONS = %i[themed entry].freeze
@@ -69,12 +93,15 @@ class PageContentGenerator
 
   # +presentation: :entry+ lays input pages out as the admin entity entry form
   # (see EntryPresentation); :themed follows the page's theme and steps.
-  def initialize(page, presentation: :themed)
+  # +skeleton+ is a PageSkeletons::Layout; when it claims the intro, leading
+  # heading/paragraph elements are left off the form.
+  def initialize(page, presentation: :themed, skeleton: nil)
     raise ArgumentError, "unknown presentation #{presentation.inspect}" unless PRESENTATIONS.include?(presentation)
 
     @page = page
     @presentation = presentation
-    @theme = page.configuration_json&.dig("theme") || {}
+    @skeleton = skeleton
+    @theme = skeleton&.theme || page.configuration_json&.dig("theme") || {}
   end
 
   def generate
@@ -109,7 +136,7 @@ class PageContentGenerator
 
   private
 
-  attr_reader :page, :theme, :presentation
+  attr_reader :page, :theme, :presentation, :skeleton
 
   def page_has_input_fields?(page_config)
     fields = page_config["fields"] || []
@@ -139,9 +166,9 @@ class PageContentGenerator
     all_fields = resolve_dynamic_options(all_fields)
 
     <<~ERB.strip
-      <%= render FormFields::PageComponent.new(page: @page,
-              theme: (@page.configuration_json["theme"] || {})) do %>
-        <%= render FormFields::ContentComponent.new(theme: (@page.configuration_json["theme"] || {})) do %>
+      <%= render FormFields::PageComponent.new(page: @page, bare: !@page_skeleton.nil?,
+              theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {})) do %>
+        <%= render FormFields::ContentComponent.new(theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {})) do %>
           #{generate_fields(all_fields)}
         <% end %>
       <% end %>
@@ -149,22 +176,18 @@ class PageContentGenerator
   end
 
   def generate_single_page(page_config, settings)
-    fields = page_config&.dig("fields") || []
+    fields = skip_claimed_intro(page_config&.dig("fields") || [])
     fields = resolve_dynamic_options(fields)
     # Encode both Ruby literals and ERB delimiters before template compilation.
-    submit_text_expr = if settings["submit_button_text"].present?
-                         rb_str(settings["submit_button_text"])
-                       else
-                         't("public_views.forms.submit")'
-                       end
+    submit_text_expr = submit_label_expr(settings)
 
     <<~ERB.strip
-      <%= render FormFields::PageComponent.new(page: @page,
-              theme: (@page.configuration_json["theme"] || {})) do %>
+      <%= render FormFields::PageComponent.new(page: @page, bare: !@page_skeleton.nil?,
+              theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {})) do %>
         <%= render FormFields::FormComponent.new(
           action: @form_action,
           submit_text: #{submit_text_expr},
-          theme: (@page.configuration_json["theme"] || {}),
+          theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {}),
           page: @page,
           extra_action: #{journey_step_actions}
         ) do %>
@@ -177,11 +200,7 @@ class PageContentGenerator
   end
 
   def generate_wizard(pages_config, settings)
-    submit_text_expr = if settings["submit_button_text"].present?
-                         rb_str(settings["submit_button_text"])
-                       else
-                         't("public_views.forms.submit")'
-                       end
+    submit_text_expr = submit_label_expr(settings)
     wizard_settings = page.configuration_json["wizard_settings"] || {}
 
     # Determine initial step from preview_active_page
@@ -204,8 +223,8 @@ class PageContentGenerator
     end.join("\n      ")
 
     <<~ERB.strip
-      <%= render FormFields::PageComponent.new(page: @page,
-              theme: (@page.configuration_json["theme"] || {})) do %>
+      <%= render FormFields::PageComponent.new(page: @page, bare: !@page_skeleton.nil?,
+              theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {})) do %>
         <%= render FormFields::WizardComponent.new(
           pages: @page.configuration_json["pages"],
           action: @form_action,
@@ -213,7 +232,7 @@ class PageContentGenerator
           show_progress: #{wizard_settings['show_progress'] != false},
           allow_back: #{wizard_settings['allow_back'] != false},
           initial_step: #{initial_step},
-          theme: (@page.configuration_json["theme"] || {}),
+          theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {}),
           page: @page,
           extra_action: #{journey_step_actions}
         ) do |wizard| %>
@@ -227,7 +246,27 @@ class PageContentGenerator
   def generate_fields(fields)
     fields = without_hidden_sections(fields)
     return "" if fields.empty?
-    group_into_rows(fields).map { |row| render_field_row(row) }.join("\n      ")
+
+    rows = group_into_rows(fields).map { |row| render_field_row(row) }.join("\n      ")
+    %(<div class="@container #{resolve_field_spacing(@theme)}">\n      #{rows}\n      </div>)
+  end
+
+  def submit_label_expr(settings)
+    if settings["submit_button_text"].present?
+      "page_submit_label(#{rb_str(settings["submit_button_text"])})"
+    else
+      "page_submit_label"
+    end
+  end
+
+  def skip_claimed_intro(fields)
+    return fields unless skeleton&.claims_intro?
+
+    Array(fields).drop_while { |field| intro_layout?(field) }
+  end
+
+  def intro_layout?(field)
+    field.is_a?(Hash) && field["property_type"] == "layout" && %w[heading paragraph].include?(field["field_type"].to_s)
   end
 
   # A section whose inputs the viewer can see none of is dropped with its
@@ -298,26 +337,47 @@ class PageContentGenerator
   def render_field_row(row)
     return generate_field(row.first) if row.size == 1
 
+    # Each cell is its own container, so a field inside sizes to its cell.
     cells = row.map do |field|
       span = responsive_col_span(field)
-      %(<div class="#{span}">\n      #{generate_field(field)}\n      </div>)
+      %(<div class="@container min-w-0 #{span}">\n      #{generate_field(field)}\n      </div>)
     end.join("\n      ")
 
-    %(<div class="grid grid-cols-12 gap-x-4 items-end">\n      #{cells}\n      </div>)
+    %(<div class="grid grid-cols-12 gap-x-4 gap-y-5 items-start">\n      #{cells}\n      </div>)
   end
 
   def responsive_col_span(field)
     desktop_width = field["width"] || "full"
     responsive = field["responsive_widths"] || {}
-
     mobile_width = responsive["mobile"] || "full"
-    tablet_width = responsive["tablet"] || desktop_width
 
-    classes = []
-    classes << (COL_SPAN_CLASSES[mobile_width] || "col-span-12")
-    classes << (MD_COL_SPAN_CLASSES[tablet_width] || "md:col-span-12") if tablet_width != mobile_width
-    classes << (LG_COL_SPAN_CLASSES[desktop_width] || "lg:col-span-12") if desktop_width != tablet_width
+    classes = [COL_SPAN_CLASSES[mobile_width] || "col-span-12"]
+    ladder = (wide_input?(field) ? WIDE_CONTAINER_LADDER : CONTAINER_LADDER)[desktop_width].to_s
+    tablet = responsive["tablet"]
+    ladder = apply_tablet_rung(ladder, tablet) if tablet.present? && tablet != desktop_width
+    classes << ladder if ladder.present?
     classes.join(" ")
+  end
+
+  def apply_tablet_rung(ladder, tablet)
+    md = MD_CONTAINER_COL_SPAN[tablet] || "@md:col-span-12"
+    rungs = ladder.split
+    return md if rungs.empty?
+
+    if rungs.first.start_with?("@md:")
+      rungs[0] = md
+    else
+      rungs.unshift(md)
+    end
+    rungs.join(" ")
+  end
+
+  def wide_input?(field)
+    html_type = (field["html_type"].presence || field["field_type"]).to_s
+    return true if WIDE_HTML_TYPES.include?(html_type)
+    return Array(field["options"]).size > 4 if WIDE_CHOICE_TYPES.include?(html_type)
+
+    false
   end
 
   def generate_field(field)
@@ -358,7 +418,7 @@ class PageContentGenerator
 
   # Emits `<%= render ComponentClass.new(kwarg1: val1, ...) %>` ERB with
   # safely-serialized kwargs; ALWAYS appends the theme kwarg so every component
-  # is themed at runtime via @page.configuration_json["theme"].
+  # is themed at runtime via @page_skeleton&.theme or the page's own theme.
   #
   # kwargs values are expected to be pre-serialized Ruby source strings, e.g.:
   #   rb_str(user_value)        — user-supplied string, safe via String#inspect
@@ -371,7 +431,8 @@ class PageContentGenerator
   # When block: is given (a String of ERB content), the output uses
   #   `do %> ... <% end` form instead of a self-closing `%>`.
   #
-  # Theme is always appended as `theme: (@page.configuration_json["theme"] || {})`
+  # Theme is always appended as
+  # `theme: (@page_skeleton&.theme || @page.configuration_json["theme"] || {})`
   # unconditionally — components default theme to {}, so blank themes are fine.
   #
   # @param component_class [String] e.g. "FormFields::TextFieldComponent"
@@ -379,7 +440,7 @@ class PageContentGenerator
   # @param block [String, nil] ERB block body (indented); nil for no block
   # @return [String] ERB source fragment
   def render_component_erb(component_class, kwargs = {}, block: nil)
-    theme_src = '@page.configuration_json["theme"] || {}'
+    theme_src = '@page_skeleton&.theme || @page.configuration_json["theme"] || {}'
     all_pairs = kwargs.map { |k, v| "#{k}: #{v}" }
     all_pairs << "theme: (#{theme_src})"
 

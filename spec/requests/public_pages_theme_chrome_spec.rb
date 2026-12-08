@@ -2,11 +2,10 @@
 
 require "rails_helper"
 
-# Request specs verifying that the public chrome (public_page layout) emits
-# the correct theme-derived Tailwind class strings in the rendered HTML body.
-# These cover the ThemeResolver preset-detection path end-to-end: browser hits
-# the public URL, the layout calls PageChromeHelper#page_chrome_bg which invokes
-# resolve_page_chrome_bg → detect_preset → PAGE_CHROME_BG_MAP.
+# Request specs verifying that the public page uses the bare `page_skeleton`
+# layout (head + body, no chrome). Theme hue lives on FrameComponent, not the
+# document body; the body is always `min-h-screen bg-white antialiased` plus
+# the resolved font class. `layouts/public_page.html.erb` stays for unsubscribe.
 RSpec.describe "Public page chrome rendering", type: :request do
   let_it_be(:customer) { create(:customer) }
 
@@ -22,35 +21,39 @@ RSpec.describe "Public page chrome rendering", type: :request do
     end
   end
 
+  def expect_bare_skeleton_layout
+    expect(response).to have_http_status(:ok)
+    expect(response.body).to include("min-h-screen bg-white antialiased")
+    expect(response.body).to include('name="robots" content="noindex"')
+    expect(response.body).not_to include("from-violet-950")
+  end
+
   describe "showcase preset theme" do
     let(:page_rec) { build_public_page(theme: ThemeResolver::THEME_PRESETS["showcase"].dup) }
 
-    it "renders the showcase chrome gradient (from-violet-950) in the body" do
+    it "uses the bare skeleton body, not the old showcase chrome gradient" do
       get "/#{customer.id}/page/#{page_rec.public_uuid}"
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("from-violet-950")
+      expect_bare_skeleton_layout
+      expect(response.body).to include("font-sans")
     end
   end
 
   describe "modern preset theme" do
     let(:page_rec) { build_public_page(theme: ThemeResolver::THEME_PRESETS["modern"].dup) }
 
-    it "renders the modern chrome gradient (from-slate-50) in the body" do
+    it "uses the bare skeleton body, not the old modern chrome gradient" do
       get "/#{customer.id}/page/#{page_rec.public_uuid}"
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("from-slate-50")
+      expect_bare_skeleton_layout
     end
   end
 
   describe "empty / no theme (default chrome)" do
     let(:page_rec) { build_public_page(theme: {}) }
 
-    it "renders the indigo-tinted fallback chrome (from-slate-50) for default indigo primary color" do
+    it "uses the bare skeleton body with the default sans font" do
       get "/#{customer.id}/page/#{page_rec.public_uuid}"
-      expect(response).to have_http_status(:ok)
-      # Empty theme resolves to THEME_DEFAULTS (primary_color: 'indigo'),
-      # which is not a preset match → PAGE_CHROME_BG_BY_HUE['indigo'] = 'bg-gradient-to-br from-slate-50 to-indigo-50'
-      expect(response.body).to include("from-slate-50")
+      expect_bare_skeleton_layout
+      expect(response.body).to include("font-sans")
     end
   end
 
@@ -60,18 +63,17 @@ RSpec.describe "Public page chrome rendering", type: :request do
     end
     let(:page_rec) { build_public_page(theme: rose_theme) }
 
-    it "renders the rose hue-fallback chrome (bg-rose-50/60) in the body" do
+    it "uses the bare skeleton body; hue belongs to the frame, not the layout" do
       get "/#{customer.id}/page/#{page_rec.public_uuid}"
-      expect(response).to have_http_status(:ok)
-      # Customized theme (not an exact preset) → PAGE_CHROME_BG_BY_HUE['rose'] = 'bg-rose-50/60'
-      expect(response.body).to include("bg-rose-50/60")
+      expect_bare_skeleton_layout
+      expect(response.body).not_to include("bg-rose-50/60")
     end
   end
 
   describe "minimalist preset theme (bare chrome)" do
     let(:page_rec) { build_public_page(theme: ThemeResolver::THEME_PRESETS["minimalist"].dup) }
 
-    it "renders bg-white chrome for the minimalist preset" do
+    it "renders bg-white on the skeleton body" do
       get "/#{customer.id}/page/#{page_rec.public_uuid}"
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("bg-white")

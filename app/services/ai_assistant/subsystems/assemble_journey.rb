@@ -154,8 +154,29 @@ module AiAssistant
           name: "#{@journey['name']}: #{step['label']}", inputs: inputs, drop: drops(entity), only: only,
           modes: step["kind"] == "update" ? %w[update] : %w[create], signup: signup,
           success_message: last ? @journey["finish_message"].presence : nil,
-          heading: only.empty? ? step["label"].to_s.squish.presence : nil, choices: status_choices(step, entity)
+          heading: only.empty? ? step["label"].to_s.squish.presence : nil, choices: status_choices(step, entity),
+          presentation: presentation_for(step, entity)
         )
+      end
+
+      def presentation_for(step, entity)
+        raw = step["presentation"].is_a?(Hash) ? step["presentation"] : {}
+        hints = Array(raw["field_hints"]).grep(Hash).filter_map do |hint|
+          name = hint["field"].to_s
+          next if name.blank?
+
+          slug = attribute_of(entity, name)&.dig("name_slug").presence || EntityEntry.attribute_slug_for(name)
+          hint.merge("field" => slug.to_s)
+        end
+        {
+          "skeleton" => PageSkeletons::AUTO,
+          "eyebrow" => @journey["name"].to_s,
+          "title" => step["label"].to_s,
+          "subtitle" => raw["subtitle"],
+          "highlights" => raw["highlights"],
+          "note" => raw["note"],
+          "field_hints" => hints
+        }
       end
 
       def status_choices(step, entity)

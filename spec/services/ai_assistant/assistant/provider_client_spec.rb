@@ -132,6 +132,8 @@ RSpec.describe AiAssistant::Assistant::ProviderClient do
       "update_entity",
       "get_entity",
       "set_page_processing",
+      "set_page_presentation",
+      "set_domain_skeleton",
       "start_subsystem_build"
     )
   end
@@ -153,6 +155,8 @@ RSpec.describe AiAssistant::Assistant::ProviderClient do
       "update_entity",
       "get_entity",
       "set_page_processing",
+      "set_page_presentation",
+      "set_domain_skeleton",
       "start_subsystem_build"
     )
   end
@@ -170,6 +174,8 @@ RSpec.describe AiAssistant::Assistant::ProviderClient do
       "update_entity",
       "get_entity",
       "set_page_processing",
+      "set_page_presentation",
+      "set_domain_skeleton",
       "start_subsystem_build"
     )
   end
@@ -187,6 +193,8 @@ RSpec.describe AiAssistant::Assistant::ProviderClient do
       "update_entity",
       "get_entity",
       "set_page_processing",
+      "set_page_presentation",
+      "set_domain_skeleton",
       "start_subsystem_build"
     )
   end

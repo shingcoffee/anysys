@@ -29,6 +29,7 @@ RSpec.describe Ability do
       expect(ability.can?(:manage, :platform_announcements)).to be false
       expect(ability.can?(:manage, :platform_support_tickets)).to be false
       expect(ability.can?(:manage, :platform_ai_assistant)).to be false
+      expect(ability.can?(:manage, :platform_page_skeletons)).to be false
     end
 
     it "denies flowchart route subjects that :manage, :all would otherwise allow" do

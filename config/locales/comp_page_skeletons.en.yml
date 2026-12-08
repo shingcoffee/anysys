@@ -1,0 +1,35 @@
+en:
+  comp_page_skeletons:
+    brand:
+      asks: "What we'll ask"
+      duration:
+        one: "About 1 minute"
+        other: "About %{count} minutes"
+      more_fields:
+        one: "+1 more"
+        other: "+%{count} more"
+    form:
+      heading:
+        sign_up: "Create your account"
+        create: "Your details"
+        update: "Update your details"
+        continue: "Your details"
+    success:
+      headline: "You're all set"
+      submit_another: "Submit another response"
+    stepper:
+      current: "Current"
+    document:
+      summary: "Summary"
+      read_only: "Read-only"
+    sections:
+      title: "On this page"
+      aria: "Form sections"
+    summary:
+      aria: "What we'll ask"
+      fields:
+        one: "%{count} field"
+        other: "%{count} fields"
+    aria:
+      highlights: "Highlights"
+      summary: "Summary"

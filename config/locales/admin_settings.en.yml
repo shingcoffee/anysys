@@ -351,4 +351,5 @@ en:
         customers: "Platform: Customers"
         module_settings: "Platform: Module Settings"
         industry_templates: "Platform: Industry Templates"
+        page_skeletons: "Platform: Page Skeletons"
         code_generators: "Platform: Code Generators"

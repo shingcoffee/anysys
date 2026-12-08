@@ -115,8 +115,8 @@ module PageConfigurationHelpers
   end
 
   # Delegate ERB template generation to the dedicated generator service.
-  def generate_content(presentation: :themed)
-    PageContentGenerator.new(self, presentation: presentation).generate
+  def generate_content(presentation: :themed, skeleton: nil)
+    PageContentGenerator.new(self, presentation: presentation, skeleton: skeleton).generate
   end
 
   # Model columns that the search layer may filter on.

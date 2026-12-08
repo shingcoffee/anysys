@@ -6,6 +6,7 @@ module AccessPoints
       { key: "customers",          actions: [:read, :create, :update, :destroy] },
       { key: "module_settings",    actions: [:read, :update] },
       { key: "industry_templates", actions: [:read, :update] },
+      { key: "page_skeletons",     actions: [:read, :create, :update] },
       { key: "code_generators",    actions: [:read, :create, :update, :destroy] }
     ].freeze
 

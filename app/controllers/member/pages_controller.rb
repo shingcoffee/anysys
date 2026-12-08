@@ -23,6 +23,14 @@ module Member
 
       entry = edited_entry
       prepare_page_render(@page, submit_params: { entry_id: entry&.id }.compact, prefill: page_prefill(entry))
+      return unless flash[:page_submitted].to_i == @page.id
+
+      @page_success_message = flash[:notice]
+      @page_restart_url = member_page_path(customer_id: params[:customer_id], id: @page.id)
+      # The Member shell iterates every flash key. Drop the notice (and the
+      # integer page-id marker) so the success state is not shown twice.
+      flash.delete(:notice)
+      flash.delete(:page_submitted)
     end
 
     private

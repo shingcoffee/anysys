@@ -1,0 +1,52 @@
+<div class="relative min-w-0 <%= public_shell? ? 'min-h-screen pb-16' : '' %>" data-page-skeleton="hero" data-page-skeleton-shell="<%= shell %>">
+  <div class="<%= public_shell? ? 'mx-auto w-full min-w-0 max-w-6xl px-0 pt-0' : '' %>">
+    <%= render PageSkeletons::FlashBannerComponent.new(notice: notice, alert: alert) %>
+  </div>
+
+  <section class="<%= band_classes %>">
+    <div aria-hidden="true" class="pointer-events-none absolute -left-16 top-8 size-64 rounded-full blur-3xl <%= palette.brand_glow_a %>"></div>
+    <div aria-hidden="true" class="pointer-events-none absolute -right-10 bottom-0 size-56 rounded-full blur-3xl <%= palette.brand_glow_b %>"></div>
+
+    <div class="relative mx-auto min-w-0 <%= form_width_class %>">
+      <% if eyebrow.present? %>
+        <p class="inline-flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ring-1 ring-white/15 <%= palette.eyebrow_on_brand %>">
+          <span class="size-1.5 shrink-0 rounded-full <%= palette.dot %>"></span>
+          <span class="min-w-0 break-words"><%= eyebrow %></span>
+        </p>
+      <% end %>
+      <h1 class="<%= eyebrow.present? ? 'mt-4' : '' %> <%= title_classes %> text-balance font-semibold leading-[1.08] tracking-tight text-white <%= public_shell? ? 'text-3xl sm:text-4xl lg:text-5xl' : 'text-2xl sm:text-3xl' %>"><%= title %></h1>
+      <% if subtitle.present? %>
+        <p class="mt-3 max-w-lg min-w-0 break-words text-pretty text-[15px] leading-relaxed <%= palette.eyebrow_on_brand_muted %>"><%= subtitle %></p>
+      <% end %>
+      <% intro_items.each do |type, text| %>
+        <% if type == "heading" %>
+          <p class="mt-4 min-w-0 break-words text-lg font-medium tracking-tight text-white"><%= text %></p>
+        <% else %>
+          <p class="mt-2 max-w-lg min-w-0 break-words text-pretty text-[15px] leading-relaxed <%= palette.eyebrow_on_brand_muted %>"><%= text %></p>
+        <% end %>
+      <% end %>
+      <% if highlights.any? %>
+        <div class="mt-6 min-w-0">
+          <%= render PageSkeletons::HighlightListComponent.new(highlights: highlights, palette: palette, on_brand: true, variant: :chips) %>
+        </div>
+      <% end %>
+    </div>
+  </section>
+
+  <div class="<%= form_wrap_classes %>">
+    <div class="<%= form_card_classes %> <%= form_body_classes %>">
+      <% if success? %>
+        <%= render PageSkeletons::SuccessStateComponent.new(message: success_message, restart_url: restart_url, palette: palette) %>
+      <% else %>
+        <%= render PageSkeletons::FormHeaderComponent.new(purpose: layout.purpose) %>
+        <%= content %>
+        <% if note.present? %>
+          <p class="mt-5 flex items-start justify-center gap-1.5 text-center text-xs leading-relaxed text-slate-500">
+            <%= render PageSkeletons::IconComponent.new(name: "lock", css: "mt-px size-3.5 shrink-0 text-slate-400") %>
+            <span class="min-w-0 break-words"><%= note %></span>
+          </p>
+        <% end %>
+      <% end %>
+    </div>
+  </div>
+</div>

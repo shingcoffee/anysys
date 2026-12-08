@@ -54,12 +54,19 @@ RSpec.describe FormFields::TimeFieldComponent, type: :component do
     expect(page).to have_css('input[required]')
   end
 
-  # The private methods below are dead code: TimeFieldComponent owns its own ERB
-  # template which renders <input type="time"> directly (with ERB min/max/step
-  # conditionals), bypassing BaseFieldComponent#render_input which is the only
-  # caller of `input_attributes`. These tests call the methods directly to reach
-  # lines 16-26 (field_type, input_attributes) that are otherwise unreachable.
-  describe "private interface (dead code — template bypasses BaseFieldComponent)" do
+  it "renders a leading clock icon" do
+    render_time
+    expect(page).to have_css("svg.pointer-events-none[aria-hidden='true']")
+    expect(page).to have_css("input.pl-10\\!")
+  end
+
+  it "renders help_text without leaking it onto the input" do
+    render_time(help_text: "Opening hours")
+    expect(page).to have_css("p#field_start_time_help", text: "Opening hours")
+    expect(page).not_to have_css("input[help_text]")
+  end
+
+  describe "private interface" do
     let(:component) { described_class.new(field_name: :start_time, label: 'Start Time', min: '08:00', max: '18:00', step: '900') }
 
     it "field_type returns :time" do

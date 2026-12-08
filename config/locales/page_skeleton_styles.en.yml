@@ -1,0 +1,316 @@
+en:
+  page_skeletons:
+    categories:
+      general: "General"
+      landing: "Landing"
+      mobile: "Mobile"
+    tokens:
+      accent:
+        label: "Accent"
+        values:
+          indigo: "Indigo"
+          blue: "Blue"
+          emerald: "Emerald"
+          rose: "Rose"
+          amber: "Amber"
+          violet: "Violet"
+          teal: "Teal"
+          slate: "Slate"
+      neutral:
+        label: "Neutral"
+        values:
+          neutral: "Neutral"
+          warm: "Warm"
+          cool: "Cool"
+      corners:
+        label: "Corners"
+        values:
+          sharp: "Sharp"
+          soft: "Soft"
+          round: "Round"
+          pill: "Pill"
+      type:
+        label: "Type"
+        values:
+          sans: "Sans"
+          geometric: "Geometric"
+          grotesk: "Grotesk"
+          serif: "Serif"
+          display: "Display"
+          elegant: "Elegant"
+          technical: "Technical"
+          mono: "Mono"
+          expressive: "Expressive"
+      backdrop:
+        label: "Backdrop"
+        values:
+          plain: "Plain"
+          tint: "Tint"
+          gradient: "Gradient"
+          mesh: "Mesh"
+          aurora: "Aurora"
+          grid: "Grid"
+          dots: "Dots"
+          paper: "Paper"
+          midnight: "Midnight"
+          ink: "Ink"
+      surface:
+        label: "Surface"
+        values:
+          elevated: "Elevated"
+          flat: "Flat"
+          outline: "Outline"
+          glass: "Glass"
+          clay: "Clay"
+          soft: "Soft"
+          brutal: "Brutal"
+          paper: "Paper"
+          inset: "Inset"
+      density:
+        label: "Density"
+        values:
+          compact: "Compact"
+          regular: "Regular"
+          spacious: "Spacious"
+      inputs:
+        label: "Inputs"
+        values:
+          outline: "Outline"
+          filled: "Filled"
+          underline: "Underline"
+      labels:
+        label: "Labels"
+        values:
+          default: "Default"
+          bold: "Bold"
+          uppercase: "Uppercase"
+      buttons:
+        label: "Buttons"
+        values:
+          filled: "Filled"
+          outline: "Outline"
+          soft: "Soft"
+          gradient: "Gradient"
+    styles:
+      minimalism_swiss:
+        name: "Minimalism & Swiss Style"
+        description: "Best for clean SaaS and documentation forms that should feel precise and unadorned."
+      neumorphism:
+        name: "Neumorphism"
+        description: "Best for calm wellness and health forms with soft extruded controls."
+      glassmorphism:
+        name: "Glassmorphism"
+        description: "Best for modern SaaS overlays, lifestyle apps and layered cards on a vivid wash."
+      brutalism:
+        name: "Brutalism"
+        description: "Best for raw editorial, portfolio and counter-culture forms with hard edges."
+      hyperrealism:
+        name: "3D & Hyperrealism"
+        description: "Best for immersive product and high-end showcase forms that should feel tactile."
+      vibrant_blocks:
+        name: "Vibrant & Block-based"
+        description: "Best for energetic startup and youth forms built from bold colour blocks."
+      dark_oled:
+        name: "Dark Mode (OLED)"
+        description: "Best for night-mode, coding and entertainment forms on true black."
+      accessible_ethical:
+        name: "Accessible & Ethical"
+        description: "Best for government, healthcare and education forms that must stay highly readable."
+      claymorphism:
+        name: "Claymorphism"
+        description: "Best for playful education and children’s apps with chunky toy-like controls."
+      aurora_ui:
+        name: "Aurora UI"
+        description: "Best for premium lifestyle and music forms washed in northern-light gradients."
+      retro_futurism:
+        name: "Retro-Futurism"
+        description: "Best for 80s neon entertainment and gaming forms with CRT energy."
+      flat_design:
+        name: "Flat Design"
+        description: "Best for cross-platform SaaS and MVP forms that stay simple and fast."
+      skeuomorphism:
+        name: "Skeuomorphism"
+        description: "Best for luxury and legacy forms that should recall real-world materials."
+      liquid_glass:
+        name: "Liquid Glass"
+        description: "Best for high-end e-commerce and branding forms with flowing translucent panels."
+      motion_driven:
+        name: "Motion-Driven"
+        description: "Best for storytelling and portfolio flows that move step by step."
+      micro_interactions:
+        name: "Micro-interactions"
+        description: "Best for short consumer and mobile forms that reward every tap."
+      inclusive_design:
+        name: "Inclusive Design"
+        description: "Best for public-service and finance forms that stay colour-blind friendly."
+      zero_interface:
+        name: "Zero Interface"
+        description: "Best for AI and voice-first forms that almost disappear around the fields."
+      soft_ui:
+        name: "Soft UI Evolution"
+        description: "Best for modern enterprise and wellness forms with gentle depth and clearer contrast."
+      neubrutalism:
+        name: "Neubrutalism"
+        description: "Best for Gen Z brands and Figma-like tools with thick borders and flat colour."
+      bento_box:
+        name: "Bento Box Grid"
+        description: "Best for dashboard-like and feature-grid forms with modular cards."
+      y2k:
+        name: "Y2K Aesthetic"
+        description: "Best for fashion, music and nostalgia forms in chrome pink and cyan."
+      cyberpunk:
+        name: "Cyberpunk UI"
+        description: "Best for gaming, crypto and sci-fi tools that read like a terminal HUD."
+      organic_biophilic:
+        name: "Organic Biophilic"
+        description: "Best for wellness and sustainability forms with flowing, earthy sections."
+      ai_native:
+        name: "AI-Native UI"
+        description: "Best for copilots and conversational tools with almost no chrome."
+      memphis:
+        name: "Memphis Design"
+        description: "Best for creative agencies and event forms full of 80s geometry."
+      vaporwave:
+        name: "Vaporwave"
+        description: "Best for music and entertainment forms in sunset neon and nostalgia."
+      dimensional:
+        name: "Dimensional Layering"
+        description: "Best for card-heavy SaaS forms that stack floating panels."
+      exaggerated_minimalism:
+        name: "Exaggerated Minimalism"
+        description: "Best for fashion and luxury forms that shout with type and empty space."
+      kinetic_typography:
+        name: "Kinetic Typography"
+        description: "Best for campaign and storytelling forms led by oversized type."
+      parallax:
+        name: "Parallax Storytelling"
+        description: "Best for long brand stories split into named sections as the visitor scrolls."
+      swiss_modernism:
+        name: "Swiss Modernism 2.0"
+        description: "Best for corporate, museum and editorial forms on a strict modular grid."
+      hud_scifi:
+        name: "HUD / Sci-Fi FUI"
+        description: "Best for space-tech and cybersecurity forms that feel like a cockpit overlay."
+      pixel_art:
+        name: "Pixel Art"
+        description: "Best for indie games, retro tools and nostalgia marketing forms."
+      bento_grids:
+        name: "Bento Grids"
+        description: "Best for Apple-like feature summaries and tidy multi-column forms."
+      spatial_ui:
+        name: "Spatial UI (VisionOS)"
+        description: "Best for immersive and spatial-computing forms on frosted panes."
+      eink_paper:
+        name: "E-Ink / Paper"
+        description: "Best for reading, journals and slow forms that should feel like ink on paper."
+      gen_z_chaos:
+        name: "Gen Z Chaos / Maximalism"
+        description: "Best for loud lifestyle and viral campaign forms that clash on purpose."
+      biomimetic:
+        name: "Biomimetic / Organic 2.0"
+        description: "Best for biotech and generative forms that feel cellular and alive."
+      anti_polish:
+        name: "Anti-Polish / Raw Aesthetic"
+        description: "Best for artist and handmade-brand forms that should look unfinished on purpose."
+      tactile_digital:
+        name: "Tactile Digital / Deformable UI"
+        description: "Best for playful consumer and gaming forms with squishy, physical controls."
+      nature_distilled:
+        name: "Nature Distilled"
+        description: "Best for artisan, spa and organic-product forms in terracotta and sand."
+      interactive_cursor:
+        name: "Interactive Cursor Design"
+        description: "Best for agency and portfolio forms where hover and focus do the talking."
+      voice_first:
+        name: "Voice-First Multimodal"
+        description: "Best for assistants and hands-free tools that keep the form almost invisible."
+      product_preview:
+        name: "3D Product Preview"
+        description: "Best for commerce configurators that sit beside a product preview."
+      gradient_mesh:
+        name: "Gradient Mesh / Aurora Evolved"
+        description: "Best for fashion and music heroes washed in complex multi-stop colour."
+      editorial_magazine:
+        name: "Editorial Grid / Magazine"
+        description: "Best for journalism and long-form forms that read like a magazine spread."
+      chromatic_aberration:
+        name: "Chromatic Aberration / RGB Split"
+        description: "Best for nightlife, music and glitch-tech forms with RGB split energy."
+      vintage_analog:
+        name: "Vintage Analog / Retro Film"
+        description: "Best for photography, vinyl and nostalgia forms with analog warmth."
+      hero_centric:
+        name: "Hero-Centric Design"
+        description: "Best for SaaS and product-launch landing forms under a large brand banner."
+      conversion_optimized:
+        name: "Conversion-Optimized"
+        description: "Best for trial and lead-gen forms that keep a single high-contrast action."
+      feature_showcase:
+        name: "Feature-Rich Showcase"
+        description: "Best for enterprise software landings that walk features section by section."
+      minimal_direct:
+        name: "Minimal & Direct"
+        description: "Best for indie and consulting landings that ask for almost nothing."
+      social_proof:
+        name: "Social Proof-Focused"
+        description: "Best for B2B landings that sit the form beside trust highlights."
+      product_demo:
+        name: "Interactive Product Demo"
+        description: "Best for software landings that walk the visitor through the product in steps."
+      trust_authority:
+        name: "Trust & Authority"
+        description: "Best for healthcare and finance landings that must feel credentialed."
+      storytelling:
+        name: "Storytelling-Driven"
+        description: "Best for mission-driven brand stories told across named sections."
+      bauhaus:
+        name: "Bauhaus"
+        description: "Best for branding-forward mobile onboarding with primary colour and hard shadow."
+      minimalist_monochrome:
+        name: "Minimalist Monochrome"
+        description: "Best for luxury fashion and editorial mobile forms in pure black and white."
+      cinema_dark:
+        name: "Modern Dark (Cinema Mobile)"
+        description: "Best for fintech and media mobile forms on cinematic deep black."
+      saas_mobile:
+        name: "SaaS Mobile (High-Tech Boutique)"
+        description: "Best for B2B SaaS and fintech companion apps with electric blue polish."
+      terminal_cli:
+        name: "Terminal CLI (Mobile)"
+        description: "Best for developer, Web3 and hacker-culture mobile tools."
+      kinetic_brutalism:
+        name: "Kinetic Brutalism (Mobile)"
+        description: "Best for music and culture flagship mobile forms with acid type."
+      flat_mobile:
+        name: "Flat Design Mobile (Touch-First)"
+        description: "Best for cross-platform mobile dashboards that stay 2D and tap-friendly."
+      material_you:
+        name: "Material You (MD3 Mobile)"
+        description: "Best for Android-ecosystem apps with tonal surfaces and pill controls."
+      neo_brutalism:
+        name: "Neo Brutalism (Mobile)"
+        description: "Best for Gen Z creative tools with cream grounds and sticker-thick borders."
+      bold_typography:
+        name: "Bold Typography (Mobile Poster)"
+        description: "Best for reading-focused and event mobile pages led by poster type."
+      academia:
+        name: "Academia (Scholarly Mobile)"
+        description: "Best for knowledge and deep-reading mobile forms in mahogany and parchment."
+      cyberpunk_hud:
+        name: "Cyberpunk Mobile HUD"
+        description: "Best for gaming and crypto companion apps with neon HUD chrome."
+      bitcoin_defi:
+        name: "Bitcoin DeFi (Mobile)"
+        description: "Best for wallets, NFT markets and DeFi dashboards in digital gold."
+      clay_mobile:
+        name: "Claymorphism (Mobile)"
+        description: "Best for education and teen social mobile forms with candy-like clay controls."
+      enterprise_saas:
+        name: "Enterprise SaaS (Mobile)"
+        description: "Best for B2B and government mobile admin forms that must feel trustworthy."
+      sketch_hand_drawn:
+        name: "Sketch Hand-Drawn (Mobile)"
+        description: "Best for lo-fi creative and education mobile forms that look hand-sketched."
+      neu_mobile:
+        name: "Neumorphism (Mobile)"
+        description: "Best for smart-home and health-monitor mobile forms with extruded clay surfaces."

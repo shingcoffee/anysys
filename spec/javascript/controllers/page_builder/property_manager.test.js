@@ -33,6 +33,8 @@ describe("PropertyManager — exported constants", () => {
   it("TYPE_SETTINGS_MAP + DATE_TIME_INPUT_TYPES expose per-type config", () => {
     expect(TYPE_SETTINGS_MAP.currency).toContain("fieldCurrencySymbol")
     expect(TYPE_SETTINGS_MAP.search).toEqual([])
+    expect(TYPE_SETTINGS_MAP.textarea).toContain("fieldRows")
+    expect(TYPE_SETTINGS_MAP["rich-text"]).toContain("fieldRows")
     expect(DATE_TIME_INPUT_TYPES["datetime-local"]).toBe("datetime-local")
   })
 })
@@ -211,6 +213,30 @@ describe("PropertyManager.updateFieldProperty", () => {
     pm.updateFieldProperty(evt({ property: "help_text" }, { type: "text", value: "x" }))
     expect(ctrl.fieldNameTarget.textContent).toBe("Unchanged")
   })
+
+  it("clamps textarea/rich-text rows to 2..12 and defaults blank/invalid to 3", () => {
+    const f = field({ id: "f1" })
+    const { pm, ctrl } = newPM([f])
+    ctrl.selectedFieldValue = "f1"
+
+    pm.updateFieldProperty(evt({ property: "rows" }, { type: "number", value: "" }))
+    expect(f.rows).toBe(3)
+
+    pm.updateFieldProperty(evt({ property: "rows" }, { type: "number", value: "1" }))
+    expect(f.rows).toBe(2)
+
+    pm.updateFieldProperty(evt({ property: "rows" }, { type: "number", value: "20" }))
+    expect(f.rows).toBe(12)
+
+    pm.updateFieldProperty(evt({ property: "rows" }, { type: "number", value: "5" }))
+    expect(f.rows).toBe(5)
+
+    pm.updateFieldProperty(evt({ property: "rows" }, { type: "number", value: "3.6" }))
+    expect(f.rows).toBe(4)
+
+    pm.updateFieldProperty(evt({ property: "rows" }, { type: "number", value: "nope" }))
+    expect(f.rows).toBe(3)
+  })
 })
 
 describe("PropertyManager.updateFieldSlug", () => {
@@ -359,6 +385,113 @@ describe("PropertyManager.updateWizardSettings", () => {
     const { pm, ctrl } = newPM()
     pm.updateWizardSettings({ target: { dataset: {}, type: "text", value: "x" } })
     expect(ctrl.undoRedoManager.saveState).not.toHaveBeenCalled()
+  })
+})
+
+describe("PropertyManager.updatePresentation", () => {
+  function evt(property, value) {
+    return { target: { dataset: property == null ? {} : { property }, value } }
+  }
+
+  it("is a no-op when property is missing", () => {
+    const { pm, ctrl } = newPM()
+    pm.updatePresentation({ target: { dataset: {} } })
+    pm.updatePresentation({})
+    expect(ctrl.undoRedoManager.saveState).not.toHaveBeenCalled()
+    expect(ctrl.configuration.presentation).toBeUndefined()
+  })
+
+  it("writes a top-level presentation key and marks dirty", () => {
+    const { pm, ctrl } = newPM()
+    pm.updatePresentation(evt("skeleton", "spotlight"))
+    expect(ctrl.configuration.presentation.skeleton).toBe("spotlight")
+    expect(ctrl.configuration.presentation.highlights).toBeUndefined()
+    expect(ctrl.undoRedoManager.saveState).toHaveBeenCalled()
+    expect(ctrl.saveManager.markDirty).toHaveBeenCalled()
+  })
+
+  it("keeps other presentation keys when writing one", () => {
+    const { pm, ctrl } = newPM([], { configuration: { presentation: { skeleton: "classic" } } })
+    pm.updatePresentation(evt("eyebrow", "Join us"))
+    expect(ctrl.configuration.presentation).toEqual({ skeleton: "classic", eyebrow: "Join us" })
+  })
+
+  it("writes a dotted highlight path into a fixed 4-slot array", () => {
+    const { pm, ctrl } = newPM()
+    pm.updatePresentation(evt("highlights.0.title", "Search the catalogue"))
+    expect(ctrl.configuration.presentation.highlights).toHaveLength(4)
+    expect(ctrl.configuration.presentation.highlights[0]).toEqual({
+      icon: "check", title: "Search the catalogue", body: "",
+    })
+    expect(ctrl.configuration.presentation.highlights[1]).toEqual({
+      icon: "check", title: "", body: "",
+    })
+  })
+
+  it("preserves sibling highlight fields and later slots while editing", () => {
+    const { pm, ctrl } = newPM([], {
+      configuration: {
+        presentation: {
+          highlights: [
+            { icon: "search", title: "Search", body: "Find books" },
+            { icon: "shield", title: "Private", body: "We do not share" },
+          ],
+        },
+      },
+    })
+    pm.updatePresentation(evt("highlights.0.body", "Find books across branches."))
+    expect(ctrl.configuration.presentation.highlights[0]).toEqual({
+      icon: "search", title: "Search", body: "Find books across branches.",
+    })
+    expect(ctrl.configuration.presentation.highlights[1].title).toBe("Private")
+  })
+
+  it("replaces a non-array highlights value and still writes the slot", () => {
+    const { pm, ctrl } = newPM([], { configuration: { presentation: { highlights: { bad: true } } } })
+    pm.updatePresentation(evt("highlights.2.icon", "star"))
+    expect(Array.isArray(ctrl.configuration.presentation.highlights)).toBe(true)
+    expect(ctrl.configuration.presentation.highlights[2].icon).toBe("star")
+  })
+
+  it("treats a non-object highlight slot as empty when normalizing", () => {
+    const { pm, ctrl } = newPM([], {
+      configuration: { presentation: { highlights: ["nope", { title: "Kept" }] } },
+    })
+    pm.updatePresentation(evt("highlights.1.body", "Body text"))
+    expect(ctrl.configuration.presentation.highlights[0]).toEqual({ icon: "check", title: "", body: "" })
+    expect(ctrl.configuration.presentation.highlights[1]).toEqual({
+      icon: "check", title: "Kept", body: "Body text",
+    })
+  })
+
+  it("defaults a blank highlight icon to check and blank copy to empty strings", () => {
+    const { pm, ctrl } = newPM([], {
+      configuration: { presentation: { highlights: [{ icon: "", title: "", body: "" }] } },
+    })
+    pm.updatePresentation(evt("highlights.0.title", "Hello"))
+    expect(ctrl.configuration.presentation.highlights[0]).toEqual({
+      icon: "check", title: "Hello", body: "",
+    })
+  })
+
+  it("writes a nested non-index path by creating intermediate objects", () => {
+    const { pm, ctrl } = newPM()
+    pm.updatePresentation(evt("meta.tone", "warm"))
+    pm.updatePresentation(evt("meta.voice", "calm"))
+    expect(ctrl.configuration.presentation.meta).toEqual({ tone: "warm", voice: "calm" })
+  })
+
+  it("creates an intermediate array when the next path segment is numeric", () => {
+    const { pm, ctrl } = newPM()
+    pm.updatePresentation(evt("items.0.name", "alpha"))
+    expect(Array.isArray(ctrl.configuration.presentation.items)).toBe(true)
+    expect(ctrl.configuration.presentation.items[0].name).toBe("alpha")
+  })
+
+  it("exposes highlight normalization for a non-array source", () => {
+    const { pm } = newPM()
+    expect(pm._normalizedHighlights(null)[0]).toEqual({ icon: "check", title: "", body: "" })
+    expect(pm._normalizedHighlights(undefined)).toHaveLength(4)
   })
 })
 

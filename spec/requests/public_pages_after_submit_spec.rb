@@ -60,6 +60,7 @@ RSpec.describe "Public page submission navigation and locked inputs", type: :req
 
       expect(EntityEntry.where(entity_id: student_entity.id, customer_id: customer.id).order(:id).last.data_json["full_name"]).to eq("Grace")
       expect(flash[:notice]).to eq("Welcome, student!")
+      expect(flash[:page_submitted]).to eq(student_page.id)
       expect(response).to redirect_to(submit_path(student_page))
       expect(JourneyRun.count).to eq(0)
     end

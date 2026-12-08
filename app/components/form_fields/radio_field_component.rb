@@ -17,7 +17,11 @@ module FormFields
     end
 
     def container_classes
-      layout == "inline" ? "flex flex-wrap gap-4" : "space-y-2"
+      return "flex flex-wrap gap-4" if layout == "inline"
+      return "grid gap-2 @md:grid-cols-2 @2xl:grid-cols-3" if options.size > 12
+      return "grid gap-2 @md:grid-cols-2" if options.size > 5
+
+      "space-y-2"
     end
 
     def radio_input_classes
@@ -27,7 +31,7 @@ module FormFields
     end
 
     def radio_option_wrapper_classes
-      "flex items-center gap-2 cursor-pointer group py-0.5 px-1 rounded " \
+      "flex min-w-0 items-center gap-2 cursor-pointer group py-0.5 px-1 rounded " \
         "hover:bg-gray-50 transition-colors duration-100"
     end
   end

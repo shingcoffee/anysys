@@ -60,6 +60,7 @@ RSpec.describe "Public page submission via PublicPagesController", type: :reques
     it "redirects to the framework handoff hop and stashes the invocation in the session" do
       post page_url(page)
       expect(response).to redirect_to("/#{customer.id}/handoff")
+      expect(flash[:page_submitted]).to be_nil
       expect(session[:feature_module_invocation][:module_key]).to eq("demo")
       expect(session[:feature_module_invocation][:input][:amount]).to eq(100)
     end

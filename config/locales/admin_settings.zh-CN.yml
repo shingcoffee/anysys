@@ -351,4 +351,5 @@
         customers: "平台：客户"
         module_settings: "平台：模块设置"
         industry_templates: "平台：行业模板"
+        page_skeletons: "平台：页面骨架"
         code_generators: "平台：代码生成器"

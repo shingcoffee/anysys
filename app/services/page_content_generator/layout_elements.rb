@@ -31,10 +31,17 @@ class PageContentGenerator
       end
 
       escaped_field_id = ERB::Util.html_escape(field["id"])
+      wrapper_attrs = %(data-field-id="#{escaped_field_id}")
+      if %w[heading section].include?(field["field_type"].to_s)
+        anchor = PageSkeletons.section_anchor(field)
+        if anchor.present?
+          wrapper_attrs += %( id="#{ERB::Util.html_escape(anchor)}" class="scroll-mt-24")
+        end
+      end
 
       content = send(generator, field)
       <<~ERB.strip
-            <div data-field-id="#{escaped_field_id}">
+            <div #{wrapper_attrs}>
               #{content}
             </div>
       ERB

@@ -83,4 +83,11 @@ RSpec.describe FormFields::TextareaFieldComponent, type: :component do
     render_textarea(theme: { 'primary_color' => 'blue' })
     expect(page).to have_css('textarea.ring-blue-500')
   end
+
+  it 'renders help_text without leaking it onto the textarea' do
+    render_textarea(help_text: 'Up to 500 characters')
+    expect(page).to have_css('p#field_bio_help', text: 'Up to 500 characters')
+    expect(page).to have_css('textarea[aria-describedby="field_bio_help"]')
+    expect(page).not_to have_css('textarea[help_text]')
+  end
 end

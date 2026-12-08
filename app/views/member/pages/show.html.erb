@@ -1,23 +1,28 @@
 <%# Rendered view of a built page for the member audience.
-    The portal shell uses the public website theme. The inner @content is
-    self-contained: the page-builder PageComponent centers itself at the
-    page's form width and brings its own card. Header and content share
-    that width so the form is not wrapped in a second card. %>
+    The portal shell uses the public website theme. The skeleton frame
+    draws the title; generated @content fills the form region. %>
 <% content_for :title, t("member.pages.show.title", name: @page.name) %>
+<% content_for :member_container_width, :default %>
 
-<div class="<%= page_chrome_form_width(@page) %> mx-auto space-y-6">
-  <%= render Member::PageHeaderComponent.new(
-        title:    @page.name,
-        subtitle: @page.description.presence
-      ) %>
-
-  <% if @content.present? %>
-    <%= render inline: @content %>
-  <% else %>
-    <%= render Member::EmptyStateComponent.new(
-          icon:     :document,
-          headline: t("member.pages.show.empty_headline"),
-          body:     t("member.pages.show.empty_body")
-        ) %>
+<% if @page_success_message.present? || @content.present? %>
+  <%= render PageSkeletons::FrameComponent.new(
+        layout: @page_skeleton,
+        page: @page,
+        shell: :member,
+        success_message: @page_success_message,
+        restart_url: @page_restart_url,
+        journey: @journey,
+        journey_step: @journey_step,
+        values: @page_prefill || {}
+      ) do %>
+    <% if @content.present? %>
+      <%= render inline: @content %>
+    <% end %>
   <% end %>
-</div>
+<% else %>
+  <%= render Member::EmptyStateComponent.new(
+        icon:     :document,
+        headline: t("member.pages.show.empty_headline"),
+        body:     t("member.pages.show.empty_body")
+      ) %>
+<% end %>

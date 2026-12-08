@@ -33,7 +33,7 @@
          data-rating-target="input"
          <%= 'required' if required %>>
 
-  <% if html_attributes[:help_text].present? %>
-    <p class="mt-1 text-sm text-gray-500"><%= html_attributes[:help_text] %></p>
+  <% if help_text.present? %>
+    <p id="<%= help_id %>" class="mt-1.5 text-xs leading-relaxed text-slate-500"><%= help_text %></p>
   <% end %>
 </div>

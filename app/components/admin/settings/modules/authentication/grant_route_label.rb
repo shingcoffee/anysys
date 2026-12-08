@@ -36,6 +36,7 @@ module Admin
             "layouts" => "website.platform.layouts.heading", "media" => "website.admin.pages.form.groups.media",
             "countable_items" => "comp_billing.countable_items_form.heading",
             "code_generators" => "chrome.sidebar.maintenance.code_generators",
+            "page_skeletons" => "chrome.sidebar.maintenance.page_skeletons",
             "previews" => "common.labels.preview", "website" => "settings_navigation.items.website",
             "sites" => "settings_navigation.items.website",
             "member_sources" => "settings_people.grant_resources.page_groups",

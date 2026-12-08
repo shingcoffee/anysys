@@ -213,7 +213,9 @@ module AiAssistant
             "ok" => true,
             "entities" => catalog_entities.map { |entity| mapper.from_entity(entity) },
             "pages" => catalog_pages,
-            "processing" => FlowchartDefinitions::Catalog.for_pages(@customer.id)
+            "processing" => FlowchartDefinitions::Catalog.for_pages(@customer.id),
+            "page_skeletons" => catalog_page_skeletons,
+            "domains" => catalog_domains
           }
         end
 
@@ -227,6 +229,27 @@ module AiAssistant
             { "action_key" => page.action_key, "name" => page.name, "audiences" => page.visible_audiences,
               "entity_id" => page.entity.id, "entity" => page.entity.name,
               "processing_id" => page.flowchart_id, "processing" => page.flowchart&.name }
+          end
+        end
+
+        def catalog_page_skeletons
+          return [] unless PageSkeleton.table_exists?
+
+          PageSkeleton.active.map do |row|
+            {
+              "key" => row.key,
+              "name" => row.name,
+              "category" => row.category,
+              "source_style" => row.source_style,
+              "frame" => row.frame,
+              "description" => row.description
+            }
+          end
+        end
+
+        def catalog_domains
+          EntityDomain.for_customer(@customer.id).by_name.map do |domain|
+            { "name" => domain.name, "page_skeleton" => domain.page_skeleton_key }
           end
         end
 

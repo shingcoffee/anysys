@@ -1,5 +1,5 @@
 <% if input_only %>
-  <div class="space-y-2">
+  <div class="<%= container_classes %>">
     <% options.each_with_index do |option, index| %>
       <% option_id = index.zero? ? field_id : "#{field_id}_#{index}" %>
       <label for="<%= option_id %>" class="flex min-h-11 min-w-0 items-center gap-3 rounded-md px-2 text-sm text-text-primary">
@@ -10,7 +10,7 @@
   </div>
 <% else %>
 <div class="<%= wrapper_classes %>">
-  <label class="<%= label_classes %>">
+  <label class="<%= label_classes %> min-w-0 break-words">
     <%= label %>
     <%= required_indicator %>
   </label>
@@ -24,13 +24,13 @@
                <%= 'checked' if value == option['value'] %>
                <%= 'required' if required && option == options.first %>
                class="<%= radio_input_classes %>">
-        <span class="text-sm text-gray-700 group-hover:text-gray-900 transition-colors"><%= option['label'] %></span>
+        <span class="min-w-0 break-words text-sm text-gray-700 group-hover:text-gray-900 transition-colors"><%= option['label'] %></span>
       </label>
     <% end %>
   </div>
 
-  <% if html_attributes[:help_text].present? %>
-    <p class="mt-1 text-sm text-gray-500"><%= html_attributes[:help_text] %></p>
+  <% if help_text.present? %>
+    <p id="<%= help_id %>" class="mt-1.5 min-w-0 break-words text-xs leading-relaxed text-slate-500"><%= help_text %></p>
   <% end %>
 </div>
 <% end %>

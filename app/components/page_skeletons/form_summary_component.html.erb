@@ -1,0 +1,35 @@
+<% if compact? %>
+  <div class="flex flex-wrap gap-2" data-page-skeleton-form-summary aria-label="<%= t("comp_page_skeletons.summary.aria") %>">
+    <span class="<%= compact_chip_classes %>">
+      <%= render PageSkeletons::IconComponent.new(name: "document", css: "size-3.5") %>
+      <span class="min-w-0 break-words"><%= t("comp_page_skeletons.summary.fields", count: field_count) %></span>
+    </span>
+    <span class="<%= compact_chip_classes %>">
+      <%= render PageSkeletons::IconComponent.new(name: "clock", css: "size-3.5") %>
+      <span class="min-w-0 break-words"><%= t("comp_page_skeletons.brand.duration", count: minutes) %></span>
+    </span>
+  </div>
+<% else %>
+  <div class="<%= card_classes %>" data-page-skeleton-form-summary aria-label="<%= t("comp_page_skeletons.summary.aria") %>">
+    <div class="flex min-w-0 items-center justify-between gap-3">
+      <p class="min-w-0 break-words <%= heading_classes %>"><%= t("comp_page_skeletons.brand.asks") %></p>
+      <p class="shrink-0 <%= duration_classes %>">
+        <%= render PageSkeletons::IconComponent.new(name: "clock", css: "size-3.5") %>
+        <%= t("comp_page_skeletons.brand.duration", count: minutes) %>
+      </p>
+    </div>
+    <ul class="mt-4 flex flex-wrap gap-2">
+      <% asked_fields.each do |label| %>
+        <li class="<%= chip_classes %>">
+          <%= render PageSkeletons::IconComponent.new(name: "check", css: brand? ? "size-3 shrink-0 text-white/70" : "size-3 shrink-0") %>
+          <span class="min-w-0 truncate" title="<%= label %>"><%= label %></span>
+        </li>
+      <% end %>
+      <% if more_fields.positive? %>
+        <li class="<%= more_classes %>">
+          <%= t("comp_page_skeletons.brand.more_fields", count: more_fields) %>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>

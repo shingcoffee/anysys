@@ -16,7 +16,7 @@ module FormFields
     end
 
     def wrapper_classes
-      "w-full"
+      "w-full min-w-0"
     end
 
     def input_classes
@@ -33,7 +33,7 @@ module FormFields
         return tag.input(**input_attributes.merge(type: "checkbox", checked: checked, value: "1"))
       end
 
-      tag.div(class: "flex items-center") do
+      tag.div(class: "flex min-w-0 items-center") do
         safe_join([
           tag.input(
             type: "checkbox",
@@ -43,7 +43,7 @@ module FormFields
             checked: checked,
             value: "1"
           ),
-          tag.label(label, for: field_id, class: "ml-2 text-sm text-gray-700")
+          tag.label(label, for: field_id, class: "ml-2 min-w-0 break-words text-sm text-gray-700")
         ])
       end
     end

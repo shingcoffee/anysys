@@ -1,0 +1,22 @@
+<ul class="<%= list_classes %>" aria-label="<%= t("comp_page_skeletons.aria.highlights") %>">
+  <% highlights.each do |highlight| %>
+    <% if chips? %>
+      <li class="<%= item_classes %>">
+        <%= render PageSkeletons::IconComponent.new(name: highlight[:icon], css: icon_css) %>
+        <span class="<%= title_classes %>"><%= highlight[:title] %></span>
+      </li>
+    <% else %>
+      <li class="<%= item_classes %>">
+        <span class="<%= icon_wrap_classes %>">
+          <%= render PageSkeletons::IconComponent.new(name: highlight[:icon], css: icon_css) %>
+        </span>
+        <div class="min-w-0">
+          <p class="<%= title_classes %>"><%= highlight[:title] %></p>
+          <% if show_body?(highlight) %>
+            <p class="<%= body_classes %>"><%= highlight[:body] %></p>
+          <% end %>
+        </div>
+      </li>
+    <% end %>
+  <% end %>
+</ul>

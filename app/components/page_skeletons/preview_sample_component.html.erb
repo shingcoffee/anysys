@@ -1,0 +1,24 @@
+<%= render FormFields::FormComponent.new(action: "#", method: :get, theme: theme,
+      submit_text: t("platform_page_skeletons.preview.sample.submit")) do %>
+  <%= render FormFields::TextFieldComponent.new(field_name: "preview[full_name]", label: field("full_name"),
+        placeholder: field("full_name"), theme: theme, required: true) %>
+  <%= render FormFields::EmailFieldComponent.new(field_name: "preview[email]", label: field("email"),
+        placeholder: field("email"), theme: theme, required: true) %>
+  <%= render FormFields::SelectFieldComponent.new(field_name: "preview[role]", label: field("role"),
+        options: select_options, include_blank: true, theme: theme) %>
+  <%= render FormFields::RadioFieldComponent.new(field_name: "preview[plan]", label: field("plan"),
+        options: radio_options, theme: theme) %>
+  <%= render FormFields::TextareaFieldComponent.new(field_name: "preview[notes]", label: field("notes"),
+        rows: 4, theme: theme) %>
+  <%= render FormFields::DateFieldComponent.new(field_name: "preview[start_date]", label: field("start_date"),
+        theme: theme) %>
+  <%= render FormFields::CheckboxFieldComponent.new(field_name: "preview[terms]", label: field("terms"),
+        theme: theme) %>
+  <%= render FormFields::ColumnsElementComponent.new(column_layout: "33-33-33", theme: theme) do %>
+    <%= render FormFields::TextFieldComponent.new(field_name: "preview[city]", label: field("city"), theme: theme) %>
+    <%= render FormFields::TextFieldComponent.new(field_name: "preview[region]", label: field("region"), theme: theme) %>
+    <%= render FormFields::TextFieldComponent.new(field_name: "preview[postal]", label: field("postal"), theme: theme) %>
+  <% end %>
+  <%= render FormFields::FileUploadFieldComponent.new(field_name: "preview[attachment]", label: field("attachment"),
+        theme: theme) %>
+<% end %>

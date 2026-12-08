@@ -98,6 +98,121 @@
         </fieldset>
       </section>
 
+      <%# Presentation — skeleton + copy the visitor sees around the form %>
+      <section data-page-settings-target="panel" data-section="presentation" class="space-y-5 hidden">
+        <header>
+          <h3 class="text-sm font-semibold text-gray-900"><%= t("comp_page_builder.settings_modal.presentation_title") %></h3>
+          <p class="text-xs text-gray-500 mt-0.5"><%= t("comp_page_builder.settings_modal.presentation_desc") %></p>
+        </header>
+        <div>
+          <label class="<%= LABEL_CLASS %>"><%= t("platform_page_skeletons.settings.label") %></label>
+          <select data-action="change->page-builder#updatePresentation"
+                  data-property="page_skeleton"
+                  class="<%= INPUT_CLASS %>">
+            <option value="domain" <%= "selected" if presentation_page_skeleton == "domain" %>><%= t("platform_page_skeletons.settings.follow_domain") %></option>
+            <option value="none" <%= "selected" if presentation_page_skeleton == "none" %>><%= t("platform_page_skeletons.settings.none") %></option>
+            <% page_skeleton_options.each do |label, key| %>
+              <option value="<%= key %>" <%= "selected" if presentation_page_skeleton == key %>><%= label %></option>
+            <% end %>
+          </select>
+          <p class="mt-1 text-xs text-gray-400"><%= t("platform_page_skeletons.settings.hint") %></p>
+        </div>
+        <div>
+          <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.skeleton") %></label>
+          <select data-action="change->page-builder#updatePresentation"
+                  data-property="skeleton"
+                  class="<%= INPUT_CLASS %>">
+            <% skeleton_options.each do |label, key| %>
+              <option value="<%= key %>" <%= "selected" if presentation_skeleton == key %>><%= label %></option>
+            <% end %>
+          </select>
+          <p class="mt-1 text-xs text-gray-400"><%= t("comp_page_builder.settings_modal.skeleton_hint") %></p>
+          <% skeleton_options.each do |label, key| %>
+            <% desc = skeleton_description(key) %>
+            <% if desc.present? %>
+              <p class="mt-1 text-xs text-gray-400"><span class="font-medium text-gray-500"><%= label %></span> — <%= desc %></p>
+            <% end %>
+          <% end %>
+        </div>
+        <div>
+          <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.presentation_eyebrow") %></label>
+          <input type="text" maxlength="60"
+                 data-action="input->page-builder#updatePresentation"
+                 data-property="eyebrow"
+                 class="<%= INPUT_CLASS %>"
+                 value="<%= presentation_field("eyebrow") %>">
+          <p class="mt-1 text-xs text-gray-400"><%= t("comp_page_builder.settings_modal.presentation_eyebrow_hint") %></p>
+        </div>
+        <div>
+          <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.presentation_copy_title") %></label>
+          <input type="text" maxlength="120"
+                 data-action="input->page-builder#updatePresentation"
+                 data-property="title"
+                 class="<%= INPUT_CLASS %>"
+                 placeholder="<%= page.name %>"
+                 value="<%= presentation_field("title") %>">
+          <p class="mt-1 text-xs text-gray-400"><%= t("comp_page_builder.settings_modal.presentation_copy_title_hint") %></p>
+        </div>
+        <div>
+          <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.presentation_copy_subtitle") %></label>
+          <textarea maxlength="280" rows="3"
+                    data-action="input->page-builder#updatePresentation"
+                    data-property="subtitle"
+                    class="<%= INPUT_CLASS %>"
+                    placeholder="<%= page.description %>"><%= presentation_field("subtitle") %></textarea>
+          <p class="mt-1 text-xs text-gray-400"><%= t("comp_page_builder.settings_modal.presentation_copy_subtitle_hint") %></p>
+        </div>
+        <div>
+          <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.presentation_note") %></label>
+          <input type="text" maxlength="200"
+                 data-action="input->page-builder#updatePresentation"
+                 data-property="note"
+                 class="<%= INPUT_CLASS %>"
+                 value="<%= presentation_field("note") %>">
+          <p class="mt-1 text-xs text-gray-400"><%= t("comp_page_builder.settings_modal.presentation_note_hint") %></p>
+        </div>
+        <div class="space-y-3">
+          <div>
+            <p class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.highlights") %></p>
+            <p class="text-xs text-gray-400"><%= t("comp_page_builder.settings_modal.highlights_hint") %></p>
+          </div>
+          <% HIGHLIGHT_SLOTS.times do |i| %>
+            <% row = highlight_at(i) %>
+            <div class="p-3 rounded-lg border border-gray-200 space-y-3">
+              <p class="text-sm font-medium text-gray-700"><%= t("comp_page_builder.settings_modal.highlight_n", n: i + 1) %></p>
+              <div class="grid grid-cols-1 sm:grid-cols-[10rem_minmax(0,1fr)] gap-3">
+                <div>
+                  <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.highlight_icon") %></label>
+                  <select data-action="change->page-builder#updatePresentation"
+                          data-property="highlights.<%= i %>.icon"
+                          class="<%= INPUT_CLASS %>">
+                    <% icon_options.each do |label, key| %>
+                      <option value="<%= key %>" <%= "selected" if highlight_icon(row) == key %>><%= label %></option>
+                    <% end %>
+                  </select>
+                </div>
+                <div>
+                  <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.highlight_title") %></label>
+                  <input type="text" maxlength="60"
+                         data-action="input->page-builder#updatePresentation"
+                         data-property="highlights.<%= i %>.title"
+                         class="<%= INPUT_CLASS %>"
+                         value="<%= row["title"] %>">
+                </div>
+              </div>
+              <div>
+                <label class="<%= LABEL_CLASS %>"><%= t("comp_page_builder.settings_modal.highlight_body") %></label>
+                <input type="text" maxlength="160"
+                       data-action="input->page-builder#updatePresentation"
+                       data-property="highlights.<%= i %>.body"
+                       class="<%= INPUT_CLASS %>"
+                       value="<%= row["body"] %>">
+              </div>
+            </div>
+          <% end %>
+        </div>
+      </section>
+
       <%# Inputs — reference fields locked to the record an earlier step created %>
       <section data-page-settings-target="panel" data-section="inputs" class="space-y-5 hidden">
         <header>

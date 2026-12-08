@@ -1,0 +1,15 @@
+<nav class="min-w-0" aria-label="<%= t("comp_page_skeletons.sections.aria") %>" data-page-skeleton-section-index="<%= chips? ? 'chips' : 'rail' %>">
+  <% if rail? %>
+    <p class="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] <%= palette.eyebrow %>"><%= t("comp_page_skeletons.sections.title") %></p>
+  <% end %>
+  <div class="<%= nav_classes %>">
+    <% sections.each do |section| %>
+      <a href="#<%= section[:anchor] %>" class="<%= link_classes %>">
+        <% if rail? %>
+          <span class="size-1.5 shrink-0 rounded-full <%= palette.dot %>" aria-hidden="true"></span>
+        <% end %>
+        <span class="min-w-0 break-words"><%= section[:title] %></span>
+      </a>
+    <% end %>
+  </div>
+</nav>

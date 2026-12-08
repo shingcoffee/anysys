@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_160000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -828,6 +828,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
     t.integer "customer_id", null: false
     t.text "description"
     t.string "name", null: false
+    t.string "page_skeleton_key"
     t.datetime "updated_at", null: false
     t.index "customer_id, LOWER(name)", name: "idx_entity_domains_customer_name", unique: true
   end
@@ -1185,6 +1186,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
     t.index ["target_type", "target_id"], name: "index_page_shortcuts_on_target_type_and_target_id"
     t.check_constraint "substr(path, 1, 1) = '/'", name: "page_shortcuts_absolute_path"
     t.check_constraint "target_type IN ('WebsitePage', 'Page')", name: "page_shortcuts_target_type"
+  end
+
+  create_table "page_skeletons", force: :cascade do |t|
+    t.boolean "archived", default: false, null: false
+    t.string "category", default: "general", null: false
+    t.datetime "created_at", null: false
+    t.text "description"
+    t.string "frame", default: "auto", null: false
+    t.string "key", null: false
+    t.string "name", null: false
+    t.integer "position", default: 0, null: false
+    t.string "source_style"
+    t.json "tokens", default: {}, null: false
+    t.datetime "updated_at", null: false
+    t.index ["key"], name: "index_page_skeletons_on_key", unique: true
   end
 
   create_table "page_versions", force: :cascade do |t|

@@ -259,6 +259,10 @@
           "maxLength": 80,
           "description": "Step title people see: what the person does on this page, for example Delivery details, Choose items or Review and pay; never only the object's name. In the admin's language."
         },
+        "presentation": {
+          "$ref": "#/$defs/flowPresentation",
+          "description": "Visitor-facing copy for this page: a short subtitle, up to four highlights, a trust note, and per-field placeholder and help text. Write it in the admin's language, warm and specific, for public and member steps. Leave it off admin-only steps. The build sets the eyebrow to the journey name and the title to this step's label."
+        },
         "parent": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
@@ -366,6 +370,119 @@
         }
       }
     },
+    "flowPresentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Audience-facing copy the build stores on the page. Do not set a skeleton; the build keeps it automatic.",
+      "properties": {
+        "subtitle": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "Supporting line under the step title, at most 280 characters, in the admin's language."
+        },
+        "highlights": {
+          "type": "array",
+          "maxItems": 4,
+          "description": "Up to four reasons to complete this step, shown beside a short form.",
+          "items": {
+            "$ref": "#/$defs/flowHighlight",
+            "description": "One highlight with an icon, a title and a body."
+          }
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Short trust or privacy note near the submit button, at most 200 characters."
+        },
+        "field_hints": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Placeholder and help text for this step's fields, keyed by the same names as fields.",
+          "items": {
+            "$ref": "#/$defs/flowFieldHint",
+            "description": "Copy for one field named in this step's fields list."
+          }
+        }
+      }
+    },
+    "flowHighlight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["icon", "title", "body"],
+      "description": "One highlight row: icon, title and body in the admin's language.",
+      "properties": {
+        "icon": {
+          "type": "string",
+          "enum": ["check", "sparkles", "shield", "lock", "clock", "calendar", "search", "bookmark", "book", "heart", "star", "user", "users", "mail", "phone", "map_pin", "credit_card", "document", "chart", "gift", "bolt", "globe", "home", "chat", "truck", "academic", "briefcase"],
+          "description": "Outline icon for this highlight.",
+          "x-enum-descriptions": {
+            "check": "Check mark.",
+            "sparkles": "Sparkles.",
+            "shield": "Shield.",
+            "lock": "Lock.",
+            "clock": "Clock.",
+            "calendar": "Calendar.",
+            "search": "Search.",
+            "bookmark": "Bookmark.",
+            "book": "Book.",
+            "heart": "Heart.",
+            "star": "Star.",
+            "user": "User.",
+            "users": "Users.",
+            "mail": "Mail.",
+            "phone": "Phone.",
+            "map_pin": "Map pin.",
+            "credit_card": "Credit card.",
+            "document": "Document.",
+            "chart": "Chart.",
+            "gift": "Gift.",
+            "bolt": "Bolt.",
+            "globe": "Globe.",
+            "home": "Home.",
+            "chat": "Chat.",
+            "truck": "Truck.",
+            "academic": "Academic.",
+            "briefcase": "Briefcase."
+          }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Highlight title, at most 60 characters."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Highlight body, at most 160 characters."
+        }
+      }
+    },
+    "flowFieldHint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "description": "Placeholder and help text for one field on this step.",
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Field name exactly as listed in this step's fields, for example Booking date."
+        },
+        "placeholder": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Placeholder shown in the empty input."
+        },
+        "help_text": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Short help under the input."
+        }
+      }
+    },
     "flowValue": {
       "type": "object",
       "additionalProperties": false,
@@ -431,7 +548,25 @@
               "label": "Your details",
               "fields": [
                 "Phone"
-              ]
+              ],
+              "presentation": {
+                "subtitle": "Open a membership in a minute.",
+                "highlights": [
+                  {
+                    "icon": "book",
+                    "title": "Search the catalogue",
+                    "body": "Find books across every branch."
+                  }
+                ],
+                "note": "We never share your email.",
+                "field_hints": [
+                  {
+                    "field": "Phone",
+                    "placeholder": "Mobile number",
+                    "help_text": "We text your card here."
+                  }
+                ]
+              }
             }
           ],
           "continues_to": "request_booking"

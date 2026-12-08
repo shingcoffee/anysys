@@ -81,6 +81,7 @@ class Ability
       :"#{PLATFORM_PREFIX}support_tickets",
       :"#{PLATFORM_PREFIX}module_settings",
       :"#{PLATFORM_PREFIX}industry_templates",
+      :"#{PLATFORM_PREFIX}page_skeletons",
       :"#{PLATFORM_PREFIX}code_generators",
       :"#{PLATFORM_PREFIX}customer_context",
       :"#{PLATFORM_PREFIX}sms",

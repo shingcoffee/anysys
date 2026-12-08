@@ -7,7 +7,7 @@ module AiAssistant
     module Tools
       # Native ruby_llm adapter backed by the current assistant tool session.
       class ListCatalog < RubyLLM::Tool
-        description "List this tenant's entities, its launched form pages (action key, audiences, entity_id and processing_id with their names) and the form processing its pages can use, each with its id. Names are labels and may repeat; refer to entities and processing by id."
+        description "List this tenant's entities, its launched form pages (action key, audiences, entity_id and processing_id with their names), the form processing its pages can use each with its id, the active page styles (page_skeletons) and each domain's current page_skeleton key. Names are labels and may repeat; refer to entities and processing by id."
 
         def initialize(session:)
           @session = session

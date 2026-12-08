@@ -740,6 +740,11 @@ Rails.application.routes.draw do
             end
           end
 
+          # Page skeletons — visual style catalog for dynamic public/member form pages
+          resources :page_skeletons, controller: "maintenance/platform/page_skeletons", param: :key, only: %i[index new create edit update] do
+            member { get :preview }
+          end
+
           # Code generators
           resources :code_generators, controller: "maintenance/platform/code_generators",
                     param: :slug, constraints: { slug: %r{[^.]+} } do

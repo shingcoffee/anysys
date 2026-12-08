@@ -328,6 +328,7 @@
         module_settings: "模块设置"
         billing: "计费"
         industry_templates: "行业模板"
+        page_skeletons: "页面骨架"
         code_generators: "代码生成器"
         developer_docs: "开发文档"
         shared_resources: "共享资源"

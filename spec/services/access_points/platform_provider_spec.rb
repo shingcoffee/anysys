@@ -16,7 +16,7 @@ RSpec.describe AccessPoints::PlatformProvider do
     it "yields platform-only descriptors" do
       results = provider.call(customer_id: 81_721_200)
       keys = results.map(&:subject_key)
-      expect(keys).to include("customers", "module_settings", "industry_templates", "code_generators")
+      expect(keys).to include("customers", "module_settings", "industry_templates", "page_skeletons", "code_generators")
       results.each { |d| expect(d.subject_type).to eq("Platform") }
     end
 

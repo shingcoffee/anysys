@@ -222,6 +222,7 @@ describe("PageBuilderController — delegated actions (event forwarded)", () => 
     ["updateOption", "propertyManager", "updateOption"],
     ["updateFormSettings", "propertyManager", "updateFormSettings"],
     ["updateWizardSettings", "propertyManager", "updateWizardSettings"],
+    ["updatePresentation", "propertyManager", "updatePresentation"],
     ["updateTheme", "propertyManager", "updateTheme"],
     ["applyThemePreset", "propertyManager", "applyThemePreset"],
     ["updateColumnLayout", "propertyManager", "updateColumnLayout"],

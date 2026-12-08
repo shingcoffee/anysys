@@ -42,7 +42,7 @@ export const TYPE_SETTINGS_MAP = {
   email:            ["fieldAllowMultiple"],
   tel:              ["fieldPhonePattern"],
   url:              [],
-  "rich-text":      ["fieldToolbar", "fieldMaxLength"],
+  "rich-text":      ["fieldRows", "fieldToolbar", "fieldMaxLength"],
   signature:        ["fieldCanvasHeight", "fieldPenColor", "fieldPenWidth"],
   file:             ["fieldAcceptTypes", "fieldMaxFileSize", "fieldAllowMultiple"],
   image:            ["fieldAcceptTypes", "fieldMaxFileSize"],
@@ -511,6 +511,10 @@ export class PropertyManager extends BaseManager {
     const field = this.c.currentPageFields.find(f => f.id === fieldId)
     if (!field) return
 
+    if (property === "rows") {
+      value = this._clampRows(value)
+    }
+
     // Debounced undo: save state on first change, then debounce subsequent ones
     if (!this._undoTimer) {
       this.c.undoRedoManager.saveState()
@@ -616,6 +620,73 @@ export class PropertyManager extends BaseManager {
     this.c.configuration.wizard_settings[property] = value
 
     this.c.saveManager.markDirty()
+  }
+
+  // Presentation copy (skeleton, eyebrow, title, subtitle, note, highlights.N.*)
+  // lives on configuration.presentation. Highlight rows stay positional 0..3
+  // while editing; the backend Presentation.from_hash drops blank-title rows.
+  updatePresentation(event) {
+    const property = event.target?.dataset?.property
+    if (!property) return
+
+    this.c.undoRedoManager.saveState()
+
+    const presentation = this.c.configuration.presentation ||= {}
+    if (property.startsWith("highlights.") && !Array.isArray(presentation.highlights)) {
+      presentation.highlights = []
+    }
+    this._assignPath(presentation, property, event.target.value)
+    if (property.startsWith("highlights.")) {
+      presentation.highlights = this._normalizedHighlights(presentation.highlights)
+    }
+
+    this.c.saveManager.markDirty()
+  }
+
+  _clampRows(value) {
+    if (value == null || value === "") return 3
+    const n = Number(value)
+    if (Number.isNaN(n)) return 3
+    return Math.min(12, Math.max(2, Math.round(n)))
+  }
+
+  _isIndex(segment) {
+    return /^\d+$/.test(String(segment))
+  }
+
+  _pathKey(segment) {
+    return this._isIndex(segment) ? Number(segment) : segment
+  }
+
+  _assignPath(root, path, value) {
+    const parts = path.split(".")
+    let cur = root
+    for (let i = 0; i < parts.length - 1; i++) {
+      const key = this._pathKey(parts[i])
+      if (cur[key] == null) {
+        cur[key] = this._isIndex(parts[i + 1]) ? [] : {}
+      }
+      cur = cur[key]
+    }
+    cur[this._pathKey(parts[parts.length - 1])] = value
+  }
+
+  _normalizedHighlights(list) {
+    const source = Array.isArray(list) ? list : []
+    const slots = []
+    for (let i = 0; i < 4; i++) {
+      const row = source[i]
+      if (!row || typeof row !== "object") {
+        slots.push({ icon: "check", title: "", body: "" })
+        continue
+      }
+      slots.push({
+        icon: row.icon || "check",
+        title: row.title || "",
+        body: row.body || ""
+      })
+    }
+    return slots
   }
 
   showFormSettings() {

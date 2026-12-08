@@ -109,6 +109,24 @@ RSpec.describe PageContentGenerator, "safety hardening" do
       expect(content).to include('\#{system(\"id\")}')
     end
 
+    it "escapes malicious field help text and ERB delimiters" do
+      entity = create(:entity, customer: tenant_a, property_schema: [{ "name_slug" => "name", "type" => "String" }].to_json)
+      page = create(:page, customer: tenant_a, entity: entity, configuration_json: {
+        "pages" => [{
+          "id" => "p1",
+          "fields" => [
+            { "id" => "f1", "field_type" => "text", "html_type" => "text", "property_slug" => "name",
+              "label" => "Name", "help_text" => "#{payload} %><%= system('id') %>" }
+          ]
+        }]
+      })
+      content = described_class.new(page).generate
+
+      expect(content).not_to include('#{system("id")}')
+      expect(content).to include('\#{system(\"id\")}')
+      expect(content).not_to include("<%= system('id') %>")
+    end
+
     it "escapes malicious layout-element (heading) content" do
       page = create(:page, customer: tenant_a, configuration_json: {
         "pages" => [{
@@ -232,7 +250,7 @@ RSpec.describe PageContentGenerator, "safety hardening" do
 
       [described_class.new(single).generate, described_class.new(wizard).generate,
        described_class.new(single, presentation: :entry).generate].each do |content|
-        expect(content.scan("render Journeys::ProgressComponent.new(journey: @journey, current_key: @journey_step&.key) if @journey").size).to eq(1)
+        expect(content.scan("render Journeys::ProgressComponent.new(journey: @journey, current_key: @journey_step&.key) if @journey && !@page_skeleton&.journey_rail").size).to eq(1)
         expect(content.scan("extra_action: Journeys::StepActionsComponent.for(@journey_step)").size).to eq(1)
         expect(content).to include("hidden_field_tag :_journey, @journey_start_key if @journey_start_key.present?")
       end

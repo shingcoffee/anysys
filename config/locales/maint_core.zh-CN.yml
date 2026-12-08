@@ -639,6 +639,7 @@
         moved: "%{name} 已移动。"
       errors:
         name_taken: "已被其他业务域使用"
+        page_skeleton: "请选择已支持的页面风格。"
         entity_unavailable: "所选实体中有不属于本工作区的实体。"
         domain_unavailable: "该业务域不属于本工作区。"
         invalid_customer: "该业务域或实体不属于本工作区。"

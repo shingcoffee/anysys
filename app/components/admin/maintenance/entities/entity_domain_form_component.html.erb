@@ -42,6 +42,15 @@
         </fieldset>
 
         <div class="min-w-0 space-y-2 md:col-span-2">
+          <%= form.label :page_skeleton_key, t("platform_page_skeletons.domain.label"), for: "entity-domain-page-skeleton", class: "form-label" %>
+          <%= form.select :page_skeleton_key, page_skeleton_options,
+                          { include_blank: t("platform_page_skeletons.domain.none") },
+                          id: "entity-domain-page-skeleton", class: "input-field min-h-11 w-full",
+                          aria: { describedby: "entity-domain-page-skeleton-hint" } %>
+          <p id="entity-domain-page-skeleton-hint" class="text-xs text-text-secondary"><%= t("platform_page_skeletons.domain.hint") %></p>
+        </div>
+
+        <div class="min-w-0 space-y-2 md:col-span-2">
           <%= form.label :description, t("maint_core.entity_domains.form.description"), for: "entity-domain-description", class: "form-label" %>
           <%= form.text_area :description, id: "entity-domain-description", rows: 2, maxlength: 500,
                              placeholder: t("maint_core.entity_domains.form.description_placeholder"),

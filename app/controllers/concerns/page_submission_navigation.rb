@@ -49,7 +49,9 @@ module PageSubmissionNavigation
     text = outcome_message(outcome) || move&.notice || @page.success_message || (landing && landing[:notice]) ||
            t("public_views.flash.response_submitted")
     path = move&.path || (landing && landing[:path]) || post_submit_path
-    redirect_to path, outcome_flash_type(outcome) => text, flash: (landing && landing[:flash]).presence
+    extras = (landing && landing[:flash]).presence.to_h
+    extras = extras.merge(page_submitted: @page.id) unless move || landing
+    redirect_to path, outcome_flash_type(outcome) => text, flash: extras.presence
   end
 
   # A member who added or changed a row of their own record (Pages::MemberRows)

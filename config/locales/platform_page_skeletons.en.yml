@@ -1,0 +1,106 @@
+en:
+  platform_page_skeletons:
+    nav: "Page skeletons"
+    breadcrumbs:
+      maintenance: "Maintenance"
+      page_skeletons: "Page skeletons"
+    flash:
+      created: "Page skeleton created."
+      updated: "Page skeleton updated."
+      save_failed: "Could not save the page skeleton."
+    index:
+      title: "Page skeletons"
+      description: "Visual styles for public and member form pages."
+      new: "New skeleton"
+      empty_title: "No page skeletons"
+      empty_description: "Create a skeleton or show archived styles."
+    new:
+      title: "New page skeleton"
+      description: "Add a visual style the catalog can assign to domains and pages."
+    edit:
+      title: "Edit page skeleton"
+      description: "Update %{name}."
+    filters:
+      category: "Category"
+      all: "All"
+      search: "Search"
+      search_placeholder: "Search by name, key, or source"
+      show_archived: "Show archived"
+      hide_archived: "Hide archived"
+    actions:
+      preview: "Preview"
+    badges:
+      archived: "Archived"
+    options:
+      archived: "%{name} (archived)"
+    gallery:
+      source: "Source: %{style}"
+    form:
+      details: "Details"
+      tokens: "Tokens"
+      tokens_hint: "Bounded visual tokens applied to public and member form pages."
+      key: "Key"
+      key_hint: "Lowercase letters, numbers, and underscores. Cannot be changed later."
+      name: "Name"
+      description: "Description"
+      category: "Category"
+      frame: "Preferred layout"
+      position: "Position"
+      archived: "Archived"
+      create: "Create skeleton"
+      source_style: "Source style: %{style}"
+    preview:
+      back_index: "Back to catalog"
+      back_edit: "Edit"
+      frames: "Layouts"
+      sample:
+        brand: "Harbor"
+        eyebrow: "Join the programme"
+        title: "Create your account"
+        subtitle: "A few details so we can set up your workspace."
+        note: "We never share your email."
+        submit: "Continue"
+        sections:
+          contact: "Contact"
+          details: "Details"
+        highlights:
+          0:
+            title: "Guided setup"
+            body: "A short path from sign-up to a working workspace."
+          1:
+            title: "Secure by default"
+            body: "Your details stay on this tenant and are never sold."
+          2:
+            title: "Works on mobile"
+            body: "Long labels and wide rows wrap cleanly on a phone."
+          3:
+            title: "Any field mix"
+            body: "Text, files, and tall inputs keep a readable rhythm."
+        fields:
+          full_name: "Full name"
+          email: "Email"
+          role: "Role"
+          plan: "Plan"
+          notes: "Notes"
+          start_date: "Start date"
+          terms: "I agree to the terms"
+          attachment: "Attachment"
+          city: "City"
+          region: "Region"
+          postal: "Postal code"
+        options:
+          member: "Member"
+          admin: "Admin"
+          owner: "Owner"
+          starter: "Starter"
+          growth: "Growth"
+          scale: "Scale"
+    domain:
+      label: "Page skeleton"
+      none: "None — use each page's own theme"
+      hint: "Applies this style to the domain's public and member form pages. A page can still override it."
+    settings:
+      label: "Skeleton"
+      follow_domain: "Follow domain default"
+      none: "None — page's own theme"
+      hint: "Follow the domain's default style, use this page's own theme, or lock a catalog skeleton."

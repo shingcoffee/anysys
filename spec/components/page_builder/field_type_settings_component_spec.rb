@@ -31,6 +31,12 @@ RSpec.describe PageBuilder::FieldTypeSettingsComponent, type: :component do
     end
   end
 
+  it "clamps the Rows number input to 2–12" do
+    expect(page).to have_css(
+      "input[data-page-builder-target='fieldRows'][data-property='rows'][min='2'][max='12']"
+    )
+  end
+
   it "wires inputs to the page-builder Stimulus controller" do
     expect(page).to have_css(
       "input[data-page-builder-target='fieldMaxLength'][data-action='input->page-builder#updateFieldProperty']"

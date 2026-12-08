@@ -90,6 +90,7 @@ Design rules:
 - Keep each journey to the pages that person needs, in the order they work.
 - Give each journey a one-sentence `description`: who walks it and what it gets done.
 - Write names, labels and messages in the language of the brief.
+- For public and member steps, set `presentation` with a short subtitle, up to four highlights (icon, title, body), a trust note, and `field_hints` (placeholder and help_text keyed by the same names as `fields`). Write warm, specific, audience-facing copy in the admin's language — not the field labels restated. Leave presentation off admin-only steps.
 
 Reply with one JSON object only, no prose:
 - the flows, matching the schema below; or
