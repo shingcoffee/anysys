@@ -1,13 +1,12 @@
 # frozen_string_literal: true
 
-require "open3"
 require "tmpdir"
 require "json"
 
-# Evaluate the original dumped table definitions, not today's application models
-# or a hand-maintained approximation of the pre-migration schema.
+# Evaluate the dumped predecessor table definitions, not today's application
+# models or a hand-maintained approximation of the pre-migration schema.
 module LegacyMigrationDatabase
-  SCHEMA_REVISION = "91b89d3e"
+  SCHEMA_PATH = File.expand_path("schema_2026_10_10_130000.rb", __dir__)
   TABLES = %w[
     customers users billing_countable_items billing_coupons billing_invoice_line_items
     billing_invoices billing_payment_methods billing_plan_limits billing_plans
@@ -20,12 +19,7 @@ module LegacyMigrationDatabase
   end
 
   def self.schema_source
-    @schema_source ||= begin
-      source, error, status = Open3.capture3("git", "show", "#{SCHEMA_REVISION}:db/schema.rb", chdir: Rails.root.to_s)
-      raise "Cannot load pinned migration schema: #{error}" unless status.success?
-
-      source.freeze
-    end
+    @schema_source ||= File.read(SCHEMA_PATH).freeze
   end
 
   def with_legacy_migration_database
@@ -57,13 +51,13 @@ module LegacyMigrationDatabase
       definition = source[/^  create_table "#{Regexp.escape(table)}"[^\n]*\n.*?^  end$/m]
       raise "Pinned schema is missing #{table}" unless definition
 
-      legacy_connection.instance_eval(definition, "#{SCHEMA_REVISION}:db/schema.rb")
+      legacy_connection.instance_eval(definition, SCHEMA_PATH)
     end
     source.each_line do |line|
       match = /^  add_foreign_key "([^"]+)", "([^"]+)"/.match(line)
       next unless match && TABLES.include?(match[1]) && TABLES.include?(match[2])
 
-      legacy_connection.instance_eval(line, "#{SCHEMA_REVISION}:db/schema.rb")
+      legacy_connection.instance_eval(line, SCHEMA_PATH)
     end
   end
 

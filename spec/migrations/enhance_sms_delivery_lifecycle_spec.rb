@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "rails_helper"
-require "open3"
 require "tmpdir"
+require_relative "../migrate/support/legacy_migration_database"
 require Rails.root.join("db/migrate/20261011173041_harden_email_sms_backend_lifecycle")
 require Rails.root.join("db/migrate/20261013000100_enhance_sms_delivery_lifecycle")
 
@@ -11,7 +11,6 @@ module SmsEnhancementMigrationDatabase
     self.abstract_class = true
   end
 
-  SCHEMA_REVISION = "91b89d3e"
   TABLES = %w[customers sms_templates sms_credentials sms_messages email_credentials email_messages email_send_activities].freeze
 end
 
@@ -43,14 +42,12 @@ RSpec.describe EnhanceSmsDeliveryLifecycle do
   end
 
   def load_predecessor_schema
-    source, error, status = Open3.capture3("git", "show", "#{SmsEnhancementMigrationDatabase::SCHEMA_REVISION}:db/schema.rb", chdir: Rails.root.to_s)
-    raise "Cannot load pinned predecessor schema: #{error}" unless status.success?
-
+    source = LegacyMigrationDatabase.schema_source
     SmsEnhancementMigrationDatabase::TABLES.each do |table|
       definition = source[/^  create_table "#{Regexp.escape(table)}"[^\n]*\n.*?^  end$/m]
       raise "Pinned predecessor schema is missing #{table}" unless definition
 
-      @connection.instance_eval(definition, "#{SmsEnhancementMigrationDatabase::SCHEMA_REVISION}:db/schema.rb")
+      @connection.instance_eval(definition, LegacyMigrationDatabase::SCHEMA_PATH)
     end
     source.each_line do |line|
       match = /^  add_foreign_key "([^"]+)", "([^"]+)"/.match(line)

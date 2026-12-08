@@ -6,7 +6,7 @@ require Rails.root.join("db/migrate/20261011190000_backfill_payment_historical_b
 
 # Migration-boundary coverage moved from the factory-based service spec. The
 # service spec retains its provider/evidence matrix; these rows predate _attempt
-# and _anysys_verification and use the exact schema at 91b89d3e.
+# and _anysys_verification and use the exact schema at version 2026_10_10_130000.
 RSpec.describe BackfillPaymentHistoricalBindings do
   include LegacyMigrationDatabase
   self.use_transactional_tests = false
