@@ -40,9 +40,31 @@ RSpec.describe "Admin Settings — Member Source", type: :request do
     end
   end
 
+  describe "GET .../sources/journeys" do
+    let(:guard_path) { "/#{customer.id}/admin/settings/member/sources/journeys" }
+    let(:start_page) { create(:page, :launched, :member_only, customer: customer, action_key: "enrol_choose") }
+    let!(:journey) do
+      create(:journey, :launched, customer: customer, name: "Enrol on a course", visible_audiences: %w[member],
+                                  definition: { "steps" => [{ "key" => "start", "kind" => "create", "action_key" => start_page.action_key }] }.to_json)
+    end
+
+    it_behaves_like "an admin-guarded GET"
+
+    it "lists the member journeys with their display settings, and not the pages they walk" do
+      get guard_path
+      expect(response).to have_http_status(:ok)
+      page = Capybara.string(response.body)
+      expect(page).to have_text("Enrol on a course")
+      expect(page).to have_link(I18n.t("settings_people.display_settings"), href: "#{guard_path}/surfaces/journey_#{journey.id}")
+
+      get "/#{customer.id}/admin/settings/member/sources/pages"
+      expect(response.body).not_to include("surfaces/page_#{start_page.id}")
+    end
+  end
+
   describe "GET .../sources/entities" do
     let(:guard_path) { "/#{customer.id}/admin/settings/member/sources/entities" }
-    let!(:course) { create(:entity, customer: customer, name: "Course") }
+    let!(:course) { create(:entity, :with_name_status_schema, customer: customer, name: "Course") }
 
     it_behaves_like "an admin-guarded GET"
 
@@ -55,7 +77,7 @@ RSpec.describe "Admin Settings — Member Source", type: :request do
 
   describe "PATCH .../sources/entities" do
     let(:guard_path) { "/#{customer.id}/admin/settings/member/sources/entities" }
-    let!(:course) { create(:entity, customer: customer, name: "Course") }
+    let!(:course) { create(:entity, :with_name_status_schema, customer: customer, name: "Course") }
 
     it_behaves_like "an admin-guarded request", :patch
   end

@@ -9,10 +9,11 @@ module Member
       def self.position    ; 20 ; end
 
       def surfaces
+        domains = EntityDomains::Placements.for_entities(customer.id)
         catalog.filter_map { |entity|
           next unless surfaceable?(entity)
 
-          Member::EntitySurfaceBuilder.call(entity: entity, customer: customer)
+          Member::EntitySurfaceBuilder.call(entity: entity, customer: customer, domain_id: domains[entity.id])
         }
       end
 

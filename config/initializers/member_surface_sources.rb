@@ -8,5 +8,6 @@ Rails.application.config.to_prepare do
   Member::Sources::Builtin
   Member::Sources::Modules
   Member::Sources::Entities
+  Member::Sources::Journeys
   Member::Sources::Pages
 end

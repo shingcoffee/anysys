@@ -3,8 +3,9 @@
 module Member
   # Descriptor for a read-only member surface (index + detail).
   # Modules ship one of these as FeatureModules::<Name>::MemberSurface.
+  # `domain_id` files the menu entry under that domain's sidebar section.
   Surface = Struct.new(:key, :label, :icon, :enabled_for, :index, :detail, :default_position, :groups,
-                       :default_enabled, keyword_init: true)
+                       :default_enabled, :domain_id, keyword_init: true)
 
   class Surface
     KEY_RE = /\A[a-z][a-z0-9_]*\z/.freeze

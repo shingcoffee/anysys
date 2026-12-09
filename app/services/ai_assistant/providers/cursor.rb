@@ -27,6 +27,16 @@ module AiAssistant
       RETRYABLE_CLIENT_STATUS = 429
       RUN_TERMINAL_STATUSES = %w[FINISHED ERROR CANCELLED EXPIRED].freeze
       MAX_PROMPT_IMAGES = 5
+      # Cloud Agents have no JSON response mode, so the prompt carries the
+      # output contract the other vendors enforce natively. Long single-line
+      # replies tend to end with one bracket too many; indentation keeps the
+      # nesting depth visible.
+      REPLY_FORMAT = <<~TEXT.strip
+        Reply with one JSON object and nothing else: no code fence and no text before or after it.
+        Indent it with two spaces and put each key on its own line, so every closing } or ] sits at
+        the indentation of the line that opened it. The reply ends with the } that closes the
+        top-level object; nothing follows it.
+      TEXT
 
       class << self
         def key                  = "cursor"
@@ -132,7 +142,7 @@ module AiAssistant
           content = (msg[:content] || msg["content"]).to_s
           "#{role}: #{content}"
         end
-        lines << "Reply with a JSON object only."
+        lines << REPLY_FORMAT
         lines.join("\n")
       end
 

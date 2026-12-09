@@ -31,11 +31,16 @@ module Member
     end
 
     def sidebar_args
-      { customer: customer, user: user, items: nav_items, account_items: account_items, current_key: current_key }
+      { customer: customer, user: user, sections: menu_sections, account_items: account_items, current_key: current_key }
     end
 
     def current_item
       (nav_items + account_items).find { |item| item.key == current_key }
+    end
+
+    # Label of the domain section listing the current item, for the breadcrumb.
+    def current_section_label
+      menu_sections.find { |section| section.items.include?(current_item) }&.label
     end
 
     def home_item
@@ -58,6 +63,10 @@ module Member
 
     def sections
       @sections ||= Member::Navigation.sections_for(user)
+    end
+
+    def menu_sections
+      @menu_sections ||= Member::Navigation::Sections.call(nav_items, customer: customer)
     end
 
     def current_key

@@ -38,19 +38,17 @@ RSpec.describe Member::Navigation do
       expect(home.icon).to eq(:home)
     end
 
-    it "puts builtin items in the menu group" do
+    it "files builtin items under no domain" do
       home = described_class.items_for(user).find { |i| i.key == :builtin_home }
-      expect(home.group).to eq(:menu)
-      expect(home).not_to be_records
+      expect(home.domain_id).to be_nil
     end
 
-    it "puts entity surfaces in the records group" do
+    it "carries the surface's domain and routes a surface without a path segment by its key" do
       surface = instance_double(Member::EffectiveSurface, key: :entity_7, label: "Orders", icon: :rectangle_stack,
-                                                          source_key: :entities, descriptor: Object.new)
+                                                          domain_id: 42, descriptor: Object.new)
       item = described_class.item_from_effective(surface)
 
-      expect(item.group).to eq(:records)
-      expect(item).to be_records
+      expect(item.domain_id).to eq(42)
       expect(item.path_for(customer)).to eq("/#{customer.id}/member/entity_7")
     end
 
@@ -66,7 +64,11 @@ RSpec.describe Member::Navigation do
         )
       end
 
-      it "omits page links until an admin enables them" do
+      it "shows page links by default and omits one an admin turns off" do
+        expect(described_class.items_for(user).map(&:key)).to include(:"page_#{page.id}")
+
+        Member::SurfaceSetting.create!(customer: customer, surface_key: "page_#{page.id}", source_key: "pages", enabled: false)
+
         expect(described_class.items_for(user).map(&:key)).not_to include(:"page_#{page.id}")
       end
 
@@ -85,6 +87,47 @@ RSpec.describe Member::Navigation do
 
         expect(described_class.items_for(other_user).map(&:key)).not_to include(:"page_#{page.id}")
       end
+    end
+  end
+
+  describe "a domain's sidebar section" do
+    include JourneyPageHelpers
+
+    let(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
+    let(:entity) do
+      create(:entity, customer: customer, name: "Enrolment",
+                      property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
+    end
+
+    def member_page(action_key)
+      journey_page(entity, action_key: action_key, fields: [journey_text_field("title")],
+                           audience_admin: false, audience_member: true)
+    end
+
+    def member_journey(key, first:, position:)
+      create(:journey, :launched, customer: customer, entity_domain: domain, key: key, name: key.humanize,
+                                  position: position, visible_audiences: %w[member], definition: {
+                                    "steps" => [{ "key" => "start", "kind" => "create", "action_key" => first },
+                                                { "key" => "finish", "kind" => "finish",
+                                                  "target" => { "kind" => "record", "step" => "start" } }]
+                                  }.to_json)
+    end
+
+    it "lists the domain's journeys in their order, then its pages, then its record lists" do
+      EntityDomainMembership.create!(customer: customer, entity_domain: domain, entity: entity)
+      Member::SurfaceSetting.create!(customer: customer, surface_key: "entity_#{entity.id}", source_key: "entities", enabled: true)
+      browse = member_page("enrolment_browse")
+      member_page("enrol_late")
+      member_page("enrol_early")
+      late = member_journey("late", first: "enrol_late", position: 2)
+      early = member_journey("early", first: "enrol_early", position: 1)
+
+      sections = Member::Navigation::Sections.call(described_class.items_for(user), customer: customer)
+
+      expect(sections.map(&:label)).to eq([nil, "Academics"])
+      expect(sections.first.items.map(&:key)).to eq([:builtin_home])
+      expect(sections.last.items.map(&:key))
+        .to eq([:"journey_#{early.id}", :"journey_#{late.id}", :"page_#{browse.id}", :"entity_#{entity.id}"])
     end
   end
 
@@ -132,4 +175,3 @@ RSpec.describe Member::Navigation do
     end
   end
 end
-

@@ -24,4 +24,13 @@ RSpec.describe Admin::Settings::MemberSourceListComponent, type: :component do
     render_inline(described_class.new(rows: [], source: Member::Sources::Pages, customer: customer))
     expect(page).to have_css("a[aria-current='page'][href='/#{customer.id}/admin/settings/member/sources/pages']", text: "Pages")
   end
+
+  it "offers a tab for every registered source, in source order" do
+    render_inline(described_class.new(rows: [], source: Member::Sources::Journeys, customer: customer))
+
+    hrefs = page.all("a[href*='/admin/settings/member/sources/']").map { |link| link[:href].split("/").last }
+    expect(hrefs).to eq(Member::Surfaces.sources.map { |klass| klass.key.to_s })
+    expect(hrefs).to include("journeys")
+    expect(page).to have_css("a[aria-current='page'][href='/#{customer.id}/admin/settings/member/sources/journeys']", text: "Journeys")
+  end
 end

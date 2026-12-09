@@ -14,6 +14,9 @@ en:
       entities:
         name: Record pages
         description: Customize the pages members use to view their own records.
+      journeys:
+        name: Journeys
+        description: Choose which journeys members can start from the member navigation.
       pages:
         name: Pages
         description: Choose which launched forms appear in the member navigation.

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "navigation/item"
+require_relative "navigation/sections"
 
 module Member
   module Navigation
@@ -38,34 +39,25 @@ module Member
     end
 
     def self.item_from_effective(effective)
+      Item.new(
+        key:       effective.key,
+        label:     effective.label,
+        icon:      effective.icon,
+        domain_id: effective.domain_id,
+        path:      path_for(effective),
+        visible:   ->(user) { effective.enabled_for?(user) }
+      )
+    end
+
+    def self.path_for(effective)
       descriptor = effective.descriptor
+      return ->(customer) { "/#{customer.id}/member/#{effective.key}" } unless descriptor.respond_to?(:path_seg)
 
-      if descriptor.respond_to?(:path_seg)
-        Item.new(
-          key:     effective.key,
-          label:   effective.label,
-          icon:    effective.icon,
-          group:   group_for(effective),
-          path:    ->(customer) {
-            seg = descriptor.path_seg.to_s
-            seg.empty? ? "/#{customer.id}/member" : "/#{customer.id}/member/#{seg}"
-          },
-          visible: ->(user) { effective.enabled_for?(user) }
-        )
-      else
-        Item.new(
-          key:     effective.key,
-          label:   effective.label,
-          icon:    effective.icon,
-          group:   group_for(effective),
-          path:    ->(customer) { "/#{customer.id}/member/#{effective.key}" },
-          visible: ->(user) { effective.enabled_for?(user) }
-        )
-      end
+      lambda { |customer|
+        seg = descriptor.path_seg.to_s
+        seg.empty? ? "/#{customer.id}/member" : "/#{customer.id}/member/#{seg}"
+      }
     end
-
-    def self.group_for(effective)
-      effective.source_key == :entities ? :records : :menu
-    end
+    private_class_method :path_for
   end
 end

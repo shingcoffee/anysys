@@ -6,22 +6,27 @@ RSpec.describe Member::SidebarComponent, type: :component do
   let_it_be(:customer) { create(:customer, name: "Acme") }
   let_it_be(:user) { create(:user, :member, customer: customer, first_name: "Lin", last_name: "Vega") }
 
-  def item(key, label, icon, seg, group: :menu)
+  def section(key, label, items) = Member::Navigation::Sections::Section.new(key: key, label: label, items: items)
+
+  def item(key, label, icon, seg)
     Member::Navigation::Item.new(
-      key: key, label: label, icon: icon, group: group,
+      key: key, label: label, icon: icon,
       path: ->(c) { seg.empty? ? "/#{c.id}/member" : "/#{c.id}/member/#{seg}" },
       visible: ->(_) { true }
     )
   end
 
-  let(:items) do
-    [item(:builtin_home, "Home", :home, ""), item(:payments, "Payments", :credit_card, "payments"),
-     item(:entity_9, "Orders", :unknown_icon, "entity_9", group: :records)]
+  let(:sections) do
+    [section(:lead, nil,
+             [item(:builtin_home, "Home", :home, ""), item(:payments, "Payments", :credit_card, "payments")]),
+     section(:domain_5, "Academics",
+             [item(:journey_3, "Enrol on a course", :document_text, "pages/3"),
+              item(:entity_9, "Orders", :unknown_icon, "entity_9")])]
   end
   let(:account_items) { [item(:builtin_profile, "Profile", :user, "profile")] }
 
-  def render_sidebar(current_key: :payments, items: self.items, account_items: self.account_items, **opts)
-    render_inline(described_class.new(customer: customer, user: user, items: items, account_items: account_items,
+  def render_sidebar(current_key: :payments, sections: self.sections, account_items: self.account_items, **opts)
+    render_inline(described_class.new(customer: customer, user: user, sections: sections, account_items: account_items,
                                       current_key: current_key, **opts))
   end
 
@@ -37,23 +42,43 @@ RSpec.describe Member::SidebarComponent, type: :component do
     expect(brand).to have_css("[data-brand-mark] svg", visible: :all)
   end
 
-  it "nests records under the menu and pins the account switcher to the footer" do
+  it "leads with an unlabelled list, then a labelled list per domain section" do
     render_sidebar
 
-    menu = page.find("ul[data-sidebar-group='menu']")
-    expect(menu).to have_link("Payments", href: "/#{customer.id}/member/payments")
-    expect(menu.find("li[data-sidebar-group='records']")).to have_link("Orders", href: "/#{customer.id}/member/entity_9")
+    lead = page.find("[data-sidebar-section='lead']")
+    expect(lead).not_to have_css("p")
+    expect(lead.find("ul")["aria-label"]).to eq("Menu")
+    expect(lead).to have_link("Payments", href: "/#{customer.id}/member/payments")
+
+    domain = page.find("[data-sidebar-section='domain_5']")
+    label = domain.find("p", text: "Academics")
+    expect(label[:id]).to eq("member-desktop-domain_5")
+    expect(domain.find("ul")["aria-labelledby"]).to eq(label[:id])
+    expect(domain.all("li a").map(&:text).map(&:strip)).to eq(["Enrol on a course", "Orders"])
+    expect(page.all("[data-sidebar-section]").map { |el| el["data-sidebar-section"] }).to eq(%w[lead domain_5])
+  end
+
+  it "keys section label ids apart in the drawer" do
+    render_sidebar(drawer: true)
+
+    expect(page).to have_css("p#member-drawer-domain_5", text: "Academics")
+  end
+
+  it "gives every entry its icon" do
+    render_sidebar
+
+    expect(page.find_link("Orders")).to have_css("svg")
+    expect(page.find_link("Enrol on a course").find("svg path")["d"]).to eq(described_class::ICON_PATHS[:document_text])
+  end
+
+  it "pins the account switcher to the footer and keeps account pages out of the menu" do
+    render_sidebar
 
     footer = page.find("[data-sidebar-group='account']")
     expect(footer[:class]).to include("shrink-0", "border-t")
     expect(footer).to have_css("[data-component='member-user-menu']")
     expect(footer).to have_text(user.display_name)
     expect(footer).to have_link("Profile", href: "/#{customer.id}/member/profile", visible: :all)
-  end
-
-  it "keeps the account pages out of the main menu" do
-    render_sidebar
-
     expect(page.find("nav")).not_to have_link("Profile")
   end
 
@@ -72,50 +97,35 @@ RSpec.describe Member::SidebarComponent, type: :component do
     expect(page.find("[data-controller='sidebar-scroll']")["data-sidebar-scroll-key-value"]).to eq("member-drawer")
   end
 
-  it "groups records in an open disclosure labelled with their count" do
-    render_sidebar
-
-    details = page.find("li[data-sidebar-group='records'] details[open]")
-    summary = details.find("summary")
-    expect(summary).to have_text("Records")
-    expect(summary).to have_css("span", exact_text: "1")
-  end
-
-  it "renders records as text-only nested links" do
-    render_sidebar
-
-    link = page.find("li[data-sidebar-group='records']").find_link("Orders")
-    expect(link).not_to have_css("svg")
-    expect(link[:class]).to include("h-8")
-  end
-
-  describe "records filter" do
-    let(:items) do
-      Array.new(described_class::FILTER_THRESHOLD) { |i| item(:"entity_#{i}", "Thing #{i}", :rectangle_stack, "entity_#{i}", group: :records) }
+  describe "menu search" do
+    let(:sections) do
+      [section(:lead, nil, [item(:builtin_home, "Home", :home, "")]),
+       section(:domain_5, "Academics",
+               Array.new(described_class::FILTER_THRESHOLD - 1) { |i|
+                 item(:"entity_#{i}", "Thing #{i}", :rectangle_stack, "entity_#{i}")
+               })]
     end
 
-    it "adds a list-filter search box once the records list is long" do
+    it "adds a list-filter search box over every section once the menu is long" do
       render_sidebar(current_key: nil)
 
-      records = page.find("[data-sidebar-group='records'][data-controller='list-filter']")
-      input = records.find("input[type='search'][data-list-filter-target='search']")
+      nav = page.find("nav[data-controller='sidebar-scroll list-filter']")
+      input = nav.find("input[type='search'][data-list-filter-target='search']")
       expect(input["data-action"]).to eq("input->list-filter#search")
-      expect(input["aria-label"]).to eq("Filter records")
-      expect(records).to have_css("li[data-list-filter-target='item'][data-search-text='Thing 0']")
-      expect(records).to have_css("p.hidden[data-list-filter-target='empty']", text: "No matching records", visible: :all)
+      expect(input["aria-label"]).to eq("Search menu")
+      expect(nav).to have_css("[data-sidebar-section='lead'][data-list-filter-target='group']")
+      expect(nav).to have_css("li[data-list-filter-target='item'][data-search-text='Home']")
+      expect(nav).to have_css("li[data-list-filter-target='item'][data-search-text='Thing 0 Academics']")
+      expect(nav).to have_css("p.hidden[data-list-filter-target='empty']", text: "No matching items", visible: :all)
     end
   end
 
-  it "skips the filter box for a short records list" do
+  it "skips the search box for a short menu" do
     render_sidebar
 
     expect(page).not_to have_css("input[type='search']")
-  end
-
-  it "omits the records group when no records surfaces are visible" do
-    render_sidebar(items: items.reject(&:records?), current_key: nil)
-
-    expect(page).not_to have_css("[data-sidebar-group='records']")
+    expect(page).not_to have_css("[data-list-filter-target='empty']", visible: :all)
+    expect(page.find("nav")["data-controller"]).to eq("sidebar-scroll")
   end
 
   it "marks only the current item, with the accent rail" do
@@ -125,20 +135,20 @@ RSpec.describe Member::SidebarComponent, type: :component do
     expect(current).to have_text("Payments")
     expect(page).to have_css("nav a[aria-current='page']", count: 1)
     expect(current).to have_css("span.absolute[aria-hidden='true']")
+    expect(current.find("svg")[:class]).to include("text-member-accent")
     expect(page.find_link("Home")).not_to have_css("span.absolute")
   end
 
-  it "highlights the records icon while a record page is current" do
+  it "marks a current entry inside a domain section" do
     render_sidebar(current_key: :entity_9)
 
-    expect(page.find("summary svg", match: :first)[:class]).to include("text-member-accent")
-    expect(page.find_link("Orders")["aria-current"]).to eq("page")
+    expect(page.find("[data-sidebar-section='domain_5']").find_link("Orders")["aria-current"]).to eq("page")
   end
 
   it "falls back to the records glyph for an unknown icon" do
-    render_sidebar(items: [item(:x, "Misc", :unknown_icon, "x")], account_items: [], current_key: nil)
+    render_sidebar(current_key: nil)
 
-    expect(page.find_link("Misc").find("svg path")["d"]).to eq(described_class::ICON_PATHS[:rectangle_stack])
+    expect(page.find_link("Orders").find("svg path")["d"]).to eq(described_class::ICON_PATHS[:rectangle_stack])
   end
 
   it "adds the close button and closes the drawer on navigation in drawer mode" do

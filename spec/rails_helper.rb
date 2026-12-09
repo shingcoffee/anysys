@@ -138,6 +138,7 @@ RSpec.configure do |config|
       Member::Sources::Builtin.register!
       Member::Sources::Modules.register!
       Member::Sources::Entities.register!
+      Member::Sources::Journeys.register!
       Member::Sources::Pages.register!
     end
   end

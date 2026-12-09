@@ -66,6 +66,29 @@ RSpec.describe Member::Surfaces do
       expect(eff.position).to eq(50)
     end
 
+    it "orders by position, keeping the registry order for a tie" do
+      tied = Array.new(12) { |i| test_surface.dup.tap { |surface| surface.key = :"tied_#{i}" } }
+      ahead = test_surface.dup.tap { |surface| surface.key = :ahead; surface.default_position = 10 }
+      source = Class.new(Member::SurfaceSource) do
+        define_singleton_method(:key)      { :tied_src }
+        define_singleton_method(:name)     { "Tied" }
+        define_singleton_method(:position) { 100 }
+        define_method(:surfaces) { tied }
+      end
+      first = Class.new(Member::SurfaceSource) do
+        define_singleton_method(:key)      { :first_src }
+        define_singleton_method(:name)     { "First" }
+        define_singleton_method(:position) { 1 }
+        define_method(:surfaces) { [ahead] }
+      end
+      Member::Surfaces::SourceRegistry.register(source)
+      Member::Surfaces::SourceRegistry.register(first)
+
+      keys = described_class.for(customer: customer).map(&:key)
+
+      expect(keys).to eq([:ahead, :test_widget, *tied.map(&:key)])
+    end
+
     it "honors stored SurfaceSetting overrides" do
       setting = Member::SurfaceSetting.create!(
         customer: customer, surface_key: "test_widget", source_key: "test_src", position: 7

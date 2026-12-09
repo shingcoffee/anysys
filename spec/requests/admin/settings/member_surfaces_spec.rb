@@ -23,7 +23,7 @@ RSpec.describe "Admin Settings — Member Surface", type: :request do
   end
 
   describe "GET .../sources/entities/surfaces/:key" do
-    let!(:course) { create(:entity, customer: customer, name: "Course") }
+    let!(:course) { create(:entity, :with_name_status_schema, customer: customer, name: "Course") }
     let(:guard_path) { "/#{customer.id}/admin/settings/member/sources/entities/surfaces/entity_#{course.id}" }
 
     it_behaves_like "an admin-guarded GET"
@@ -124,7 +124,7 @@ RSpec.describe "Admin Settings — Member Surface", type: :request do
   end
 
   describe "PATCH row action on an entity surface" do
-    let!(:course) { create(:entity, customer: customer, name: "Course") }
+    let!(:course) { create(:entity, :with_name_status_schema, customer: customer, name: "Course") }
     let(:surface_key) { "entity_#{course.id}" }
     let(:guard_path) { "/#{customer.id}/admin/settings/member/sources/entities/surfaces/#{surface_key}" }
 

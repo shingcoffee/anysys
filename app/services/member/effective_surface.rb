@@ -19,6 +19,7 @@ module Member
     def icon     ; @settings.icon_or(@descriptor.icon)           ; end
     def position ; @settings.position_or(@descriptor.default_position_or_default) ; end
     def enabled? ; @settings.enabled_or(@descriptor.default_enabled?) ; end
+    def domain_id ; @descriptor.domain_id ; end
 
     def enabled_for?(user)
       enabled? && @descriptor.enabled_for?(user)

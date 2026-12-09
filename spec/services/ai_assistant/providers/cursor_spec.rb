@@ -69,6 +69,7 @@ RSpec.describe AiAssistant::Providers::Cursor do
       ) do |_method, _url, **kwargs|
         body = kwargs[:body]
         expect(body[:prompt][:text]).to include("USER: Hello")
+        expect(body[:prompt][:text]).to end_with("\n#{described_class::REPLY_FORMAT}")
         expect(body[:model]).to eq({ id: "gpt-5" })
         expect(body).not_to have_key(:repos)
         http_response(status: 201, body: { agent: { id: "bc_1" }, run: { id: "run_1" } })

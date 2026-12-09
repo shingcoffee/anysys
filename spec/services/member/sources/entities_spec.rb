@@ -13,12 +13,24 @@ RSpec.describe Member::Sources::Entities do
   end
 
   describe "#surfaces" do
-    let!(:entity_a) { Entity.create!(customer_id: customer.id, name: "Course") }
-    let!(:entity_b) { Entity.create!(customer_id: customer.id, name: "Event") }
+    let(:title_schema) { [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json }
+    let!(:entity_a) { Entity.create!(customer_id: customer.id, name: "Course", property_schema: title_schema) }
+    let!(:entity_b) { Entity.create!(customer_id: customer.id, name: "Event", property_schema: title_schema) }
 
     it "yields one surface per Entity row owned by the customer" do
       keys = described_class.new(customer: customer).surfaces.map(&:key)
       expect(keys).to include(:"entity_#{entity_a.id}", :"entity_#{entity_b.id}")
+    end
+
+    it "files each surface under this customer's domain for its entity" do
+      domain = create(:entity_domain, customer: customer)
+      EntityDomainMembership.create!(customer: customer, entity_domain: domain, entity: entity_a)
+      other = create(:customer)
+      EntityDomainMembership.create!(customer: other, entity_domain: create(:entity_domain, customer: other), entity: entity_b)
+
+      domains = described_class.new(customer: customer).surfaces.to_h { |surface| [surface.key, surface.domain_id] }
+
+      expect(domains).to include("entity_#{entity_a.id}": domain.id, "entity_#{entity_b.id}": nil)
     end
 
     it "ignores entities owned by other customers" do
@@ -29,9 +41,20 @@ RSpec.describe Member::Sources::Entities do
     end
 
     it "includes a shared entity visible to the tenant" do
-      shared = create(:entity, :shared, name: "SharedCourse")
+      shared = create(:entity, :shared, name: "SharedCourse", property_schema: title_schema)
       keys = described_class.new(customer: customer).surfaces.map(&:key)
       expect(keys).to include(:"entity_#{shared.id}")
+    end
+
+    it "omits an entity members can see none of" do
+      bare = Entity.create!(customer_id: customer.id, name: "Bare")
+      hidden = Entity.create!(customer_id: customer.id, name: "Internal", property_schema: [
+        { "name" => "Note", "name_slug" => "note", "html_type" => "text", "visibility" => { "admin" => true, "member" => false } }
+      ].to_json)
+      keys = described_class.new(customer: customer).surfaces.map(&:key)
+
+      expect(keys).not_to include(:"entity_#{bare.id}", :"entity_#{hidden.id}")
+      expect(keys).to include(:"entity_#{entity_a.id}")
     end
 
     it "omits a trashed entity" do
@@ -53,8 +76,6 @@ RSpec.describe Member::Sources::Entities do
                                 person_select("student", student),
                                 person_select("teacher", teacher)
                               ].to_json)
-      title_schema = [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json
-      entity_a.update!(property_schema: title_schema)
       room = create(:entity, customer: customer, name: "Room", property_schema: title_schema)
       entity_a.associations_json = [association_to(room)]
       entity_a.save!

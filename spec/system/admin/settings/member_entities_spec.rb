@@ -9,7 +9,8 @@ RSpec.describe "Admin Settings — Member Entities", type: :system do
   let(:admin)    { create(:user, :admin, customer: customer) }
 
   it "shows a freshly created Entity under Record pages" do
-    Entity.create!(customer_id: customer.id, name: "Course")
+    Entity.create!(customer_id: customer.id, name: "Course",
+                   property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
 
     sign_in admin
     visit "/#{customer.id}/admin/settings/member"

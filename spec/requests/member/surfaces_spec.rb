@@ -5,6 +5,7 @@ require "rails_helper"
 RSpec.describe "Member surfaces", type: :request do
   let_it_be(:customer) { create(:customer) }
   let(:user)     { create(:user, :member, customer: customer) }
+  let(:nickname_schema) { [{ "name" => "Nickname", "name_slug" => "nickname", "html_type" => "text" }].to_json }
 
   let(:test_surface) do
     Member::Surface.new(
@@ -185,7 +186,7 @@ RSpec.describe "Member surfaces", type: :request do
       enable_module!("authentication", customer)
         .set_extendable_model!(EntityDefinitions::Capabilities::PERSON_MODEL, true)
       person = create(:entity, customer: customer, name: "PersonSurf",
-                               extended_model: EntityDefinitions::Capabilities::PERSON_MODEL)
+                               extended_model: EntityDefinitions::Capabilities::PERSON_MODEL, property_schema: nickname_schema)
       mine = create(:entity_entry, customer: customer, entity: person, user: admin)
       theirs = create(:entity_entry, customer: customer, entity: person, user: user)
       @stub_surfaces << Member::EntitySurfaceBuilder.call(entity: person, customer: customer)
@@ -205,7 +206,7 @@ RSpec.describe "Member surfaces", type: :request do
       enable_module!("authentication", customer)
         .set_extendable_model!(EntityDefinitions::Capabilities::PERSON_MODEL, true)
       person = create(:entity, customer: customer, name: "PersonWrite",
-                               extended_model: EntityDefinitions::Capabilities::PERSON_MODEL)
+                               extended_model: EntityDefinitions::Capabilities::PERSON_MODEL, property_schema: nickname_schema)
       mine = create(:entity_entry, customer: customer, entity: person, user: admin)
       @stub_surfaces << Member::EntitySurfaceBuilder.call(entity: person, customer: customer)
       path = "/#{customer.id}/member/entity_#{person.id}"
@@ -229,7 +230,7 @@ RSpec.describe "Member surfaces", type: :request do
       enable_module!("authentication", customer)
         .set_extendable_model!(EntityDefinitions::Capabilities::PERSON_MODEL, true)
       create(:entity, customer: customer, name: "PersonMember",
-             extended_model: EntityDefinitions::Capabilities::PERSON_MODEL)
+             extended_model: EntityDefinitions::Capabilities::PERSON_MODEL, property_schema: nickname_schema)
     end
     let(:other_member) { create(:user, :member, customer: customer) }
     let!(:mine) { create(:entity_entry, customer: customer, entity: person, user: user) }

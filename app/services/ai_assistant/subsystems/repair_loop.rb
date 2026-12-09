@@ -7,7 +7,8 @@ module AiAssistant
     class RepairLoop
       Outcome = Data.define(:value, :problems)
       NO_REPLY = "The model did not reply."
-      NOT_JSON = "Reply with one JSON object only."
+      NOT_JSON = "The reply is not one valid JSON object. Close every { and [ exactly once, " \
+                 "and write nothing after the } that closes the object."
 
       def self.call(...) = new(...).call
 

@@ -151,21 +151,6 @@ module Member
       "size-[1.125rem] shrink-0 transition-colors duration-150 #{tone}"
     end
 
-    # Nested entries under a collapsible parent, hung off a guide line.
-    def sidebar_sub_link_class(current:)
-      "relative flex h-8 min-w-0 items-center rounded-md px-2.5 text-site-sm transition-colors duration-150 " \
-        "focus-visible:outline-none focus-visible:ring-2 #{focus_ring_class} #{nav_tone(current)}"
-    end
-
-    # Sits over the guide line beside the current nested entry.
-    def sidebar_sub_indicator_class
-      "absolute inset-y-1.5 -left-[9px] w-[2px] rounded-full #{accent_dot_class}"
-    end
-
-    def sidebar_guide_class
-      "ml-[1.15rem] border-l pl-2 #{hairline_class}"
-    end
-
     def nav_user_button_class(active: false)
       tone =
         if theme.dark?
@@ -190,11 +175,6 @@ module Member
     def menu_icon_danger_class
       tone = theme.dark? ? "text-rose-300 hover:bg-rose-400/10" : "text-rose-700 hover:bg-rose-50"
       "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-site-sm font-medium transition-colors #{tone}"
-    end
-
-    def sidebar_count_class
-      tone = theme.dark? ? "bg-white/[0.06] text-neutral-400" : "bg-neutral-900/[0.05] text-neutral-500"
-      "rounded-full px-1.5 py-px text-[0.6875rem] font-medium tabular-nums #{tone}"
     end
 
     def sidebar_filter_class

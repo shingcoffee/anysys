@@ -56,6 +56,12 @@
                   <svg class="size-3.5 <%= chrome.muted_class %>" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/></svg>
                 </li>
               <% end %>
+              <% if current_section_label %>
+                <li class="flex min-w-0 max-w-[40%] items-center gap-2" data-breadcrumb="section">
+                  <span class="truncate text-site-sm <%= chrome.muted_class %>"><%= current_section_label %></span>
+                  <svg class="size-3.5 shrink-0 <%= chrome.muted_class %>" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/></svg>
+                </li>
+              <% end %>
               <li class="min-w-0"><p class="<%= chrome.breadcrumb_current_class %>" aria-current="page"><%= current_item.label %></p></li>
             </ol>
           </nav>

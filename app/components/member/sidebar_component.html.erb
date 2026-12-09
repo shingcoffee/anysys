@@ -20,58 +20,44 @@
     <% end %>
   </div>
 
-  <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-5"
+  <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-4"
        aria-label="<%= t("member.sidebar.nav_label") %>"
-       data-controller="sidebar-scroll"
+       data-controller="sidebar-scroll<%= " list-filter" if filterable? %>"
        data-sidebar-scroll-key-value="<%= scroll_key %>"
        data-sidebar-scroll-reveal-value="true">
-    <p class="<%= chrome.sidebar_group_label_class %> pb-2"><%= t("member.sidebar.menu_label") %></p>
-    <ul data-sidebar-group="menu" class="flex flex-col gap-0.5">
-      <% menu_items.each do |item| %>
-        <li><%= render link(item) %></li>
+    <% if filterable? %>
+      <div class="relative mb-4">
+        <svg class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 <%= chrome.muted_class %>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
+        </svg>
+        <input type="search"
+               class="<%= chrome.sidebar_filter_class %>"
+               placeholder="<%= t("member.sidebar.search_placeholder") %>"
+               aria-label="<%= t("member.sidebar.search_placeholder") %>"
+               autocomplete="off"
+               data-list-filter-target="search"
+               data-action="input->list-filter#search">
+      </div>
+    <% end %>
+
+    <div class="flex flex-col gap-5">
+      <% sections.each do |section| %>
+        <div data-sidebar-section="<%= section.key %>" data-list-filter-target="group">
+          <% unless section.lead? %>
+            <p id="<%= section_label_id(section) %>" class="<%= chrome.sidebar_group_label_class %> truncate pb-1.5" title="<%= section.label %>"><%= section.label %></p>
+          <% end %>
+          <%= tag.ul class: "flex flex-col gap-0.5", aria: list_aria(section) do %>
+            <% section.items.each do |item| %>
+              <li data-list-filter-target="item" data-search-text="<%= search_text(item, section) %>"><%= render link(item) %></li>
+            <% end %>
+          <% end %>
+        </div>
       <% end %>
+    </div>
 
-      <% if record_items.any? %>
-        <li data-sidebar-group="records" data-controller="list-filter">
-          <details class="group/records" open>
-            <summary class="<%= chrome.sidebar_link_class(current: false) %> cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-              <svg class="<%= chrome.sidebar_icon_class(current: records_current?) %>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" d="<%= records_icon_path %>"/>
-              </svg>
-              <span class="min-w-0 flex-1 truncate"><%= t("member.sidebar.records_label") %></span>
-              <span class="<%= chrome.sidebar_count_class %>"><%= record_items.size %></span>
-              <svg class="size-4 shrink-0 transition-transform duration-200 group-open/records:rotate-90 <%= chrome.muted_class %>" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/>
-              </svg>
-            </summary>
-
-            <div class="mt-1 <%= chrome.sidebar_guide_class %>">
-              <% if filterable? %>
-                <div class="relative mb-1.5 mt-0.5">
-                  <svg class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 <%= chrome.muted_class %>" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
-                  </svg>
-                  <input type="search"
-                         class="<%= chrome.sidebar_filter_class %>"
-                         placeholder="<%= t("member.sidebar.filter_placeholder") %>"
-                         aria-label="<%= t("member.sidebar.filter_placeholder") %>"
-                         autocomplete="off"
-                         data-list-filter-target="search"
-                         data-action="input->list-filter#search">
-                </div>
-              <% end %>
-
-              <ul class="flex flex-col gap-px">
-                <% record_items.each do |item| %>
-                  <li data-list-filter-target="item" data-search-text="<%= item.label %>"><%= render link(item, variant: :sub) %></li>
-                <% end %>
-              </ul>
-              <p class="hidden px-2.5 py-1.5 text-site-xs <%= chrome.muted_class %>" data-list-filter-target="empty"><%= t("member.sidebar.filter_empty") %></p>
-            </div>
-          </details>
-        </li>
-      <% end %>
-    </ul>
+    <% if filterable? %>
+      <p class="hidden px-2.5 py-1.5 text-site-xs <%= chrome.muted_class %>" data-list-filter-target="empty"><%= t("member.sidebar.search_empty") %></p>
+    <% end %>
   </nav>
 
   <div data-sidebar-group="account" class="shrink-0 border-t p-2 <%= chrome.hairline_class %>">

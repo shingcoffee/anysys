@@ -132,6 +132,27 @@ RSpec.describe Member::ShellComponent, type: :component do
     expect(crumbs).to have_css("[aria-current='page']", text: "Security")
   end
 
+  it "names the domain section between home and the current entry" do
+    entity = create(:entity, customer: customer, name: "Enrolment",
+                             property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
+    domain = create(:entity_domain, customer: customer, name: "Academics")
+    EntityDomainMembership.create!(customer: customer, entity_domain: domain, entity: entity)
+    Member::SurfaceSetting.create!(customer: customer, surface_key: "entity_#{entity.id}", source_key: "entities", enabled: true)
+
+    render_shell(path: "/#{customer.id}/member/entity_#{entity.id}")
+
+    crumbs = page.find("header nav[aria-label='Breadcrumb']")
+    expect(crumbs.all("li").map { |li| li.text.strip }).to eq(%w[Home Academics Enrolment])
+    expect(crumbs).not_to have_link("Academics")
+    expect(page.find("aside [data-sidebar-section='domain_#{domain.id}']")).to have_link("Enrolment")
+  end
+
+  it "skips the section crumb for an entry outside a domain" do
+    render_shell(path: "/#{customer.id}/member/security")
+
+    expect(page).not_to have_css("[data-breadcrumb='section']")
+  end
+
   it "shows only the current section on the portal home" do
     render_shell
 

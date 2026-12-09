@@ -84,6 +84,8 @@
           description: "由功能模块提供的只读界面。"
         entities:
           description: "根据自定义实体结构自动生成的界面。"
+        journeys:
+          description: "会员可发起的已上线引导流程。"
         pages:
           name: "页面"
           description: "会员可打开的已上线页面。"

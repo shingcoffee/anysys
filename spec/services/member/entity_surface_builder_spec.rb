@@ -79,20 +79,33 @@ RSpec.describe Member::EntitySurfaceBuilder do
     expect(surface.index.subtitle).to eq("Courses you've enrolled in.")
   end
 
-  context "when the entity has no data fields" do
-    let(:entity) do
+  context "when members can see none of its fields" do
+    def entity_with(schema)
       e = Entity.new(customer_id: customer.id, name: "Bare")
-      e.property_schema_json = []
+      e.property_schema_json = schema
       e.save!
       e
     end
 
-    it "falls back to a single :id column so validate! passes" do
-      expect(surface.index.columns.map { |c| c[:key] }).to eq([:id])
-      expect(surface.index.columns.first[:label]).to eq("ID")
+    it "builds no surface" do
+      hidden = { "name" => "Note", "name_slug" => "note", "type" => "string", "visibility" => { "member" => false } }
+      calculated = { "name" => "Total", "name_slug" => "total", "type" => "Calculated" }
+
+      [[], [hidden], [calculated]].each do |schema|
+        expect(described_class.call(entity: entity_with(schema), customer: customer)).to be_nil
+      end
+    end
+  end
+
+  context "when the entity has no description" do
+    let(:entity) do
+      e = Entity.new(customer_id: customer.id, name: "Bare")
+      e.property_schema_json = [{ "name" => "Term", "name_slug" => "term", "type" => "string" }]
+      e.save!
+      e
     end
 
-    it "uses default subtitle and empty copy when the entity has no description" do
+    it "uses default subtitle and empty copy" do
       expect(surface.index.subtitle).to eq("Records linked to your account.")
       expect(surface.index.empty_state[:headline]).to eq("No bare yet")
       expect(surface.index.empty_state[:body]).to eq("Records will appear here once they're linked to your account.")
@@ -318,7 +331,8 @@ RSpec.describe Member::EntitySurfaceBuilder do
     end
 
     it "enables a shared entity for members of the visiting tenant only" do
-      shared = create(:entity, :shared, name: "SharedCourse")
+      shared = create(:entity, :shared, name: "SharedCourse",
+                                        property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
       surface = described_class.call(entity: shared, customer: customer)
 
       expect(surface.enabled_for?(member)).to be(true)

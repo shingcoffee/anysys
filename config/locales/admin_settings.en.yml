@@ -84,6 +84,8 @@ en:
           description: "Read-only surfaces shipped by feature modules."
         entities:
           description: "Surfaces auto-generated from custom entity schemas."
+        journeys:
+          description: "Launched journeys members can start."
         pages:
           name: "Pages"
           description: "Launched pages members can open."

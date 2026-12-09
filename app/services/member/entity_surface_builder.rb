@@ -9,7 +9,8 @@ module Member
     # value their formatter expects.
     TEXT_FORMATS = %i[string number].freeze
 
-    def self.call(entity:, customer:)
+    # nil when members can see none of the entity's fields.
+    def self.call(entity:, customer:, domain_id: nil)
       grouped     = entity.grouped_property_schema
       owner_slug  = People::Ownership.owner_reference(entity)&.slug
       surface_fields = grouped.flat_map { |s| s[:attributes] }.select { |f| member_surface_field?(f, owner_slug) }
@@ -29,8 +30,7 @@ module Member
           hideable: true
         }
       }.compact
-
-      columns = [{ key: :id, label: I18n.t("chrome.labels.id"), value: ->(e) { e.id }, hideable: false }] if columns.empty?
+      return if columns.empty?
 
       Member::Surface.new(
         key:   :"entity_#{entity.id}",
@@ -38,6 +38,7 @@ module Member
         icon:  :rectangle_stack,
         default_position: DEFAULT_POSITION_BASE + entity.id.to_i,
         default_enabled: People::Ownership.kind(entity) != :open,
+        domain_id: domain_id,
         enabled_for: ->(user) { user&.customer_id == customer.id },
         groups: grouped.map { |s| { group: s[:group], attributes: s[:attributes].select { |f| member_surface_field?(f, owner_slug) } } },
         index: Member::Surface::Index.new(

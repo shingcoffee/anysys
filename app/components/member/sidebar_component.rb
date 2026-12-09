@@ -1,11 +1,12 @@
 # frozen_string_literal: true
 
 module Member
-  # Left navigation for /:cid/member/*: brand, the main menu with records
-  # nested under a collapsible "Records" parent, and the account switcher
-  # pinned to the footer. Member::ShellComponent renders it as a sticky
-  # column on desktop and inside the mobile drawer (drawer: true adds the
-  # close button and closes the drawer when a link is followed).
+  # Left navigation for /:cid/member/*: brand, the menu in sections (the lead
+  # links, then one labelled section per domain; Member::Navigation::Sections),
+  # and the account switcher pinned to the footer. Member::ShellComponent
+  # renders it as a sticky column on desktop and inside the mobile drawer
+  # (drawer: true adds the close button and closes the drawer when a link is
+  # followed).
   class SidebarComponent < ApplicationComponent
     include UsesSiteChrome
 
@@ -19,42 +20,45 @@ module Member
       rectangle_stack: "M6 6.878V6a2.25 2.25 0 012.25-2.25h7.5A2.25 2.25 0 0118 6v.878m-12 0c.235-.083.487-.128.75-.128h10.5c.263 0 .515.045.75.128m-12 0A2.25 2.25 0 004.5 9v.878m13.5-3A2.25 2.25 0 0119.5 9v.878m0 0a2.246 2.246 0 00-.75-.128H5.25c-.263 0-.515.045-.75.128m15 0A2.25 2.25 0 0121 12v6a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 18v-6c0-.98.626-1.813 1.5-2.122"
     }.freeze
 
-    # Records lists at least this long get a filter box.
-    FILTER_THRESHOLD = 7
+    # Menus with at least this many entries get a search box.
+    FILTER_THRESHOLD = 10
 
-    def initialize(customer:, user:, items:, account_items:, current_key:, drawer: false)
+    def initialize(customer:, user:, sections:, account_items:, current_key:, drawer: false)
       @customer      = customer
       @user          = user
-      @items         = items
+      @sections      = sections
       @account_items = account_items
       @current_key   = current_key
       @drawer        = drawer
     end
 
-    attr_reader :customer, :user, :account_items, :current_key
+    attr_reader :customer, :user, :sections, :account_items, :current_key
 
     def drawer? = @drawer
 
-    def menu_items = @items.reject(&:records?)
-    def record_items = @items.select(&:records?)
-
-    def filterable? = record_items.size >= FILTER_THRESHOLD
-
-    def records_current? = record_items.any? { |item| item.key == current_key }
+    def filterable? = sections.sum { |section| section.items.size } >= FILTER_THRESHOLD
 
     def scroll_key = drawer? ? "member-drawer" : "member-desktop"
 
-    def link(item, variant: :item)
+    # The desktop sidebar and the drawer render together, so ids carry the scroll key.
+    def section_label_id(section) = "#{scroll_key}-#{section.key}"
+
+    def list_aria(section)
+      section.lead? ? { label: t("member.sidebar.menu_label") } : { labelledby: section_label_id(section) }
+    end
+
+    # A search for the section name finds every entry in it.
+    def search_text(item, section) = [item.label, section.label].compact.join(" ")
+
+    def link(item)
       Member::SidebarLinkComponent.new(item: item, customer: customer, current: item.key == current_key,
-                                       variant: variant, data: link_data)
+                                       data: link_data)
     end
 
     def user_menu
       Member::UserMenuComponent.new(customer: customer, user: user, items: account_items,
                                     current_key: current_key, link_data: link_data)
     end
-
-    def records_icon_path = ICON_PATHS[:rectangle_stack]
 
     def home_path = "/#{customer.id}/member"
 

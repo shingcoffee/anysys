@@ -30,7 +30,7 @@ module Member
             settings:   settings_by_key.fetch(descriptor.key) { NullSurfaceSetting.new },
             source_key: source_key
           )
-        }.sort_by(&:position)
+        }.sort_by.with_index { |surface, index| [surface.position, index] }
       end
 
       def fetch(key, customer:)

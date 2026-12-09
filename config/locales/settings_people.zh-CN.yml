@@ -14,6 +14,9 @@ zh-CN:
       entities:
         name: 记录页面
         description: 设置会员查看个人记录时使用的页面。
+      journeys:
+        name: 引导流程
+        description: 选择会员可在导航中发起的引导流程。
       pages:
         name: 页面
         description: 选择在会员导航中显示哪些已上线表单。

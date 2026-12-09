@@ -20,6 +20,7 @@ RSpec.describe Member::Navigation::Item do
     expect(item.key).to   eq(:profile)
     expect(item.label).to eq("My Profile")
     expect(item.icon).to  eq(:user)
+    expect(item.domain_id).to be_nil
   end
 
   describe "#path_for" do
