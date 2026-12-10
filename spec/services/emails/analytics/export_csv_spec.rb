@@ -26,6 +26,15 @@ RSpec.describe Emails::Analytics::ExportCsv do
       expect(row["clicked"].to_i).to eq(1)
     end
 
+    it "neutralizes formula-leading recipient and subject cells" do
+      create(:email_message, customer: customer, to: "@evil.example", subject: "=HYPERLINK(\"http://x\")")
+
+      row = CSV.parse(described_class.call(Emails::Message.where(customer_id: customer.id)), headers: true).first
+
+      expect(row["subject"]).to eq("'=HYPERLINK(\"http://x\")")
+      expect(row["to"]).to eq("'@evil.example")
+    end
+
     it "returns only headers when no messages match" do
       csv = described_class.call(Emails::Message.where(customer_id: customer.id))
       rows = CSV.parse(csv, headers: true)

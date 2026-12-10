@@ -36,6 +36,14 @@ RSpec.describe Payments::Admin::RefundDialogComponent, type: :component do
     end
   end
 
+  it "carries a fresh request token per rendered dialog" do
+    token = page.find("input[name='request_token']", visible: :hidden)["value"]
+    expect(token).to be_present
+
+    render_inline(described_class.new(payment: payment))
+    expect(page.find("input[name='request_token']", visible: :hidden)["value"]).not_to eq(token)
+  end
+
   it "caps the amount input at the payment's original amount" do
     amount_input = page.find_field("amount")
     expect(amount_input["max"]).to eq("25.00")

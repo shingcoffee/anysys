@@ -86,6 +86,30 @@ RSpec.describe "Admin::Modules::Emails::TemplateVersions", type: :request do
     end
   end
 
+  context "while a send still uses the template" do
+    before do
+      template.update!(subject: "Edited subject")
+      create(:email_send_activity, :processing, customer: customer, email_template: template)
+    end
+
+    it "refuses restore-as-new with the content-locked message" do
+      expect { post versions_path, params: { version_id: version.id }, as: :json }
+        .not_to change { template.template_versions.count }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to include("error" => "content_locked",
+                                              "message" => I18n.t("admin_modules.emails.templates.errors.content_locked"))
+      expect(template.reload.subject).to eq("Edited subject")
+    end
+
+    it "refuses moving the default version" do
+      head = template.reload.current_version_id
+      put default_path(version), as: :json
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(template.reload).to have_attributes(current_version_id: head, subject: "Edited subject")
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # GET index
   # ---------------------------------------------------------------------------

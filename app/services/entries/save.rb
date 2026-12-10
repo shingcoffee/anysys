@@ -31,6 +31,8 @@ module Entries
     def call
       entry = @contract.model
       EntityEntry.transaction(requires_new: true) do
+        raise ActiveRecord::Rollback unless references_hold?
+
         @contract.sync
         raise ActiveRecord::Rollback unless lifecycle_allows?(entry) && persist(entry)
       end
@@ -44,6 +46,13 @@ module Entries
 
     def result(entry)
       Result.new(entry: entry, errors: @errors, field_errors: @field_errors)
+    end
+
+    def references_hold?
+      return true unless @contract.respond_to?(:locked_reference_target_errors)
+
+      @errors = @contract.locked_reference_target_errors
+      @errors.empty?
     end
 
     def lifecycle_allows?(entry)

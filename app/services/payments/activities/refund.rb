@@ -8,7 +8,10 @@ module Payments
       # the PSP — causing a double refund. Serialize find-or-create on a
       # row-level lock on the parent Payment, which is the natural aggregate
       # boundary here.
-      def self.call(customer:, payment:, amount:, reason: nil)
+      # +request_token+ identifies one admin action (the rendered refund form).
+      # It derives out_refund_no, so a retried submission finds its own refund
+      # in any state and the PSP sees the same idempotency key.
+      def self.call(customer:, payment:, amount:, reason: nil, request_token: nil)
         currency = payment.payment_order&.currency || "CNY"
         begin
           amount = Payments::Money.normalize(amount, currency)
@@ -23,7 +26,11 @@ module Payments
         # must be COMMITTED before the PSP call, so an ambiguous transport failure
         # cannot roll it back and a retry re-uses the same PSP-side idempotency
         # key instead of minting a new one (double-refund).
+        request_key = request_token.present? ? request_refund_no(customer, payment, request_token) : nil
         refund = payment.with_lock do
+          replayed = request_key && Payments::Refund.find_by(payment_id: payment.id, out_refund_no: request_key)
+          next replayed if replayed
+
           # Look for an in-flight row to reuse BEFORE checking the ceiling: a
           # stuck "requested"/"processing" row already reserves its own amount,
           # so re-running validate_refundable! against it here would count it
@@ -36,13 +43,13 @@ module Payments
               validate_refundable!(payment, amount)
               Payments::Refund.create!(
                 payment: payment,
-                out_refund_no: Payments::OutTradeNo.generate(prefix: "rf", customer_id: customer.id),
+                out_refund_no: request_key || Payments::OutTradeNo.generate(prefix: "rf", customer_id: customer.id),
                 amount: amount, reason: reason
               )
             end
         end
 
-        return refund if refund.reload.status == "succeeded"
+        return refund if refund.reload.status.in?(%w[succeeded failed])
         AttemptSafety.guard_refund!(refund)
         begin
           res = Payments::Gateway.refund(customer: customer, payment: payment, refund: refund)
@@ -120,6 +127,14 @@ module Payments
           )
         end
       end
+
+      # Fits the 32-character out_refund_no budget of every gateway and never
+      # collides with generated keys (20 hex characters after the tenant).
+      def self.request_refund_no(customer, payment, request_token)
+        digest = Digest::SHA256.hexdigest("#{payment.id}:#{request_token}")[0, 20]
+        "rf-#{customer.id % 100_000_000}-#{digest}"
+      end
+      private_class_method :request_refund_no
 
       # Service-layer twin of Payments::Admin::CurrencyFormatting#format_money
       # (which is a component concern this activity cannot include): rescale

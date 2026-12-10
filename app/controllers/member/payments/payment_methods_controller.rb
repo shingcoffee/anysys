@@ -37,8 +37,8 @@ module Member
 
       # POST /setup_intent — creates a PSP SetupIntent and returns its
       # client_secret so the browser can confirm the card via Stripe.js.
-      # The gateway call is safe to repeat: duplicate vault flows for the same
-      # user result in separate SetupIntent rows; the webhook deduplicates later.
+      # Repeating it resumes the member's live unconfirmed setup; VaultCard caps
+      # how many unconfirmed setups one member may hold.
       def setup_intent
         result = ::Payments::Activities::VaultCard.call(
           customer:   current_customer,
@@ -80,22 +80,24 @@ module Member
         end
       end
 
-      # DELETE /payment_methods/:id — detaches the PSP token and soft-removes
-      # the vault row. Guarded by set_payment_method which 404s for records
-      # not belonging to this member in this tenant.
+      # DELETE /payment_methods/:id — detaches the PSP token (or cancels the
+      # provider setup of an unconfirmed row) and soft-removes the vault row
+      # only once the provider confirmed it; otherwise the card stays listed so
+      # the member can retry. Guarded by set_payment_method which 404s for
+      # records not belonging to this member in this tenant.
       def destroy
-        ::Payments::Gateway.detach_token(
-          customer:       current_customer,
-          payment_method: @payment_method
-        )
+        if @payment_method.confirmed?
+          ::Payments::Gateway.detach_token(customer: current_customer, payment_method: @payment_method)
+        else
+          ::Payments::Gateway.cancel_setup_intent(customer: current_customer, payment_method: @payment_method)
+        end
         @payment_method.mark_removed!
         redirect_to member_payments_payment_methods_path(current_customer_id),
                     notice: t("member.flash.payment_methods.removed")
       rescue ::Payments::Errors::Error => e
-        Rails.logger.warn("[member.payment_methods.destroy] detach_token failed: #{e.message}")
-        @payment_method.mark_removed!
+        Rails.logger.warn("[member.payment_methods.destroy] removal failed: #{e.class}: #{e.message}")
         redirect_to member_payments_payment_methods_path(current_customer_id),
-                    notice: t("member.flash.payment_methods.removed")
+                    alert: t("member.flash.payment_methods.remove_failed")
       end
 
       private

@@ -159,7 +159,7 @@ module Payments
       payment = Payments::Payment.find_by(customer_id: @customer.id, out_trade_no: lookup)
       payment ||= Payments::Payment.find_by(customer_id: @customer.id, id: lookup) if lookup.match?(/\A\d+\z/) && current_user&.platform_owner?
 
-      return head :not_found unless payment
+      return head :not_found unless payment && Payments::ResultAccess.allowed?(payment: payment, user: current_user)
 
       if payment.status == "pending"
         begin
@@ -263,6 +263,7 @@ module Payments
       # price tampering: any visitor could craft a checkout with their
       # chosen amount, then complete payment at that amount.
       @order = Payments::Order.for_current_customer.find_by(external_ref: ref)
+      @order = nil if @order&.internal_collection?
       return render(plain: t("comp_payments.flash.order_not_found"), status: :not_found) unless @order
 
       invocation = current_invocation

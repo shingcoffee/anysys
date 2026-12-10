@@ -67,9 +67,12 @@ module Authentication
       # normal sign-in gate instead.
       return redirect_as_already_registered if existing&.confirmed?
 
-      # Each branch either yields the user to sign in or renders its own
-      # response and returns nil.
-      user = existing ? confirm_existing(existing) : register_new_tenant(email)
+      # A pending account was registered by whoever typed this address into a
+      # tenant's sign-up form, with their password, in their tenant. Proving
+      # the inbox here asks for a new tenant, not that account.
+      return render_email_taken(email) if existing
+
+      user = register_new_tenant(email)
       return if user.nil?
 
       result = SignInFlow.complete(user: user, trusted_device_token: trusted_device_token)
@@ -85,14 +88,10 @@ module Authentication
                   notice: t("auth.flash.customer_signup.already_confirmed")
     end
 
-    # Devise returns false when the confirmation period has lapsed, which would
-    # otherwise leave confirmed_at nil and hand an unconfirmed user to
-    # SignInFlow.
-    def confirm_existing(user)
-      return user if user.confirm
-
-      render :expired, status: :unprocessable_entity
-      nil
+    def render_email_taken(email)
+      @user = User.new(email: email)
+      @user.errors.add(:email, :taken)
+      render :new, status: :unprocessable_entity
     end
 
     def register_new_tenant(email)

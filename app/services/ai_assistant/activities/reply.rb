@@ -135,7 +135,8 @@ module AiAssistant
           chat: method(:vendor_chat),
           tool_session: @tool_session,
           write_guard: @write_guard,
-          progress: progress
+          progress: progress,
+          snapshot_at: generation.started_at
         )
         @website_result = turn.website_result
         return preserve_committed_effects if superseded?
@@ -270,10 +271,11 @@ module AiAssistant
       end
 
       def handle_rejected_write(error)
-        return preserve_committed_effects if error.state == :superseded
-        return unless error.state == :cancelled
-
-        complete_cancelled
+        case error.state
+        when :superseded then preserve_committed_effects
+        when :cancelled then complete_cancelled
+        when :unauthorized, :module_disabled then complete_failure(error.state)
+        end
       rescue AiAssistant::Assistant::GenerationWriteGuard::Rejected
         nil
       end

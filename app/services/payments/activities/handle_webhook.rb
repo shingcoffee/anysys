@@ -231,7 +231,7 @@ module Payments
       # applies the same merchant-binding guard as payment notifications, and
       # transitions the refund. mark_succeeded!/mark_failed! are terminal-idempotent
       # and mark_succeeded! recalculates the order to partial_refund/refunded.
-      def self.settle_refund(success:, provider:, signing_account:, notify:,
+      def self.settle_refund(success:, provider:, signing_account:, notify:, assertion:,
                              out_refund_no: nil, psp_refund_id: nil, psp_id: nil, at: Time.zone.now)
         scope = Payments::Refund.unscoped_by_tenant.joins(:payment)
                   .where(payments: { provider: provider, customer_id: signing_account.customer_id })
@@ -240,6 +240,7 @@ module Payments
         refund ||= scope.where(psp_refund_id: psp_refund_id).detect(&bound) if psp_refund_id.present?
         return unless refund
         return if psp_refund_id.present? && refund.psp_refund_id.present? && refund.psp_refund_id != psp_refund_id
+        return reject_refund_mismatch(refund, assertion) unless refund_assertion_matches?(refund, **assertion)
 
         Current.customer = refund.payment.payment_order.customer
         if success
@@ -249,6 +250,47 @@ module Payments
           refund.mark_failed!(notify: notify)
         end
       end
+
+      # A verified callback still has to describe THIS refund: same parent
+      # payment (trade or PSP capture id), amount and currency. A mismatch is
+      # logged and left non-terminal for review — the verified payload stays in
+      # the webhook ledger — instead of settling the local requested amount.
+      def self.refund_assertion_matches?(refund, amount:, currency:, out_trade_no: nil, psp_transaction_id: nil)
+        payment = refund.payment
+        return false if out_trade_no.blank? && psp_transaction_id.blank?
+        return false if out_trade_no.present? && out_trade_no != payment.out_trade_no
+        return false if psp_transaction_id.present? && psp_transaction_id != payment.psp_transaction_id
+
+        currency.is_a?(String) && currency.upcase == payment.payment_order.currency.to_s.upcase &&
+          amount == refund.amount
+      end
+      private_class_method :refund_assertion_matches?
+
+      def self.reject_refund_mismatch(refund, assertion)
+        Rails.logger.error(
+          "[payments.webhook] refund mismatch out_refund_no=#{refund.out_refund_no} " \
+          "expected=#{refund.amount} #{refund.payment.payment_order.currency} " \
+          "trade=#{refund.payment.out_trade_no} psp_transaction_id=#{refund.payment.psp_transaction_id} " \
+          "notified=#{assertion.inspect}; not settling"
+        )
+        nil
+      end
+      private_class_method :reject_refund_mismatch
+
+      # Strict PSP refund amount: minor units must be an Integer, major units a
+      # decimal string/number. Anything else is "not asserted" (nil).
+      def self.asserted_refund_amount(value, currency, minor_units:)
+        return nil unless currency.is_a?(String) && currency.present?
+
+        if minor_units
+          Payments::Money.from_smallest_unit(value, currency)&.amount if value.is_a?(Integer)
+        elsif value.is_a?(String) || value.is_a?(Numeric)
+          Payments::Money.from_major(value, currency)&.amount
+        end
+      rescue ArgumentError
+        nil
+      end
+      private_class_method :asserted_refund_amount
 
       # WeChat refund callbacks arrive as their own event_type (REFUND.SUCCESS /
       # REFUND.ABNORMAL / REFUND.CLOSED) carrying resource.out_refund_no — NOT as a
@@ -270,8 +312,18 @@ module Payments
         # webhook-processing time.
         settle_refund(success: success, provider: "wechat_pay", signing_account: signing_account,
                       out_refund_no: res["out_refund_no"], psp_id: res["refund_id"], notify: payload,
-                      at: psp_time(res["success_time"]))
+                      at: psp_time(res["success_time"]), assertion: wechat_refund_assertion(res))
       end
+
+      # Domestic refund notifications carry amount.refund in fen and omit the
+      # currency, which is always CNY.
+      def self.wechat_refund_assertion(res)
+        amount = res["amount"].is_a?(Hash) ? res["amount"] : {}
+        currency = amount["currency"].presence || "CNY"
+        { out_trade_no: res["out_trade_no"], psp_transaction_id: res["transaction_id"],
+          amount: asserted_refund_amount(amount["refund"], currency, minor_units: true), currency: currency }
+      end
+      private_class_method :wechat_refund_assertion
 
       def self.handle_wechat(payload, signing_account)
         return handle_wechat_refund(payload, signing_account) if
@@ -441,10 +493,13 @@ module Payments
         # Stripe Refund objects carry `created` (Unix seconds) — the PSP-reported
         # settlement instant, not our webhook-processing time. metadata.out_refund_no
         # is sent on refunds.create so we can match before psp_refund_id is persisted.
+        currency = object["currency"]
         settle_refund(success: success, provider: "stripe", signing_account: signing_account,
                       out_refund_no: object.dig("metadata", "out_refund_no"),
                       psp_refund_id: psp_refund_id, psp_id: psp_refund_id, notify: object,
-                      at: unix_time(object["created"]))
+                      at: unix_time(object["created"]),
+                      assertion: { psp_transaction_id: object["payment_intent"], currency: currency,
+                                   amount: asserted_refund_amount(object["amount"], currency, minor_units: true) })
       end
 
       # Backfill brand/last4/exp_month/exp_year/psp_payment_method_id on the
@@ -535,7 +590,8 @@ module Payments
           return settle_refund(success: true, provider: "paypal", signing_account: signing_account,
                                out_refund_no: resource["invoice_id"],
                                psp_refund_id: resource["id"], psp_id: resource["id"], notify: payload,
-                               at: psp_time(resource["update_time"] || resource["create_time"]))
+                               at: psp_time(resource["update_time"] || resource["create_time"]),
+                               assertion: paypal_refund_assertion(resource))
         end
 
         return unless payload["event_type"] == "PAYMENT.CAPTURE.COMPLETED"
@@ -557,6 +613,19 @@ module Payments
                           notified_currency: paypal_currency(resource),
                           psp_id: resource["id"], at: psp_time(resource["create_time"]), notify: payload)
       end
+
+      # A Refund resource names its parent Capture (our psp_transaction_id) via
+      # the rel=up link or supplementary_data.related_ids.capture_id.
+      def self.paypal_refund_assertion(resource)
+        related = resource.dig("supplementary_data", "related_ids")
+        capture_id = (related["capture_id"] if related.is_a?(Hash)).presence ||
+                     Payments::Gateways::Paypal.capture_link_id(resource)
+        amount = resource["amount"].is_a?(Hash) ? resource["amount"] : {}
+        currency = amount["currency_code"]
+        { psp_transaction_id: capture_id, currency: currency,
+          amount: asserted_refund_amount(amount["value"], currency, minor_units: false) }
+      end
+      private_class_method :paypal_refund_assertion
 
       # Record/advance a PayPal dispute. resource.disputed_transactions[].
       # seller_transaction_id is the capture id our payment stored as

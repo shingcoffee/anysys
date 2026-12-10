@@ -74,8 +74,8 @@ module Maintenance
             name:          @page.name,
             description:   @page.description,
             configuration: @page.configuration,
-            content:       @page.content,
-            updated_at:    @page.updated_at.iso8601(6)
+            content:       readable_page_content(@page),
+            updated_at:    @page.line_updated_at.iso8601(6)
           }
         end
       end
@@ -120,10 +120,13 @@ module Maintenance
     end
 
     def update
-      return render_conflict if stale_client_edit?
-
-      @page.commit_based_on_version_id = params[:based_on_version_id]
+      # The stamp check and the save share one transaction on a freshly locked
+      # record, so a save or head switch committed after the find is seen.
       success = Page.transaction do
+        @page = definition_scope(Page).lock.find(@page.id)
+        next :conflict if stale_client_edit?
+
+        @page.commit_based_on_version_id = params[:based_on_version_id]
         unless @page.update(update_params)
           raise ActiveRecord::Rollback
         end
@@ -137,11 +140,12 @@ module Maintenance
         end
         true
       end
+      return render_conflict if success == :conflict
 
       if success
         respond_to do |format|
           format.html { redirect_to admin_maintenance_page_path(current_customer_id, @page), notice: t("maint_core.flash.pages.updated") }
-          format.json { render json: { status: "success", message: t("maint_core.flash.pages.saved_json"), updated_at: @page.updated_at.iso8601(6) } }
+          format.json { render json: { status: "success", message: t("maint_core.flash.pages.saved_json"), updated_at: @page.line_updated_at.iso8601(6) } }
         end
       else
         respond_to do |format|
@@ -169,7 +173,7 @@ module Maintenance
       parsed = Time.iso8601(client_stamp) rescue nil
       return true unless parsed
 
-      @page.updated_at > parsed + 0.001.seconds
+      @page.line_updated_at > parsed + 0.001.seconds
     end
 
     def render_conflict
@@ -179,7 +183,7 @@ module Maintenance
           render json: {
             status:            "conflict",
             message:           t("maint_core.flash.pages.conflict_message"),
-            server_updated_at: @page.updated_at.iso8601(6)
+            server_updated_at: @page.line_updated_at.iso8601(6)
           }, status: :conflict
         end
       end

@@ -14,9 +14,12 @@ module Payments
     # status so that callers (e.g. the cron job) can distinguish a network/API
     # error (ApiError) from a soft decline and skip advancing next_charge_at.
     #
+    # Raises Payments::Errors::SubscriptionInactive when +subscription+ is no
+    # longer active at the moment the attempt is committed.
+    #
     # Returns the Payments::Payment record on success.
     class ChargeToken
-      def self.call(customer:, order:, payment_method:, payment: nil)
+      def self.call(customer:, order:, payment_method:, payment: nil, subscription: nil)
         if payment_method.customer_id != customer.id || order.customer_id != customer.id
           raise Payments::Errors::TenantMismatch,
                 "PaymentMethod #{payment_method.id} does not belong to customer #{customer.id}"
@@ -30,6 +33,7 @@ module Payments
             return captured if captured
             raise Payments::Errors::OrderSettled, "order has already settled"
           end
+          subscription&.assert_chargeable!
           payment ||= order.payments.where(provider: payment_method.provider, status: %w[created pending]).first
           payment ||= Payments::Payment.create!(
             payment_order: order, provider: payment_method.provider, flow: "card",

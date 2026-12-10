@@ -74,3 +74,8 @@ zh-CN:
       emails:
         placeholders:
           coming_in_phase: "将在第 %{phase} 阶段推出。"
+        attachments:
+          errors:
+            too_large: "图片大小须小于 %{size}。"
+            invalid_type: "邮件中仅可插入 JPEG、PNG、GIF 或 WebP 图片。"
+            budget_exhausted: "近期上传但未保存到模板的图片过多，请稍后再试。"

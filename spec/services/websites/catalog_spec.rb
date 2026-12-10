@@ -23,6 +23,21 @@ RSpec.describe Websites::Catalog do
     end
   end
 
+  it "never rewrites tenant website pages while syncing the platform catalog" do
+    blank_hero = [{ "id" => "sec_1", "type" => "hero_split", "props" => { "headline" => "Hi", "visual_url" => "" } }]
+    pages = create_list(:customer, 2).map do |customer|
+      create(:website_page, website: create(:website, customer: customer), customer: customer,
+                            layout_key: "lumen_home", sections: blank_hero)
+    end
+
+    described_class.reset_sync_flag!
+    described_class.layouts
+    described_class.sync!
+    described_class.refresh!
+
+    expect(pages.map { |page| page.reload.sections }).to all(eq(blank_hero))
+  end
+
   it "keeps owner edits on sync but restores the code seed on refresh" do
     skeleton = WebsiteSkeleton.find_by(key: "lumen")
     layout = WebsiteLayout.find_by(key: "lumen_home")

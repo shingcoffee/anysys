@@ -100,6 +100,23 @@ RSpec.describe Admin::Maintenance::Platform::Emails::CredentialFormComponent, ty
       field = page.find("input#emails_credential_password")
       expect(field[:placeholder]).to be_blank
     end
+
+    it "renders SMTP and DKIM example placeholders through I18n" do
+      placeholders = %w[host port domain dkim_domain dkim_selector dkim_private_key].to_h do |name|
+        [name, page.find("[name='emails_credential[#{name}]']", visible: :all)[:placeholder]]
+      end
+
+      expect(placeholders).to eq(
+        "host" => "smtp.example.com", "port" => "587", "domain" => "example.com",
+        "dkim_domain" => "example.com", "dkim_selector" => "mail",
+        "dkim_private_key" => "-----BEGIN RSA PRIVATE KEY-----\n..."
+      )
+      form = "maint_platform.emails.credentials.form"
+      %w[host_placeholder port_placeholder domain_placeholder dkim_selector_placeholder
+         dkim_private_key_placeholder secret_kept_placeholder].each do |key|
+        expect(I18n.t("#{form}.#{key}", locale: :"zh-CN", raise: true)).to be_present
+      end
+    end
   end
 
   describe "rendering with the Aliyun provider selected (variant prop)" do

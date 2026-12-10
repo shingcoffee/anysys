@@ -13,7 +13,7 @@ module Authentication
     end
 
     def create
-      return render_mfa_throttled if mfa_throttle.exceeded?
+      return render_mfa_throttled unless mfa_throttle.admit!
 
       if current_user.verify_otp(params[:otp_code])
         mfa_throttle.clear
@@ -23,7 +23,6 @@ module Authentication
         redirect_to signed_in_destination(current_user),
                     notice: t("auth.flash.mfa.verified")
       else
-        mfa_throttle.record_failure
         Authentication::AuditLog.record(event: :mfa_failed, user: current_user, request: request)
         flash.now[:alert] = t("auth.flash.mfa.invalid_code")
         render :show, status: :unprocessable_entity

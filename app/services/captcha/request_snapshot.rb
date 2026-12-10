@@ -84,43 +84,72 @@ module Captcha
       end
 
       def scalar_params(request)
-        request.POST.each_with_object({}) do |(name, value), hash|
-          next if value.respond_to?(:tempfile)
+        without_uploads(request.POST.to_h)
+      end
 
-          hash[name.to_s] = value
+      def without_uploads(value)
+        case value
+        when Hash
+          value.each_with_object({}) do |(name, item), hash|
+            next if upload?(item)
+
+            stripped = without_uploads(item)
+            hash[name.to_s] = stripped unless stripped.respond_to?(:empty?) && stripped.empty? && !item.empty?
+          end
+        when Array
+          value.reject { |item| upload?(item) }.map { |item| without_uploads(item) }
+        else
+          value
         end
-      rescue StandardError
-        {}
+      end
+
+      # Keys are full multipart field names (`entity[docs][]`) so the replayer
+      # re-nests each file exactly where the original form placed it.
+      def collect_uploads(value, prefix = nil, found = [])
+        case value
+        when Hash
+          value.each { |name, item| collect_uploads(item, prefix ? "#{prefix}[#{name}]" : name.to_s, found) }
+        when Array
+          value.each { |item| collect_uploads(item, "#{prefix}[]", found) }
+        else
+          found << [prefix, value] if upload?(value)
+        end
+        found
+      end
+
+      def upload?(value)
+        value.respond_to?(:tempfile)
       end
 
       def persist_files(request)
+        uploads = collect_uploads(request.POST.to_h)
+        return [{}, false] if uploads.empty?
+
+        sizes = uploads.map { |(_name, upload)| upload.size.to_i }
+        return [{}, true] if sizes.any? { |size| size > Captcha::ThrottlePresets::MAX_FILE_BYTES }
+        return [{}, true] if pending_bytes + sizes.sum > Captcha::ThrottlePresets::MAX_PENDING_SNAPSHOT_BYTES
+
         files = {}
         created = []
-        request.POST.each do |name, value|
-          uploads = Array(value).select { |item| item.respond_to?(:tempfile) }
-          next if uploads.empty?
-
-          blobs = uploads.map do |upload|
-            if upload.size.to_i > Captcha::ThrottlePresets::MAX_FILE_BYTES
-              purge_created(created)
-              return [{}, true]
-            end
-
-            blob = ActiveStorage::Blob.create_and_upload!(
-              io: upload.tempfile,
-              filename: upload.original_filename.presence || "upload",
-              content_type: upload.content_type.presence || "application/octet-stream",
-              key: "#{BLOB_KEY_PREFIX}#{SecureRandom.uuid}"
-            )
-            created << blob
-            { "signed_id" => blob.signed_id, "filename" => blob.filename.to_s, "content_type" => blob.content_type }
-          end
-          files[name.to_s] = blobs
+        uploads.each do |name, upload|
+          blob = ActiveStorage::Blob.create_and_upload!(
+            io: upload.tempfile,
+            filename: upload.original_filename.presence || "upload",
+            content_type: upload.content_type.presence || "application/octet-stream",
+            key: "#{BLOB_KEY_PREFIX}#{SecureRandom.uuid}"
+          )
+          created << blob
+          (files[name] ||= []) << { "signed_id" => blob.signed_id, "filename" => blob.filename.to_s,
+                                    "content_type" => blob.content_type }
         end
         [files, false]
       rescue StandardError
         purge_created(created)
         [{}, true]
+      end
+
+      def pending_bytes
+        ActiveStorage::Blob.where("key LIKE ?", "#{BLOB_KEY_PREFIX}%").sum(:byte_size)
       end
 
       def purge_created(blobs)

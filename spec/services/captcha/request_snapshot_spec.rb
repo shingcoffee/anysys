@@ -59,6 +59,57 @@ RSpec.describe Captcha::RequestSnapshot do
     expect { described_class.capture(request) }.to raise_error(ActionController::InvalidAuthenticityToken)
   end
 
+  def upload(content = "x", name: "x.txt")
+    Rack::Multipart::UploadedFile.new(io: StringIO.new(content), filename: name, content_type: "text/plain")
+  end
+
+  def multipart_request(fields)
+    boundary = "SnapshotSpec"
+    body = fields.map do |name, value, filename|
+      disposition = filename ? %(name="#{name}"; filename="#{filename}"\r\nContent-Type: text/plain) : %(name="#{name}")
+      "--#{boundary}\r\nContent-Disposition: form-data; #{disposition}\r\n\r\n#{value}\r\n"
+    end.join + "--#{boundary}--\r\n"
+    env = Rack::MockRequest.env_for("/auth/sign_in", method: "POST", input: body,
+                                    "CONTENT_TYPE" => "multipart/form-data; boundary=#{boundary}")
+    env["REMOTE_ADDR"] = "1.2.3.4"
+    env["rack.session"] = session
+    ActionDispatch::Request.new(env)
+  end
+
+  it "extracts uploads at any nesting depth under their full field names" do
+    capture = described_class.capture(multipart_request([
+      ["entity[name]", "Ann"],
+      ["entity[bypass]", "x", "x.txt"],
+      ["entity[docs][]", "a", "a.txt"],
+      ["entity[docs][]", "b", "b.txt"],
+      ["top", "x", "x.txt"]
+    ]))
+    payload = described_class.take!(capture.token, request: post_request(params: {}))
+
+    expect(payload["params"]).to eq("entity" => { "name" => "Ann" })
+    expect(payload["files"].keys).to contain_exactly("entity[bypass]", "entity[docs][]", "top")
+    expect(payload["files"]["entity[docs][]"].pluck("filename")).to eq(%w[a.txt b.txt])
+    expect(Marshal.load(Marshal.dump(payload))).to eq(payload)
+  end
+
+  it "rejects a nested upload over the per-file limit and purges what it stored" do
+    stub_const("Captcha::ThrottlePresets::MAX_FILE_BYTES", 2)
+    expect do
+      capture = described_class.capture(post_request(params: { "entity" => { "a" => upload("x"), "b" => upload("xyz") } }))
+      expect(capture).to have_attributes(token: nil, oversize: true)
+    end.not_to change(ActiveStorage::Blob, :count)
+  end
+
+  it "refuses new uploads once pending snapshot storage reaches the budget" do
+    stub_const("Captcha::ThrottlePresets::MAX_PENDING_SNAPSHOT_BYTES", 3)
+    ActiveStorage::Blob.create_and_upload!(io: StringIO.new("abc"), filename: "p.txt",
+                                           key: "#{described_class::BLOB_KEY_PREFIX}#{SecureRandom.uuid}")
+    expect do
+      capture = described_class.capture(post_request(params: { "f" => upload }))
+      expect(capture.oversize).to be(true)
+    end.not_to change(ActiveStorage::Blob, :count)
+  end
+
   it "purges unattached snapshot blobs older than the TTL" do
     blob = ActiveStorage::Blob.create_and_upload!(
       io: StringIO.new("x"),

@@ -125,7 +125,7 @@ module FlowchartRuntime
                  safe_key = JsonPathValidator.safe_json_path!(field.sub(DATA_PREFIX, ""))
                  "json_extract(entity_entries.data, '$.#{safe_key}')"
         else
-                 field
+                 column_expression(field)
         end
         return build_comparison_raw(expr, op, sub_query_sql)
       end
@@ -161,10 +161,17 @@ module FlowchartRuntime
     SAFE_COLUMN_RE = /\A[a-z_][a-z0-9_]*\z/
 
     def build_column_condition(field, op, value)
-      safe = field.to_s
-      raise Error, "unsafe column: #{field.inspect}" unless safe.match?(SAFE_COLUMN_RE)
+      build_condition(column_expression(field), op, value)
+    end
 
-      build_condition(safe, op, value)
+    def column_expression(field)
+      column = field.to_s
+      unless column.match?(SAFE_COLUMN_RE) && EntityEntry.column_names.include?(column)
+        raise Error, "unsafe column: #{field.inspect}"
+      end
+
+      connection = EntityEntry.connection
+      "#{connection.quote_table_name(EntityEntry.table_name)}.#{connection.quote_column_name(column)}"
     end
 
     # Build the SQL fragment and bindings for a given expression, operator, and value.

@@ -101,6 +101,43 @@ RSpec.describe FlowchartRuntime::Payments do
       expect(refund.amount).to eq(payment.amount)
     end
 
+    context "in a dry run" do
+      let(:ctx) { { customer_id: customer.id, errors: [] } }
+
+      it "simulates the refund without calling the gateway or writing a refund" do
+        expect(Payments::Gateway).not_to receive(:refund)
+
+        refund = FlowchartRuntime::RunContext.dry_run! do
+          described_class.refund(ctx, payment: payment.id, amount: "1.004", reason: "dup")
+        end
+
+        expect(refund).to be_a(Payments::Refund).and(be_new_record)
+        expect(refund).to have_attributes(amount: BigDecimal("1.00"), reason: "dup", status: "succeeded",
+                                          payment: payment, customer_id: customer.id)
+        expect(Payments::Refund.where(payment_id: payment.id)).to be_empty
+      end
+
+      it "still refuses a refund beyond the captured remainder" do
+        expect(Payments::Gateway).not_to receive(:refund)
+
+        result = FlowchartRuntime::RunContext.dry_run! do
+          described_class.refund(ctx, payment: payment.id, amount: 9.00)
+        end
+
+        expect(result).to be(false)
+        expect(ctx[:errors]).to contain_exactly(match(/\ARefund of .*9.* exceeds the remaining .*5/))
+      end
+
+      it "still refuses a non-numeric amount" do
+        result = FlowchartRuntime::RunContext.dry_run! do
+          described_class.refund(ctx, payment: payment.id, amount: "abc")
+        end
+
+        expect(result).to be(false)
+        expect(ctx[:errors]).to eq([I18n.t("flowchart_runtime.errors.refund_payment.non_positive")])
+      end
+    end
+
     it "rejects another tenant's payment without calling the gateway" do
       foreign = create(:payment, customer: other, status: "succeeded", amount: 5.00)
       expect(Payments::Gateway).not_to receive(:refund)

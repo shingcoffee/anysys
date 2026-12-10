@@ -223,6 +223,48 @@ RSpec.describe "Payments::Results", type: :request do
     end
   end
 
+  describe "billing collection attempts" do
+    before { allow(Billing::Onboarding).to receive(:call) }
+
+    let(:platform) { ensure_platform_customer }
+    let(:tenant) { create(:customer) }
+    let(:invoice) do
+      create(:billing_invoice, :open, customer: tenant, subscription: create(:billing_subscription, customer: tenant, currency: "USD"),
+             currency: "USD", subtotal_cents: 2900, total_cents: 2900)
+    end
+    let(:billing_payment) do
+      account = create(:payment_merchant_account, :stripe, customer: platform)
+      order = create(:payment_order, customer: platform, external_ref: "billing-inv-#{invoice.id}",
+                     amount: 29.00, currency: "USD", subject: "Pro")
+      create(:payment, customer: platform, payment_order: order, provider: "stripe", flow: "card",
+                       out_trade_no: "billing-invoice-#{invoice.id}-1", amount: 29.00, status: "pending").tap do |row|
+        invoice.collection_attempts.create!(customer_id: tenant.id, ordinal: 1, request_key: row.out_trade_no,
+                                            payment: row, merchant_account_id: account.id, state: "pending")
+      end
+    end
+
+    def billing_result_path = payment_result_path(customer_id: platform.id, payment_id: billing_payment.out_trade_no)
+
+    it "is not found for an anonymous caller and never queries the PSP" do
+      get billing_result_path
+      expect(response).to have_http_status(:not_found)
+      expect(Payments::Activities::Query).not_to have_received(:call)
+    end
+
+    it "is not found for an administrator of another tenant" do
+      sign_in create(:user, :admin, customer: create(:customer))
+      get billing_result_path
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "renders for an administrator of the paying tenant" do
+      sign_in create(:user, :admin, customer: tenant)
+      get billing_result_path
+      expect(response).to have_http_status(:ok)
+      expect(Payments::Activities::Query).to have_received(:call)
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # 404 for unknown payment_id
   # ---------------------------------------------------------------------------

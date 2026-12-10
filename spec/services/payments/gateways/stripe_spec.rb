@@ -486,6 +486,71 @@ RSpec.describe Payments::Gateways::Stripe do
       res = gw.detach_token(payment_method: pm)
       expect(res).to eq({ status: :removed })
     end
+
+    def refuse_detach
+      stub_request(:post, "https://api.stripe.com/v1/payment_methods/pm_x/detach")
+        .to_return(status: 400, body: { error: { type: "invalid_request_error", message: "not attached" } }.to_json)
+    end
+
+    it "treats a token Stripe reports as no longer attached as removed" do
+      refuse_detach
+      stub_request(:get, "https://api.stripe.com/v1/payment_methods/pm_x")
+        .to_return(status: 200, body: { id: "pm_x", customer: nil }.to_json)
+
+      expect(gw.detach_token(payment_method: pm)).to eq({ status: :removed })
+    end
+
+    it "treats a token Stripe no longer knows as removed" do
+      refuse_detach
+      stub_request(:get, "https://api.stripe.com/v1/payment_methods/pm_x")
+        .to_return(status: 404, body: { error: { type: "invalid_request_error", code: "resource_missing" } }.to_json)
+
+      expect(gw.detach_token(payment_method: pm)).to eq({ status: :removed })
+    end
+
+    it "raises when the refused token is still attached to a Stripe customer" do
+      refuse_detach
+      stub_request(:get, "https://api.stripe.com/v1/payment_methods/pm_x")
+        .to_return(status: 200, body: { id: "pm_x", customer: "cus_1" }.to_json)
+
+      expect { gw.detach_token(payment_method: pm) }.to raise_error(Payments::Errors::ApiError)
+    end
+
+    it "raises on a transport failure without checking the token" do
+      stub_request(:post, "https://api.stripe.com/v1/payment_methods/pm_x/detach").to_timeout
+
+      expect { gw.detach_token(payment_method: pm) }.to raise_error(Payments::Errors::TransportError)
+    end
+  end
+
+  describe "#resume_setup_intent" do
+    %w[requires_payment_method requires_confirmation requires_action].each do |status|
+      it "returns the client_secret of a #{status} SetupIntent" do
+        stub_request(:get, "https://api.stripe.com/v1/setup_intents/seti_1")
+          .to_return(status: 200, body: { id: "seti_1", status: status, client_secret: "seti_1_secret" }.to_json)
+
+        expect(gw.resume_setup_intent(setup_intent_id: "seti_1")).to eq("seti_1_secret")
+      end
+    end
+
+    %w[processing succeeded canceled].each do |status|
+      it "returns nil for a #{status} SetupIntent" do
+        stub_request(:get, "https://api.stripe.com/v1/setup_intents/seti_1")
+          .to_return(status: 200, body: { id: "seti_1", status: status, client_secret: "seti_1_secret" }.to_json)
+
+        expect(gw.resume_setup_intent(setup_intent_id: "seti_1")).to be_nil
+      end
+    end
+  end
+
+  describe "#cancel_setup_intent" do
+    it "cancels the SetupIntent" do
+      cancel = stub_request(:post, "https://api.stripe.com/v1/setup_intents/seti_1/cancel")
+        .to_return(status: 200, body: { id: "seti_1", status: "canceled" }.to_json)
+
+      expect(gw.cancel_setup_intent(setup_intent_id: "seti_1")).to eq({ status: :cancelled })
+      expect(cancel).to have_been_requested.once
+    end
   end
 
   describe "#query" do

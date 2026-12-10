@@ -19,6 +19,9 @@ module Payments
     class WechatPay < Base
       HOST = "https://api.mch.weixin.qq.com"
       NONEXECUTION_CODES = %w[PARAM_ERROR SIGN_ERROR MCH_NOT_EXISTS RESOURCE_NOT_EXISTS ORDER_NOT_EXIST NOT_ENOUGH].freeze
+      # Genuine notifications are a few KB; cap them before parsing or any key work.
+      MAX_NOTIFICATION_BYTES = 64.kilobytes
+      MAX_ROUTING_CANDIDATES = 50
 
       class << self
         def key          = "wechat_pay"
@@ -41,43 +44,72 @@ module Payments
         # yet, so :recurring is intentionally absent.
         def capabilities = %i[one_time refunds reconciliation webhooks]
 
+        def settlement_timezone = "Asia/Shanghai"
+
         def jsapi_user_agent_pattern = /MicroMessenger/i
 
-        def extract_merchant_id(_headers, body)
+        def extract_merchant_id(headers, body)
           payload = notification_payload(body)
           resource = notification_hash(payload["resource"])
           mchid = notification_id(resource["mchid"]) || notification_id(payload["mchid"])
           return mchid if mchid.present?
+          return "" if resource["ciphertext"].blank?
 
-          merchant_id_from_encrypted_resource(payload["resource"])
+          merchant_id_from_signature(headers, body)
         end
 
         def notification_payload(body)
+          if body.to_s.bytesize > MAX_NOTIFICATION_BYTES
+            raise Payments::Errors::SignatureInvalid, "notification body too large"
+          end
+
           payload = parse_notification(body)
           resource = notification_hash(payload["resource"])
           notification_hash(resource["amount"])
           payload
         end
 
-        # WeChat v3 encrypts `resource`; plaintext mchid is not on the envelope.
-        # Try each known merchant's APIv3 key until AEAD succeeds, then confirm
-        # decrypted mchid matches that row. Signature verification still runs
-        # after routing. Wrong keys raise CipherError and are skipped.
-        def merchant_id_from_encrypted_resource(resource)
-          return "" unless resource.is_a?(Hash) && resource["ciphertext"].present?
+        # WeChat v3 keeps mchid inside the encrypted resource. Platform
+        # certificates (and their Wechatpay-Serial) are WeChat's own and may be
+        # shared by every merchant, so a verified signature authenticates the
+        # body but does not name its merchant. Routing therefore RSA-verifies
+        # against a bounded set of candidates first, and only accounts whose
+        # platform key verified may try their APIv3 key: the owner is the one
+        # whose key opens the AEAD envelope. No APIv3 key touches
+        # unauthenticated ciphertext.
+        def merchant_id_from_signature(headers, body)
+          return "" unless fresh_signature_headers?(headers)
 
-          Payments::MerchantAccount.unscoped_by_tenant.where(provider: key).find_each do |acc|
-            key_bytes = acc.credential(:api_key_v3).to_s
-            next unless key_bytes.bytesize == 32
-
-            decrypted = new(account: acc).send(:gcm_decrypt, resource, key_bytes)
-            mchid = notification_id(parse_notification(decrypted)["mchid"])
-            return mchid if mchid.present? && mchid == acc.merchant_id.to_s
-          rescue Payments::Errors::SignatureInvalid, JSON::ParserError, ArgumentError
-            next
+          candidates = routing_candidates.map { |acc| new(account: acc) }
+          signers = candidates.select { |gw| gw.signed_by_platform?(headers, body, network: false) }
+          if signers.empty? && signature_serial(headers).present?
+            signers = candidates.select { |gw| gw.signed_by_platform?(headers, body, network: true) }
           end
-          ""
+
+          payload = notification_payload(body)
+          signers.lazy.filter_map { |gw| gw.resource_owner_id(payload) }.first.to_s
         end
+
+        def fresh_signature_headers?(headers)
+          ts = headers["Wechatpay-Timestamp"] || headers["wechatpay-timestamp"]
+          return false unless (headers["Wechatpay-Signature"] || headers["wechatpay-signature"]).present? &&
+                              (headers["Wechatpay-Nonce"] || headers["wechatpay-nonce"]).present?
+
+          ts_int = Integer(ts.to_s, 10)
+          (Time.now.to_i - ts_int).abs <= NOTIFICATION_FRESHNESS_WINDOW.to_i
+        rescue ArgumentError
+          false
+        end
+
+        def signature_serial(headers) = (headers["Wechatpay-Serial"] || headers["wechatpay-serial"]).to_s
+
+        def routing_candidates
+          Payments::MerchantAccount.unscoped_by_tenant.where(provider: key)
+            .where.not("merchant_id LIKE ?", "unset-%")
+            .in_order_of(:status, Payments::MerchantAccount::STATUSES).order(:id)
+            .limit(MAX_ROUTING_CANDIDATES).to_a
+        end
+        private :routing_candidates
 
         def event_id(payload)   = payload["id"].presence
         def event_type(payload) = payload["event_type"].presence
@@ -168,6 +200,37 @@ module Payments
 
       def verify_notification(headers:, body:)
         payload = self.class.notification_payload(body)
+        verify_platform_signature!(headers, body)
+        decrypt_resource(payload)
+      end
+
+      # Routing probe: public-key work only. network: false reads cached
+      # platform certificates without contacting WeChat.
+      def signed_by_platform?(headers, body, network:)
+        verify_platform_signature!(headers, body, network: network)
+        true
+      rescue Payments::Errors::SignatureInvalid, Payments::Errors::CredentialsMissing
+        false
+      end
+
+      # Routing probe for an already-authenticated body: this merchant's id
+      # when its APIv3 key decrypts the resource, else nil.
+      def resource_owner_id(payload)
+        decrypt_resource(payload)
+        account.merchant_id.to_s
+      rescue Payments::Errors::SignatureInvalid, Payments::Errors::CredentialsMissing
+        nil
+      end
+
+      register!
+
+      private
+
+      def definitive_api_rejection?(status:, payload:)
+        [400, 401, 403, 404].include?(status) && payload.is_a?(Hash) && NONEXECUTION_CODES.include?(payload["code"])
+      end
+
+      def verify_platform_signature!(headers, body, network: true)
         sig_b64 = headers["Wechatpay-Signature"] || headers["wechatpay-signature"]
         ts      = headers["Wechatpay-Timestamp"] || headers["wechatpay-timestamp"]
         nonce   = headers["Wechatpay-Nonce"]     || headers["wechatpay-nonce"]
@@ -178,20 +241,9 @@ module Payments
           raise Payments::Errors::SignatureInvalid, "notification timestamp out of window"
         end
 
-        serial     = headers["Wechatpay-Serial"] || headers["wechatpay-serial"]
         message    = "#{ts}\n#{nonce}\n#{body}\n"
-        public_key = resolve_platform_key(serial)
-        signature = Base64.decode64(sig_b64.to_s)
-        verify_rsa_signature!(key: public_key, signature: signature, message: message)
-        decrypt_resource(payload)
-      end
-
-      register!
-
-      private
-
-      def definitive_api_rejection?(status:, payload:)
-        [400, 401, 403, 404].include?(status) && payload.is_a?(Hash) && NONEXECUTION_CODES.include?(payload["code"])
+        public_key = resolve_platform_key(self.class.signature_serial(headers), network: network)
+        verify_rsa_signature!(key: public_key, signature: Base64.decode64(sig_b64.to_s), message: message)
       end
 
       def bill_download_uri(value)
@@ -219,9 +271,9 @@ module Payments
       # resolve the cert for the header's serial from WeChat's own /v3/certificates
       # endpoint (auto-fetched, cached), and fall back to the admin-stored
       # platform_public_key_pem for bootstrap / when the fetch is unavailable.
-      def resolve_platform_key(serial)
+      def resolve_platform_key(serial, network: true)
         if serial.present?
-          pem = platform_certs[serial] || refreshed_platform_certs[serial]
+          pem = network ? platform_certs[serial] || refreshed_platform_certs[serial] : cached_platform_certs[serial]
           return public_key_from(pem) if pem.present?
         end
 
@@ -255,6 +307,11 @@ module Payments
         end
         @platform_certs ||=
           Rails.cache.fetch(platform_certs_cache_key, expires_in: 12.hours) { download_platform_certs }
+      end
+
+      def cached_platform_certs
+        certs = @platform_certs || Rails.cache.read(platform_certs_cache_key)
+        certs.is_a?(Hash) ? certs : {}
       end
 
       def platform_certs_cache_key = "payments/wechat/platform_certs/#{account.merchant_id}"

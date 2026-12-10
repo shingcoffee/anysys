@@ -9,7 +9,7 @@ RSpec.describe "Payment module handoff round trip", type: :model do
       m.update!(handoff_enabled: true)
     end
   end
-  let(:landing_page) { create(:page, customer: customer, launched: true) }
+  let(:landing_page) { create(:page, :for_public, customer: customer, launched: true) }
   let(:triggering_page) { create(:page, customer: customer) }
   let(:session) { {} }
 

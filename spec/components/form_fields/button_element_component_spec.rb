@@ -48,6 +48,19 @@ RSpec.describe FormFields::ButtonElementComponent, type: :component do
     expect(page).to have_link("Go", href: "https://example.com")
   end
 
+  it "replaces an executable javascript: URL with #" do
+    render_button(content_text: "Go", button_url: "javascript:alert(document.domain)")
+    expect(page).to have_link("Go", href: "#")
+    expect(page.native.to_html).not_to include("javascript:")
+  end
+
+  it "keeps mailto and relative URLs" do
+    render_button(content_text: "Mail", button_url: "mailto:help@example.com")
+    expect(page).to have_link("Mail", href: "mailto:help@example.com")
+    render_button(content_text: "Next", button_url: "/next?step=2")
+    expect(page).to have_link("Next", href: "/next?step=2")
+  end
+
   it "defaults href to #" do
     render_button(content_text: "Go")
     expect(page).to have_link("Go", href: "#")

@@ -5,6 +5,11 @@ module AiAssistant
     # Serializes one assistant write against generation replacement. The
     # conversation row lock keeps start! from superseding the generation while
     # the guarded database mutation is in progress.
+    #
+    # The provider can think for minutes after ExecutionPolicy admitted the
+    # turn, so every guarded write also re-reads the initiating user and the
+    # module enablement: a revocation in the meantime rejects the write as
+    # :unauthorized or :module_disabled.
     class GenerationWriteGuard
       class Rejected < StandardError
         attr_reader :state
@@ -28,11 +33,14 @@ module AiAssistant
         @generation = generation
       end
 
-      def call(required_status: "running")
+      # `authorize: false` is only for recording the turn's own reply, which
+      # must still land (as a failure) after a revocation.
+      def call(required_status: "running", authorize: true)
         conversation.with_lock do
           @generation.reload
           raise Rejected, rejection_state unless current_with_status?(required_status)
 
+          authorize! if authorize
           yield
         end
       end
@@ -45,6 +53,11 @@ module AiAssistant
 
       def conversation
         @conversation ||= @generation.conversation
+      end
+
+      def authorize!
+        authorization = ExecutionPolicy.authorize_write(generation: @generation)
+        raise Rejected, authorization.error_code unless authorization.allowed?
       end
 
       def current_with_status?(required_status)

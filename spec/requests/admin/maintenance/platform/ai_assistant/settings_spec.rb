@@ -21,10 +21,10 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
     "#{settings_path(cid)}/test_connection"
   end
 
-  def stub_update(success: true, errors: [])
+  def stub_update(success: true, errors: [], model: nil)
     result = instance_double(
       "AiAssistant::Activities::UpdateProviderSettings::Result",
-      success?: success, errors: errors
+      success?: success, errors: errors, model: model
     )
     allow(AiAssistant::Activities::UpdateProviderSettings).to receive(:call)
       .and_return(result)
@@ -150,13 +150,26 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
     end
 
     it "re-renders edit with 422 when the activity reports errors" do
-      stub_update(success: false, errors: ["API key can't be blank."])
+      stub_update(success: false, errors: ["API key can't be blank."],
+                  model: AiAssistant::ProviderSettings.for_provider(AiAssistant::Providers.default_key))
 
       patch settings_path, params: {
         ai_assistant_provider_settings: { transcribe_active: "1" }
       }
 
       expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "re-renders the submitted values without echoing or claiming an unsaved API key" do
+      patch "#{settings_path}?provider=deepseek&section=vendor", params: {
+        ai_assistant_provider_settings: { api_key: "UNSAVED_KEY", chat_model: "submitted-model", transcribe_active: "1" }
+      }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('value="submitted-model"')
+      expect(response.body).not_to include("UNSAVED_KEY")
+      expect(response.body).not_to include(I18n.t("ai_assistant.platform_settings.keep_hint"))
+      expect(AiAssistant::ProviderSettings.find_by!(provider: "deepseek").api_key).to be_blank
     end
 
     describe "POST test_connection (live probe)" do

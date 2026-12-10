@@ -77,7 +77,7 @@ RSpec.describe "Pending claims on sign-in", type: :request do
     query = Rack::Utils.parse_nested_query(URI.parse(response.location).query.to_s)
     token = query["continuation"]
     expect(token).to be_present
-    expect(Pages::Continuation.verify(token)).to include(
+    expect(Pages::Continuation.verify(token, customer_id: customer.id, page_id: public_page.id)).to include(
       action_key: action_key,
       prefill: { "course" => course_entry.id.to_s }
     )
@@ -110,6 +110,14 @@ RSpec.describe "Pending claims on sign-in", type: :request do
   def consume_last_sign_in_link
     perform_enqueued_jobs
     get sign_in_link_path, params: { token: mail_token("token") }
+  end
+
+  # An existing member's claim only ever carries a journey's own finish
+  # target (a posted continuation is ignored for them); stand one in.
+  def park_journey_continuation(member)
+    People::PendingClaim.find_by!(user_id: member.id).tap do |claim|
+      claim.update!(continuation: { "action_key" => action_key, "prefill" => { "course" => course_entry.id.to_s } })
+    end
   end
 
   def student_entry_for(email)
@@ -171,7 +179,7 @@ RSpec.describe "Pending claims on sign-in", type: :request do
     member = create(:user, :member, :with_mfa, customer: customer,
                     email: "mfa-claim@example.com", password: "password123")
     register_from_action(member.email)
-    claim = People::PendingClaim.find_by!(user_id: member.id)
+    claim = park_journey_continuation(member)
     expect(claim.entity_entry_id).to be_nil
 
     post user_session_path, params: { user: { email: member.email, password: "password123" } }
@@ -190,7 +198,7 @@ RSpec.describe "Pending claims on sign-in", type: :request do
     member = create(:user, :member, :mfa_configured, customer: customer,
                     email: "setup-claim@example.com", password: "password123")
     register_from_action(member.email)
-    claim = People::PendingClaim.find_by!(user_id: member.id)
+    claim = park_journey_continuation(member)
 
     post user_session_path, params: { user: { email: member.email, password: "password123" } }
 
@@ -204,10 +212,14 @@ RSpec.describe "Pending claims on sign-in", type: :request do
     expect(response).to redirect_to(continuation_path)
   end
 
-  it "lands an existing member on the continuation through the emailed sign-in link and links nothing" do
+  # Anyone can submit an existing member's address with a continuation they
+  # minted, so the posted token must not steer that member's next sign-in.
+  it "signs an existing member in through the emailed link without following a posted continuation" do
     member = create(:user, :member, customer: customer, email: "existing-claim@example.com")
     register_from_action(member.email)
-    expect(People::PendingClaim.find_by!(user_id: member.id).entity_entry_id).to be_nil
+    claim = People::PendingClaim.find_by!(user_id: member.id)
+    expect(claim.entity_entry_id).to be_nil
+    expect(claim.continuation).to be_blank
     expect(EntityEntry.where(entity: student_entity, customer: customer)).to be_empty
 
     consume_last_sign_in_link
@@ -216,7 +228,7 @@ RSpec.describe "Pending claims on sign-in", type: :request do
     expect(controller.current_user).to eq(member)
     expect(EntityEntry.where(entity: student_entity, customer: customer)).to be_empty
     expect(People::PendingClaim.find_by(user_id: member.id)).to be_nil
-    expect(response).to redirect_to(continuation_path)
+    expect(response).not_to redirect_to(continuation_path)
   end
 
   it "prefers a stored location over the continuation and still consumes the claim" do

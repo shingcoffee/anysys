@@ -49,6 +49,21 @@ RSpec.describe Entities::DeleteEntry do
     expect(log.reload.entity_entry_id).to eq(entry.id)
   end
 
+  it "locks the row before the bridge cascade reads its referencing rows" do
+    order = []
+    allow(entry).to receive(:reload).and_wrap_original do |original, *args, **kwargs|
+      order << [:reload, kwargs]
+      original.call(*args, **kwargs)
+    end
+    allow(entry).to receive(:destroy!).and_wrap_original do |original|
+      order << :destroy
+      original.call
+    end
+
+    expect(described_class.call(entry: entry)).to be_success
+    expect(order.first(2)).to eq([[:reload, { lock: true }], :destroy])
+  end
+
   it "also applies cleanup to direct model deletion" do
     log = create(:feature_module_log, customer: customer, entity_entry: entry)
     entry.destroy!

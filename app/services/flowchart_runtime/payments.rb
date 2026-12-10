@@ -107,6 +107,7 @@ module FlowchartRuntime
       refund_amount = mode.to_s == "full" ? record.amount : amount
       customer = Customer.find_by(id: customer_id)
       return Step.fail(ctx, :"refund_payment.failed") unless customer
+      return simulated_refund(record, refund_amount, reason) if RunContext.dry_run?
 
       Current.set(customer: customer) do
         ::Payments::Activities::Refund.call(
@@ -122,6 +123,20 @@ module FlowchartRuntime
     rescue ::Payments::Errors::Error
       Step.fail(ctx, :"refund_payment.failed")
     end
+
+    # The refund a dry run would have made: the same eligibility checks as
+    # Payments::Activities::Refund, an unsaved record, and no gateway call.
+    def simulated_refund(payment, amount, reason)
+      amount = normalize_amount(amount, payment.payment_order&.currency || DEFAULT_CURRENCY)
+      unless amount
+        raise ::Payments::Errors::RefundNotAllowed.new("refund amount must be positive", code: :non_positive)
+      end
+
+      ::Payments::Activities::Refund.validate_refundable!(payment, amount)
+      ::Payments::Refund.new(payment: payment, customer_id: payment.customer_id, amount: amount,
+                             reason: reason, status: "succeeded")
+    end
+    private_class_method :simulated_refund
 
     def normalize_amount(amount, currency)
       ::Payments::Money.normalize(amount, currency)

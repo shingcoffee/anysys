@@ -39,6 +39,44 @@ RSpec.describe Authentication::SignInFlow do
     expect(result.next_action).to eq(:invalid_credentials)
   end
 
+  describe "paranoid hashing" do
+    it "pays one BCrypt digest when no active account has the email" do
+      allow(Devise::Encryptor).to receive(:digest).and_call_original
+
+      call(email: "nobody@example.com", password: "password123")
+
+      expect(Devise::Encryptor).to have_received(:digest).with(Authentication::User, "password123").once
+    end
+
+    it "pays one BCrypt digest when the account has no password" do
+      user.update_columns(encrypted_password: "")
+      allow(Devise::Encryptor).to receive(:digest).and_call_original
+
+      call(email: "alice@example.com", password: "guess")
+
+      expect(Devise::Encryptor).to have_received(:digest).once
+    end
+
+    it "pays one BCrypt digest when the tenant has authentication disabled" do
+      FeatureModules::CustomerAssignment.where(customer: customer, feature_module: auth_module).delete_all
+      allow(Devise::Encryptor).to receive(:digest).and_call_original
+
+      call(email: "alice@example.com", password: "password123")
+
+      expect(Devise::Encryptor).to have_received(:digest).once
+    end
+
+    it "does not hash twice when the real password comparison ran" do
+      allow(Devise::Encryptor).to receive(:digest).and_call_original
+      allow(Devise::Encryptor).to receive(:compare).and_call_original
+
+      call(email: "alice@example.com", password: "wrong")
+
+      expect(Devise::Encryptor).to have_received(:compare).once
+      expect(Devise::Encryptor).not_to have_received(:digest)
+    end
+  end
+
   it "returns :authenticated for a valid user without MFA" do
     result = call(email: "alice@example.com", password: "password123")
     expect(result.success?).to be(true)

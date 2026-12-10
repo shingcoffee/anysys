@@ -276,12 +276,48 @@ RSpec.describe Payments::Gateways::Paypal do
       stub_request(:get, "#{sandbox_base}/v2/checkout/orders/ORDER-Q1")
         .to_return(status: 200, body: {
           status: "COMPLETED",
-          purchase_units: [{ payments: { captures: [{ id: "CAPTURE-1" }] } }]
+          purchase_units: [{ payments: { captures: [{ id: "CAPTURE-1", status: "COMPLETED" }] } }]
         }.to_json)
 
       res = gw.query(payment: payment)
       expect(res[:status]).to eq(:succeeded)
       expect(res[:psp_transaction_id]).to eq("CAPTURE-1")
+    end
+
+    { "PENDING" => :pending, "DECLINED" => :failed, "FAILED" => :failed, nil => :pending }.each do |capture_status, expected|
+      it "maps a COMPLETED order whose capture is #{capture_status.inspect} to #{expected.inspect} (A21)" do
+        stub_request(:get, "#{sandbox_base}/v2/checkout/orders/ORDER-Q1")
+          .to_return(status: 200, body: {
+            status: "COMPLETED",
+            purchase_units: [{ payments: { captures: [{ id: "CAPTURE-1", status: capture_status,
+                                                        amount: { value: "1.00", currency_code: "USD" },
+                                                        create_time: "2026-10-10T15:30:00Z" }.compact] } }]
+          }.to_json)
+
+        res = gw.query(payment: payment)
+        expect(res[:status]).to eq(expected)
+        expect(res[:settled_at]).to be_nil
+      end
+    end
+
+    it "does not succeed a COMPLETED order that carries no capture (A21)" do
+      stub_request(:get, "#{sandbox_base}/v2/checkout/orders/ORDER-Q1")
+        .to_return(status: 200, body: { status: "COMPLETED", purchase_units: [{}] }.to_json)
+
+      expect(gw.query(payment: payment)[:status]).to eq(:pending)
+    end
+
+    it "keeps a server-side capture of an APPROVED order pending while the capture itself is PENDING (A21)" do
+      stub_request(:get, "#{sandbox_base}/v2/checkout/orders/ORDER-Q1")
+        .to_return(status: 200, body: { status: "APPROVED" }.to_json)
+      stub_request(:post, "#{sandbox_base}/v2/checkout/orders/ORDER-Q1/capture")
+        .to_return(status: 201, body: {
+          status: "COMPLETED",
+          purchase_units: [{ payments: { captures: [{ id: "CAPTURE-HELD", status: "PENDING",
+                                                      amount: { value: "1.00", currency_code: "USD" } }] } }]
+        }.to_json)
+
+      expect(gw.query(payment: payment)[:status]).to eq(:pending)
     end
 
     it "captures an APPROVED order server-side and returns :succeeded on COMPLETED capture" do
@@ -291,7 +327,7 @@ RSpec.describe Payments::Gateways::Paypal do
       stub_request(:post, "#{sandbox_base}/v2/checkout/orders/ORDER-Q1/capture")
         .to_return(status: 201, body: {
           status: "COMPLETED",
-          purchase_units: [{ payments: { captures: [{ id: "CAPTURE-APPROVED" }] } }]
+          purchase_units: [{ payments: { captures: [{ id: "CAPTURE-APPROVED", status: "COMPLETED" }] } }]
         }.to_json)
 
       res = gw.query(payment: payment)
@@ -311,7 +347,7 @@ RSpec.describe Payments::Gateways::Paypal do
         .with { |req| captured = req; true }
         .to_return(status: 201, body: {
           status: "COMPLETED",
-          purchase_units: [{ payments: { captures: [{ id: "CAPTURE-APPROVED" }] } }]
+          purchase_units: [{ payments: { captures: [{ id: "CAPTURE-APPROVED", status: "COMPLETED" }] } }]
         }.to_json)
 
       gw.query(payment: capture_payment)
@@ -353,7 +389,7 @@ RSpec.describe Payments::Gateways::Paypal do
                                      prepay_payload: { "paypal_order_id" => "ORDER-CORRECT" })
       stub_request(:get, "#{sandbox_base}/v2/checkout/orders/ORDER-CORRECT")
         .to_return(status: 200, body: { status: "COMPLETED",
-                                        purchase_units: [{ payments: { captures: [{ id: "CAP-ALREADY-STORED" }] } }] }.to_json)
+                                        purchase_units: [{ payments: { captures: [{ id: "CAP-ALREADY-STORED", status: "COMPLETED" }] } }] }.to_json)
 
       res = gw.query(payment: paid_payment)
       expect(res[:status]).to eq(:succeeded)
@@ -378,7 +414,7 @@ RSpec.describe Payments::Gateways::Paypal do
       stub_request(:get, "#{sandbox_base}/v2/checkout/orders/ORDER-Q1").to_return(status: 200, body: {
         status: "COMPLETED", purchase_units: [{
           amount: { value: "99.00", currency_code: "USD" },
-          payments: { captures: [{ id: "CAP-NATIVE", amount: { value: "1000", currency_code: "JPY" },
+          payments: { captures: [{ id: "CAP-NATIVE", status: "COMPLETED", amount: { value: "1000", currency_code: "JPY" },
                                   create_time: "2026-10-10T15:30:00Z" }] }
         }]
       }.to_json)
@@ -392,7 +428,24 @@ RSpec.describe Payments::Gateways::Paypal do
     let(:payment) do
       instance_double(Payments::Payment, psp_transaction_id: "CAPTURE-R1", payment_order: order)
     end
-    let(:refund_obj) { instance_double("Payments::Refund", amount: 5.00, out_refund_no: "rf-pp-1") }
+    let(:refund_obj) { instance_double("Payments::Refund", amount: 5.00, out_refund_no: "rf-pp-1", psp_refund_id: nil) }
+
+    context "when the PSP refund id is already recorded" do
+      let(:refund_obj) { instance_double("Payments::Refund", amount: 5.00, out_refund_no: "rf-pp-1", psp_refund_id: "REFUND-KNOWN") }
+
+      { "COMPLETED" => :succeeded, "PENDING" => :processing, "CANCELLED" => :failed, "FAILED" => :failed }.each do |remote, local|
+        it "reconciles a #{remote} refund by query instead of issuing another refund" do
+          lookup = stub_request(:get, "#{sandbox_base}/v2/payments/refunds/REFUND-KNOWN")
+            .to_return(status: 200, body: { id: "REFUND-KNOWN", status: remote }.to_json)
+
+          res = gw.refund(payment: payment, refund: refund_obj)
+
+          expect(res).to include(psp_refund_id: "REFUND-KNOWN", status: local)
+          expect(lookup).to have_been_requested.once
+          expect(a_request(:post, %r{/v2/payments/captures/})).not_to have_been_made
+        end
+      end
+    end
 
     it "posts to the captures refund endpoint and returns psp_refund_id" do
       stub_request(:post, "#{sandbox_base}/v2/payments/captures/CAPTURE-R1/refund")

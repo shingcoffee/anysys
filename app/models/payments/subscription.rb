@@ -43,6 +43,16 @@ module Payments
       end
     end
 
+    # Call inside the transaction that commits a period's charge attempt. It
+    # takes the same row lock as mark_cancelled!, so an attempt is committed
+    # either before a cancellation or not at all.
+    def assert_chargeable!
+      reload(lock: true)
+      return if managed_by == "payments" && status == "active"
+
+      raise Payments::Errors::SubscriptionInactive, "subscription #{id} is #{status}"
+    end
+
     # Dunning: taken out of the active/due population when a recurring charge
     # cannot proceed (issuer demands interactive auth, or the vaulted card is no
     # longer chargeable). A paused subscription is not selected by #due_now, so it

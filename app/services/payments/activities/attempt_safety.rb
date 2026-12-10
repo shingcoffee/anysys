@@ -6,6 +6,9 @@ module Payments
       # Stripe retains keys for at least 24 hours. Leave an hour for transport
       # and worker scheduling; never reset this clock when retrying an attempt.
       STRIPE_REPLAY_WINDOW = 23.hours
+      # PayPal retains a refund's PayPal-Request-Id for 45 days; keep a day spare.
+      PAYPAL_REFUND_REPLAY_WINDOW = 44.days
+      REFUND_REPLAY_WINDOWS = { "stripe" => STRIPE_REPLAY_WINDOW, "paypal" => PAYPAL_REFUND_REPLAY_WINDOW }.freeze
 
       def self.definitive_rejection?(error)
         return false if error.respond_to?(:uncertain?) && error.uncertain?
@@ -38,8 +41,13 @@ module Payments
         raise Payments::Errors::OrderInFlight, "payment attempt requires reconciliation before another write"
       end
 
+      def self.refund_expired?(refund)
+        window = REFUND_REPLAY_WINDOWS[refund.payment.provider]
+        window.present? && refund.created_at <= window.ago
+      end
+
       def self.guard_refund!(refund)
-        return unless expired?(refund, provider: refund.payment.provider)
+        return unless refund_expired?(refund)
 
         refund.with_lock do
           return if refund.status == "succeeded"

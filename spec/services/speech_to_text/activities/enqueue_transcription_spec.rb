@@ -99,6 +99,31 @@ RSpec.describe SpeechToText::Activities::EnqueueTranscription do
     expect(SpeechToText::Clip.count).to eq(0)
   end
 
+  describe "admission before decoding" do
+    before { allow(SpeechToText::AudioProbe).to receive(:call).and_call_original }
+
+    it "does not decode audio when the module is disabled" do
+      fm = FeatureModules::Module.find_by!(key: "ai_assistant")
+      FeatureModules::CustomerAssignment.where(customer: customer, feature_module: fm).delete_all
+      expect(enqueue.http_status).to eq(403)
+      expect(SpeechToText::AudioProbe).not_to have_received(:call)
+    end
+
+    it "does not decode audio when no transcribe assignee is configured" do
+      AiAssistant::ProviderSettings.update_all(transcribe_active: false)
+      expect(enqueue.http_status).to eq(403)
+      expect(SpeechToText::AudioProbe).not_to have_received(:call)
+    end
+
+    it "does not decode audio once the allowance is spent" do
+      AiAssistant::Limits::BURST.limit.times { expect(enqueue.http_status).to eq(202) }
+      expect(SpeechToText::AudioProbe).to have_received(:call).exactly(AiAssistant::Limits::BURST.limit).times
+
+      expect(enqueue.http_status).to eq(429)
+      expect(SpeechToText::AudioProbe).to have_received(:call).exactly(AiAssistant::Limits::BURST.limit).times
+    end
+  end
+
   it "enqueues when only a transcribe assignee is configured" do
     AiAssistant::ProviderSettings.update_all(generation_active: false)
     expect(enqueue.http_status).to eq(202)

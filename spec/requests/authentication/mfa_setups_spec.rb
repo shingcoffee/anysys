@@ -103,7 +103,7 @@ RSpec.describe "Authentication::MfaSetups", type: :request do
     end
 
     it "shows the throttled flash instead of invalid-code after too many attempts" do
-      throttle = instance_double(Authentication::Throttle, exceeded?: true)
+      throttle = instance_double(Authentication::Throttle, admit!: false)
       allow(Authentication::Throttle).to receive(:new).and_return(throttle)
 
       post mfa_setup_path(customer.id), params: { otp_code: ROTP::TOTP.new(user.otp_secret).now }

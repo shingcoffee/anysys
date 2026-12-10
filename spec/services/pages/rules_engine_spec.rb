@@ -372,6 +372,18 @@ RSpec.describe Pages::RulesEngine do
         expect(hidden).to include("target_field")
       end
 
+      it "treats a catastrophically backtracking pattern as a non-match within its deadline" do
+        hidden = nil
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        Timeout.timeout(5) do
+          hidden = build_and_check("matches_regex", "code", "\\A(a+)+\\1\\z", { "code" => "#{'a' * 32}b" })
+        end
+        elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+        expect(hidden).to include("target_field")
+        expect(elapsed).to be < 1
+      end
+
       it "returns false for an unknown operator (else branch, line 211)" do
         hidden = build_and_check("unknown_op", "field", "val", { "field" => "val" })
         expect(hidden).to include("target_field")

@@ -21,9 +21,13 @@ module PageLaunchLifecycle
 
   # Attempt to launch the page.  Raises ActiveRecord::RecordInvalid when there
   # are blocking errors (e.g. missing entity, no fields, orphaned rule refs).
+  # The checks run on the definition committed when the lock is taken, not on
+  # what this object loaded earlier.
   def launch!
     Customer.transaction do
       Customer.lock.find(customer_id || Authentication::User::PLATFORM_CUSTOMER_ID)
+      reload(lock: true)
+      @entity = @field_ids_set = nil
       errs = launch_errors
       if errs.any?
         raise ActiveRecord::RecordInvalid.new(self).tap { errors.add(:base, errs.join("; ")) }

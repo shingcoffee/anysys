@@ -15,7 +15,7 @@ module Payments
     # MerchantAccount PEM keys. Transport goes through OutboundHttp (Faraday).
     class Alipay < Base
       GATEWAY = "https://openapi.alipay.com/gateway.do"
-      BILLING_SANDBOX_GATEWAY = "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
+      SANDBOX_GATEWAY = "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
 
       # Alipay validates the `timestamp` request param against Beijing time —
       # signing with the server's local zone drifts up to a day near midnight.
@@ -39,6 +39,8 @@ module Payments
         # Alipay implements one-time charge, agreement (CYCLE_PAY) recurring,
         # refunds, downloadable settlement bills, and async notifications.
         def capabilities = %i[one_time recurring billing_agreements refunds reconciliation webhooks]
+
+        def settlement_timezone = TIMEZONE
 
         def jsapi_user_agent_pattern = /AlipayClient/i
 
@@ -71,7 +73,7 @@ module Payments
         { prepay_payload: prepay }
       end
 
-      def query(payment:, gateway: GATEWAY)
+      def query(payment:, gateway: endpoint)
         data = call_api("alipay.trade.query", { out_trade_no: payment.out_trade_no }, gateway: gateway)
         currency = reported_currency(data["trans_currency"].presence || "CNY")
         { status: map_status(data["trade_status"]), psp_transaction_id: data["trade_no"], raw: data,
@@ -79,7 +81,7 @@ module Payments
           settled_at: reported_time(data["send_pay_date"], zone: Time.find_zone(TIMEZONE)) }
       end
 
-      def refund(payment:, refund:, gateway: GATEWAY)
+      def refund(payment:, refund:, gateway: endpoint)
         data = call_api("alipay.trade.refund", {
           out_trade_no: payment.out_trade_no,
           out_request_no: refund.out_refund_no,
@@ -89,7 +91,7 @@ module Payments
         { psp_refund_id: data["trade_no"], status: :succeeded, raw: data }
       end
 
-      def close(payment:, gateway: GATEWAY)
+      def close(payment:, gateway: endpoint)
         call_api("alipay.trade.close", { out_trade_no: payment.out_trade_no }, gateway: gateway)
         { status: :closed }
       end
@@ -107,9 +109,8 @@ module Payments
       end
 
       def cancel_subscription(subscription:)
-        mode = subscription.metadata.fetch("billing_authorization_context", {}).fetch("mode", account.mode) if subscription.billing_owned?
-        target = subscription.billing_owned? ? billing_gateway(mode: mode) : GATEWAY
-        call_api("alipay.user.agreement.unsign", { agreement_no: subscription.psp_agreement_id }, gateway: target)
+        mode = subscription.billing_owned? ? subscription.metadata.fetch("billing_authorization_context", {}).fetch("mode", account.mode) : account.mode
+        call_api("alipay.user.agreement.unsign", { agreement_no: subscription.psp_agreement_id }, gateway: endpoint(mode: mode))
         { status: :cancelled }
       end
 
@@ -126,7 +127,7 @@ module Payments
             execute_time: subscription.created_at.in_time_zone(TIMEZONE).strftime("%Y-%m-%d"),
             single_amount: Payments::Money.new(subscription.amount, "CNY").decimal_string } }
         fields = signed_params("alipay.user.agreement.page.sign", biz, extra: { return_url: return_url })
-        { action: { kind: :provider_form, action_url: billing_gateway, method: "post", fields: fields } }
+        { action: { kind: :provider_form, action_url: endpoint, method: "post", fields: fields } }
       end
 
       def query_agreement(subscription:)
@@ -137,19 +138,19 @@ module Payments
           biz[:external_agreement_no] = subscription.external_ref
         end
         mode = subscription.metadata.fetch("billing_authorization_context", {}).fetch("mode", account.mode)
-        call_api("alipay.user.agreement.query", biz, gateway: billing_gateway(mode: mode))
+        call_api("alipay.user.agreement.query", biz, gateway: endpoint(mode: mode))
       end
 
       def billing_query(payment:)
-        query(payment: payment, gateway: billing_gateway(mode: payment.attempt_context.fetch("mode")))
+        query(payment: payment, gateway: endpoint(mode: payment.attempt_context.fetch("mode")))
       end
 
       def billing_refund(payment:, refund:)
-        refund(payment: payment, refund: refund, gateway: billing_gateway(mode: payment.attempt_context.fetch("mode")))
+        refund(payment: payment, refund: refund, gateway: endpoint(mode: payment.attempt_context.fetch("mode")))
       end
 
       def billing_close(payment:)
-        close(payment: payment, gateway: billing_gateway(mode: payment.attempt_context.fetch("mode")))
+        close(payment: payment, gateway: endpoint(mode: payment.attempt_context.fetch("mode")))
       end
 
       def charge_subscription(subscription:, payment:)
@@ -159,7 +160,7 @@ module Payments
           subject: subscription.plan_name,
           agreement_params: { agreement_no: subscription.psp_agreement_id }
         }
-        data = call_api("alipay.trade.pay", biz, gateway: subscription.billing_owned? ? billing_gateway : GATEWAY)
+        data = call_api("alipay.trade.pay", biz)
         { psp_transaction_id: data["trade_no"], raw: data }
       end
 
@@ -220,11 +221,11 @@ module Payments
         end
       end
 
-      def billing_gateway(mode: account.mode)
-        mode == "sandbox" ? BILLING_SANDBOX_GATEWAY : GATEWAY
+      def endpoint(mode: account.mode)
+        mode == "sandbox" ? SANDBOX_GATEWAY : GATEWAY
       end
 
-      def call_api(method, biz_content, gateway: GATEWAY)
+      def call_api(method, biz_content, gateway: endpoint)
         response = post_json(gateway,
                              body: URI.encode_www_form(signed_params(method, biz_content)),
                              headers: { "Content-Type" => "application/x-www-form-urlencoded" })
@@ -273,7 +274,7 @@ module Payments
           biz.merge(product_code: "QUICK_WAP_WAY"),
           extra: { return_url: result_url(payment) }
         )
-        "#{GATEWAY}?#{URI.encode_www_form(params)}"
+        "#{endpoint}?#{URI.encode_www_form(params)}"
       end
 
       def map_status(s)

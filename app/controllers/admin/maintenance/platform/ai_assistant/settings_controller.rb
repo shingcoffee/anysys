@@ -27,6 +27,7 @@ module Platform
           redirect_to settings_path(@provider_key),
                       notice: I18n.t("ai_assistant.platform_settings.flash.updated")
         else
+          @settings = result.model
           @errors = result.errors
           render :edit, status: :unprocessable_entity
         end

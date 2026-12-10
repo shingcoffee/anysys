@@ -114,6 +114,17 @@ RSpec.describe Emails::TemplateToken, type: :model do
       expect(token.errors[:entity_id]).to be_present
     end
 
+    it "rejects another tenant's entity identically whether or not the guessed attribute exists" do
+      foreign = create(:entity, :with_name_status_schema, customer: create(:customer))
+      errors = %w[name missing_guess].map do |slug|
+        token = build(:email_template_token, customer: customer, entity: foreign, attribute_slug: slug)
+        expect(token).not_to be_valid
+        token.errors.to_hash
+      end
+
+      expect(errors.uniq).to eq([{ entity_id: [I18n.t("email.template_tokens.errors.entity_not_accessible")] }])
+    end
+
     it "rejects a nonblank entity ID that does not exist" do
       token = build(:email_template_token, customer: customer)
       token.entity_id = Entity.maximum(:id).to_i + 1

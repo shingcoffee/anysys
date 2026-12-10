@@ -154,7 +154,7 @@ RSpec.describe FlowchartRuntime::Registration do
     member = create(:user, :member, customer: customer, email: "member@example.com")
     expect(Authentication::IssueSignInLink).to receive(:call).with(email: member.email)
 
-    ctx = base_ctx(identity: identity.merge("email" => "member@example.com"))
+    ctx = base_ctx(identity: identity.merge("email" => "member@example.com"), journey_continuation: continuation)
     users = Authentication::User.count
     entries = EntityEntry.count
     result = nil
@@ -172,6 +172,23 @@ RSpec.describe FlowchartRuntime::Registration do
       continuation: continuation
     )
     expect(ctx[:submission_outcome]).to eq("preset" => "registration_pending")
+  end
+
+  # Anyone can type a member's address into a public form; a continuation
+  # they posted must not decide where that member's next sign-in lands.
+  it "parks only the journey's finish target, never a posted continuation, for an existing member" do
+    enable_signup!
+    member = create(:user, :member, customer: customer, email: "member@example.com")
+    allow(Authentication::IssueSignInLink).to receive(:call)
+
+    run(base_ctx(identity: identity.merge("email" => member.email)))
+    expect(People::PendingClaim.find_by!(user_id: member.id).continuation).to be_nil
+
+    journey_target = { "action_key" => "member_new_note", "prefill" => {} }
+    run(base_ctx(identity: identity.merge("email" => member.email), journey_continuation: journey_target))
+    expect(People::PendingClaim.find_by!(user_id: member.id).continuation).to eq(journey_target)
+  ensure
+    Authentication::Throttle.reset_store!
   end
 
   it "flags the record for discard when the email already belongs to a member" do
@@ -258,7 +275,7 @@ RSpec.describe FlowchartRuntime::Registration do
 
     throttled = base_ctx(
       identity: identity.merge("email" => member.email),
-      continuation: { "action_key" => "donate", "prefill" => {} }
+      journey_continuation: { "action_key" => "donate", "prefill" => {} }
     )
     run(throttled)
     expect(People::PendingClaim.find_by!(user_id: member.id)).to have_attributes(

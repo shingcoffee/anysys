@@ -10,6 +10,8 @@ module Emails
     EDITOR_TYPES = %w[rich_text code].freeze
     STATUSES     = %w[draft active retired].freeze
 
+    class ContentLocked < StandardError; end
+
     has_rich_text :body
 
     has_many :email_messages, dependent: :restrict_with_exception,
@@ -115,14 +117,21 @@ module Emails
 
     # Both head-switch paths must commit the head, scalar columns and ActionText
     # together. The shared Versionable hook also keeps reads in sync with head.
+    # They write past validations, so the send lock is enforced here as well.
     def restore_as_new!(version)
       version = current_line_versions.find(version.id)
-      transaction { super(version) }
+      transaction do
+        ensure_content_unlocked!
+        super(version)
+      end
     end
 
     def set_current_version!(version)
       version = current_line_versions.find(version.id)
-      transaction { super(version) }
+      transaction do
+        ensure_content_unlocked!
+        super(version)
+      end
     end
 
     def reload_definition_from_head!
@@ -131,6 +140,12 @@ module Emails
     end
 
     private
+
+    def ensure_content_unlocked!
+      return unless in_use_by_non_terminal_send_activity?
+
+      raise ContentLocked, I18n.t("admin_modules.emails.templates.errors.content_locked")
+    end
 
     # Bypass Template's autocommit when applying an existing snapshot. Assigning
     # through `self.body=` on an unchanged persisted template can autosave the

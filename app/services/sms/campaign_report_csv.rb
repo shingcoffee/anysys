@@ -17,20 +17,11 @@ module Sms
                         recipient.phone_e164, recipient.status, recipient.skip_reason, recipient.message_id, message&.status,
                         message&.dispatch_started_at, message&.sent_at, message&.delivered_at, message&.expires_at,
                         message&.failure_code, message&.metadata&.[]("provider_segments")]
-              output << CSV.generate_line(values.map { |value| safe_cell(value) })
+              output << CSV.generate_line(values.map { |value| CsvCell.safe(value) })
             end
           end
         end
       end
     end
-
-    def self.safe_cell(value)
-      return value.iso8601 if value.respond_to?(:iso8601)
-      return value if value.is_a?(Numeric) || value.nil?
-
-      text = value.to_s
-      text.match?(/\A[\s\uFEFF]*[=+\-@]|\A[\t\r\n]/) ? "'#{text}" : text
-    end
-    private_class_method :safe_cell
   end
 end

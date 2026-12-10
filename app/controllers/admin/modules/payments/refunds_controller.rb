@@ -18,11 +18,18 @@ module Admin
 
         def create
           payment = ::Payments::Payment.for_current_customer.commerce.find(params[:transaction_id])
+          request_token = params[:request_token]
+          unless request_token.is_a?(String) && request_token.present?
+            return redirect_to admin_modules_payments_transactions_path(current_customer_id),
+                               alert: t("comp_payments.flash.refund_failed")
+          end
+
           refund = ::Payments::Activities::Refund.call(
             customer: current_customer,
             payment: payment,
             amount: params[:amount],
-            reason: params[:reason]
+            reason: params[:reason],
+            request_token: request_token
           )
           redirect_to admin_modules_payments_transactions_path(current_customer_id),
                       **refund_outcome_flash(refund)

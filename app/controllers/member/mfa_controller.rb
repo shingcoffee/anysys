@@ -16,6 +16,19 @@ module Member
       request.post? ? enable_mfa : render_enrollment
     end
 
+    # Cancel on the setup page. A pending secret alone already obliges
+    # enrolment (MfaObligation), so leaving without clearing it would send
+    # the member straight back here. An enforced second factor is untouched:
+    # turning that off takes a code (#destroy).
+    def abort_setup
+      if current_user.mfa_configured? && !current_user.mfa_required?
+        Authentication::MutationAudit.mfa(user: current_user, request: request,
+                                          actor: current_user, source: "self_service") { current_user.disable_mfa! }
+      end
+
+      redirect_to security_path
+    end
+
     def destroy
       result = Authentication::MutationAudit.mfa(user: current_user, request: request,
                                                 actor: current_user, source: "self_service") do

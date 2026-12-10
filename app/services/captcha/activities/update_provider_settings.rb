@@ -29,8 +29,22 @@ module Captcha
           Result.new(success?: true, model: settings, errors: [])
         else
           errors = contract.errors.full_messages + settings.errors.full_messages
-          Result.new(success?: false, model: settings, errors: errors.uniq)
+          Result.new(success?: false, model: with_persisted_secrets(settings), errors: errors.uniq)
         end
+      end
+
+      # The failed model is re-rendered: keep submitted plain values, but report
+      # secrets as stored so an unsaved secret never shows as "saved".
+      def self.with_persisted_secrets(settings)
+        settings.restore_attributes(%w[access_key_secret])
+        stored = settings.class.new(config: settings.attribute_in_database(:config)).config_json
+        config = settings.config_json.dup
+        settings.provider_class.config_fields.select { |field| field[:type] == :password }.each do |field|
+          name = field[:name].to_s
+          stored.key?(name) ? config[name] = stored[name] : config.delete(name)
+        end
+        settings.config = config.to_json
+        settings
       end
 
       def self.active_only?(h, settings)
@@ -48,15 +62,18 @@ module Captcha
           begin
             Captcha::Providers.for(key)
           rescue ArgumentError
-            return Result.new(
-              success?: false,
-              model: settings,
-              errors: [ I18n.t("captcha.platform_settings.errors.unknown_provider") ]
-            )
+            return failure(settings, "unknown_provider")
           end
-          Captcha::ProviderSettings.for_provider(key).activate!
+          target = Captcha::ProviderSettings.for_provider(key)
+          return failure(settings, "provider_not_configured") unless target.configured?
+
+          target.activate!
         end
         Result.new(success?: true, model: settings.reload, errors: [])
+      end
+
+      def self.failure(settings, error_key)
+        Result.new(success?: false, model: settings, errors: [ I18n.t("captcha.platform_settings.errors.#{error_key}") ])
       end
 
       def self.persist!(settings, enabled)

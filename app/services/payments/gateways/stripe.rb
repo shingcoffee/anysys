@@ -323,6 +323,23 @@ module Payments
       def detach_token(payment_method:)
         stripe_call { client.v1.payment_methods.detach(payment_method.psp_payment_method_id) }
         { status: :removed }
+      rescue Payments::Errors::ApiError
+        raise unless token_detached?(payment_method.psp_payment_method_id)
+        { status: :removed }
+      end
+
+      REUSABLE_SETUP_INTENT_STATUSES = %w[requires_payment_method requires_confirmation requires_action].freeze
+
+      # The client_secret of an unconfirmed vault SetupIntent the browser can
+      # still confirm, or nil when it has moved on.
+      def resume_setup_intent(setup_intent_id:)
+        intent = stripe_call { as_hash(client.v1.setup_intents.retrieve(setup_intent_id)) }
+        intent["client_secret"] if REUSABLE_SETUP_INTENT_STATUSES.include?(intent["status"])
+      end
+
+      def cancel_setup_intent(setup_intent_id:)
+        stripe_call { client.v1.setup_intents.cancel(setup_intent_id) }
+        { status: :cancelled }
       end
 
       # Fetch a PaymentMethod object from Stripe and return card details.
@@ -507,6 +524,14 @@ module Payments
         # have succeeded even though this changed-parameter request was refused.
         [::Stripe::InvalidRequestError, ::Stripe::AuthenticationError,
          ::Stripe::PermissionError, ::Stripe::CardError].any? { |type| error.is_a?(type) }
+      end
+
+      # A refused detach is still a removal when the token is no longer
+      # attached to any Stripe customer, or Stripe no longer has it.
+      def token_detached?(psp_pm_id)
+        stripe_call { as_hash(client.v1.payment_methods.retrieve(psp_pm_id)) }["customer"].blank?
+      rescue Payments::Errors::ApiError => e
+        e.code.to_i == 404
       end
 
       def error_payload(error)

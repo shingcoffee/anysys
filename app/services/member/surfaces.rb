@@ -43,6 +43,13 @@ module Member
       def surfaces_in(source_key:, customer:)
         self.for(customer: customer).select { |e| e.source_key == source_key.to_sym }
       end
+
+      # Menu entries whose link opens path_seg (e.g. "pages/12").
+      def linking_to(path_seg, customer:)
+        self.for(customer: customer).select { |e|
+          e.descriptor.respond_to?(:path_seg) && e.descriptor.path_seg.to_s == path_seg
+        }
+      end
     end
   end
 end

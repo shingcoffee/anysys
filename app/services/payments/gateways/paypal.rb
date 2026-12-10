@@ -193,12 +193,11 @@ module Payments
 
         case order["status"]
         when "COMPLETED"
-          query_result(order, status: :succeeded)
+          query_result(order)
         when "APPROVED"
           # Server-side capture: APPROVED means the buyer authorised but capture
           # was not yet issued. We capture now so the cron loop can close the gap.
-          cap = api_post("/v2/checkout/orders/#{id}/capture", {}, request_id: "#{payment.out_trade_no}-capture")
-          query_result(cap, status: cap["status"] == "COMPLETED" ? :succeeded : :pending)
+          query_result(api_post("/v2/checkout/orders/#{id}/capture", {}, request_id: "#{payment.out_trade_no}-capture"))
         when "VOIDED"
           { status: :closed, psp_transaction_id: id, raw: order }
         else
@@ -206,8 +205,16 @@ module Payments
         end
       end
 
-      # Issue a partial or full refund against a captured PayPal payment.
+      REFUND_STATUSES = { "COMPLETED" => :succeeded, "CANCELLED" => :failed, "FAILED" => :failed }.freeze
+
+      # Issue a partial or full refund against a captured PayPal payment. A
+      # refund PayPal already acknowledged is read back, never issued again.
       def refund(payment:, refund:)
+        if refund.psp_refund_id.present?
+          res = api_get("/v2/payments/refunds/#{refund.psp_refund_id}")
+          return { psp_refund_id: res["id"], status: REFUND_STATUSES.fetch(res["status"], :processing), raw: res }
+        end
+
         currency = payment.payment_order.currency
         res = api_post("/v2/payments/captures/#{payment.psp_transaction_id}/refund", {
           amount: {
@@ -340,8 +347,14 @@ module Payments
         get_json("#{base_url}#{path}", headers: bearer_headers)
       end
 
-      def query_result(order, status:)
+      # An order is COMPLETED once capture was attempted; only the capture's own
+      # status says whether funds moved.
+      # https://developer.paypal.com/docs/api/orders/v2/#orders_capture
+      CAPTURE_STATUSES = { "COMPLETED" => :succeeded, "DECLINED" => :failed, "FAILED" => :failed }.freeze
+
+      def query_result(order)
         capture = order.dig("purchase_units", 0, "payments", "captures", 0) || {}
+        status = order["status"] == "COMPLETED" ? CAPTURE_STATUSES.fetch(capture["status"], :pending) : :pending
         amount = capture["amount"] || {}
         currency = reported_currency(amount["currency_code"])
         { status: status, psp_transaction_id: capture["id"], raw: order,

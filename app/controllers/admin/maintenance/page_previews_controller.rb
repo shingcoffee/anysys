@@ -29,7 +29,7 @@ module Admin
               @page    = build_preview_page(params[:page][:configuration])
               @content = PageContentGenerator.new(@page).generate
             else
-              @content = @page.content.presence || @page.generate_content
+              @content = readable_page_content(@page)
             end
             render template: "admin/maintenance/pages/preview", layout: "preview"
           end
@@ -37,7 +37,7 @@ module Admin
             content = if params.dig(:page, :configuration).present?
                         PageContentGenerator.new(build_preview_page(params[:page][:configuration])).generate
             else
-                        @page.content.presence || @page.generate_content
+                        readable_page_content(@page)
             end
             render json: { content: content }
           end

@@ -14,37 +14,43 @@ RSpec.describe Authentication::Throttle do
     end
   end
 
-  describe "#record_failure" do
-    it "increments the failure count" do
-      expect { throttle.record_failure }.to change { throttle.count }.from(0).to(1)
+  # #admit! is for the failure-only MFA callers. Admission is the atomic
+  # increment itself, so concurrent guesses cannot all pass an under-limit
+  # read before any of them is recorded; a correct guess then #clear's.
+  describe "#admit!" do
+    it "reserves the slot it admits" do
+      expect { throttle.admit! }.to change { throttle.count }.from(0).to(1)
     end
 
-    it "accumulates across repeated calls" do
-      3.times { throttle.record_failure }
-      expect(throttle.count).to eq(3)
-    end
-  end
-
-  describe "#exceeded?" do
-    it "is false while under the limit" do
-      2.times { throttle.record_failure }
-      expect(throttle.exceeded?).to be false
+    it "admits exactly `limit` attempts per window" do
+      expect(Array.new(3) { throttle.admit! }).to all(be true)
+      expect(throttle.admit!).to be false
     end
 
-    it "is true once the count reaches the limit" do
-      3.times { throttle.record_failure }
-      expect(throttle.exceeded?).to be true
+    it "admits again once a correct guess clears the bucket" do
+      2.times { throttle.admit! }
+      throttle.clear
+      expect(Array.new(3) { throttle.admit! }).to all(be true)
     end
 
-    it "is true when the count is beyond the limit" do
-      4.times { throttle.record_failure }
-      expect(throttle.exceeded?).to be true
+    it "admits no more than `limit` concurrent callers" do
+      described_class.store = ActiveSupport::Cache::MemoryStore.new
+      gate = Queue.new
+      threads = Array.new(12) do
+        Thread.new do
+          gate.pop
+          described_class.new(key: "test:race", limit: 3, period: 15.minutes).admit!
+        end
+      end
+      12.times { gate << true }
+
+      expect(threads.map(&:value).count(true)).to eq(3)
     end
   end
 
   # #hit! is for the count-every-attempt callers (sign-in, password reset,
   # email flood). It increments and compares in one step, because the
-  # #exceeded?-then-#record_failure pair those callers used to run is not safe
+  # check-then-record pair those callers used to run is not safe
   # under concurrency: N simultaneous requests all read the same under-limit
   # count and all pass, so the effective cap scaled with the attacker's
   # concurrency rather than holding at `limit`.
@@ -99,40 +105,40 @@ RSpec.describe Authentication::Throttle do
       user  = create(:user)
       other = create(:user)
 
-      described_class::MFA_LIMIT.times { described_class.mfa(user).record_failure }
+      described_class::MFA_LIMIT.times { described_class.mfa(user).admit! }
 
-      expect(described_class.mfa(user).exceeded?).to be true
-      expect(described_class.mfa(other).exceeded?).to be false
+      expect(described_class.mfa(user).admit!).to be false
+      expect(described_class.mfa(other).admit!).to be true
     end
 
     it "returns an equivalent bucket for repeated calls with the same user" do
       user = create(:user)
-      described_class.mfa(user).record_failure
+      described_class.mfa(user).admit!
       expect(described_class.mfa(user).count).to eq(1)
     end
   end
 
   describe "#clear" do
     it "resets the count back to zero" do
-      3.times { throttle.record_failure }
+      3.times { throttle.admit! }
       throttle.clear
       expect(throttle.count).to eq(0)
-      expect(throttle.exceeded?).to be false
+      expect(throttle.admit!).to be true
     end
   end
 
   describe "key isolation" do
     it "does not share counts across different keys" do
       other = described_class.new(key: "test:2", limit: 3, period: 15.minutes)
-      3.times { throttle.record_failure }
+      3.times { throttle.admit! }
       expect(other.count).to eq(0)
-      expect(other.exceeded?).to be false
+      expect(other.admit!).to be true
     end
   end
 
   describe "expiry" do
     it "resets the count after the period elapses" do
-      throttle.record_failure
+      throttle.admit!
       travel_to(20.minutes.from_now) do
         expect(throttle.count).to eq(0)
       end

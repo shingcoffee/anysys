@@ -33,6 +33,16 @@ zh-CN:
         updated_versioned: 生成器更新成功（v%{version}）
         updated: 生成器更新成功
         deleted: 生成器删除成功
+        reloading_disabled: "代码重载已关闭（如生产环境），无法在此修改生成器。请修改源码后重新部署。"
+        load_failed: "生成器加载失败，已保留原版本：%{error}"
+        unsupported_element_type: "不支持元素类型“%{type}”。支持的类型：%{types}"
+        validator:
+          syntax_error: "语法错误：%{message}"
+          base_class_required: "必须继承 CodeGenerators::BaseGenerator"
+          generate_body_required: "缺少必需方法：generate_body"
+          config_validation_required: "缺少配置校验：请定义 validate_config 或 config_schema 块"
+          metadata_block_required: "缺少 generator_metadata 块"
+          metadata_field_required: "缺少元数据：%{field}"
       customer_contexts:
         now_acting_as: 正在以 %{name} 的身份操作
         returned_to_platform: 已返回平台上下文
@@ -221,6 +231,12 @@ zh-CN:
           dkim_key_keep_hint: 留空以保留现有加密值。
           dkim_private_key_label: DKIM 私钥 (PEM)
           dns_txt_hint: DNS TXT 记录（添加到您的 DNS 服务商）
+          host_placeholder: "smtp.example.com"
+          port_placeholder: "587"
+          domain_placeholder: "example.com"
+          dkim_selector_placeholder: "mail"
+          dkim_private_key_placeholder: "-----BEGIN RSA PRIVATE KEY-----\n..."
+          secret_kept_placeholder: "••••••••"
       platform_settings:
         title: "邮件 — 平台设置"
         page_description: "为每个环境选择当前投递服务商，仅在需要更换凭据时编辑对应服务商。"

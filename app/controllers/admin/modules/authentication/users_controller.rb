@@ -272,7 +272,7 @@ module Admin
       def role_assignable?(user, role_key)
         return true if role_key.blank?
         return false if role_key.to_s == "owner" && !user.eligible_for_owner_role?
-        return true if user.owner? && !current_user&.owner?
+        return false if user.owner? && !current_user&.owner?
 
         resolve_system_role(user, role_key).present?
       end

@@ -21,6 +21,30 @@ module Email
       SNS_HOST = /\Asns\.[a-zA-Z0-9\-]{3,}\.amazonaws\.com(\.cn)?\z/
       SNS_ENVELOPE_TYPES = %w[Notification SubscriptionConfirmation UnsubscribeConfirmation].freeze
 
+      # The SDK downloads with Net::HTTP defaults (60s, three attempts) and
+      # caches certificates per instance; these private hooks bound the fetch
+      # and share fetched certificates process-wide.
+      class SnsMessageVerifier < Aws::SNS::MessageVerifier
+        OPEN_TIMEOUT = 3
+        READ_TIMEOUT = 5
+        CERTIFICATES = ActiveSupport::Cache::MemoryStore.new(size: 1.megabyte, expires_in: 12.hours)
+
+        private
+
+        def pem(uri)
+          CERTIFICATES.fetch(uri.to_s) { download_pem(uri) }
+        end
+
+        def https_get(uri)
+          response = OutboundHttp.request(:get, uri.to_s, open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT)
+          raise VerificationError, "SNS certificate fetch failed with status #{response.status}" unless response.success?
+
+          response.body
+        rescue OutboundHttp::Error => e
+          raise VerificationError, e.message
+        end
+      end
+
       class << self
         def key                  = "ses"
         def default_display_name = "AWS SES"
@@ -63,17 +87,15 @@ module Email
           raise Email::Errors::SignatureInvalid, "unrecognized SNS type"
         end
         validate_sns_envelope!(payload)
-        unless sns_verifier.authentic?(raw)
-          raise Email::Errors::SignatureInvalid, "invalid SES SNS signature"
-        end
 
         expected_arn = credential.config_value(:sns_topic_arn).to_s
         if expected_arn.blank?
           raise Email::Errors::SignatureInvalid, "SNS topic ARN is not configured"
         end
-        return if payload["TopicArn"].to_s == expected_arn
+        raise Email::Errors::SignatureInvalid, "SNS topic mismatch" unless payload["TopicArn"].to_s == expected_arn
+        return if sns_verifier.authentic?(raw)
 
-        raise Email::Errors::SignatureInvalid, "SNS topic mismatch"
+        raise Email::Errors::SignatureInvalid, "invalid SES SNS signature"
       rescue Aws::SNS::MessageVerifier::VerificationError, URI::InvalidURIError,
              OpenSSL::X509::CertificateError, OpenSSL::PKey::PKeyError, ArgumentError, TypeError
         raise Email::Errors::SignatureInvalid, "invalid SES SNS signature"
@@ -105,7 +127,7 @@ module Email
       end
 
       def sns_verifier
-        Aws::SNS::MessageVerifier.new
+        SnsMessageVerifier.new
       end
 
       def send_email_params(message)

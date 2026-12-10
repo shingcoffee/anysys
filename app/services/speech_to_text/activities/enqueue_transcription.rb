@@ -62,14 +62,16 @@ module SpeechToText
         "speech_to_text.errors"
       end
 
-      # Length is checked before the module/provider/rate guards so an
+      # The cheap length checks run before the module/provider/rate guards so an
       # over-long clip always reports `too_long` to the widget.
       def activity_guard
         if resolved_destination == "assistant"
           return fail_result(404, [I18n.t("ai_assistant.errors.conversation_not_found")]) unless authorized_conversation
         end
-        return duration_failure if too_long?
+        duration_failure if too_long?
+      end
 
+      def admitted_guard
         AudioProbe.call(upload: upload, max_duration: tenant_max_duration)
         nil
       rescue AudioProbe::TooLong

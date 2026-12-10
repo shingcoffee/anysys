@@ -1,45 +1,51 @@
 # frozen_string_literal: true
 
+require "prism"
+
 module CodeGenerators
+  # Summarises the ctx keys a generated step body reads and writes. Literal
+  # `ctx[:key]` access comes from IoExtractor::BodyAnalyzer so the detail page,
+  # test runs and IO endpoints agree; `ctx.dig(:key, ...)` / `ctx.fetch(:key)`
+  # reads are added from the AST because BodyAnalyzer reports brackets only.
   class CodeIntrospector
-    OUTPUT_PATTERN = /ctx\[:(\w+)\]\s*=[^=]/
-    READ_BRACKET  = /ctx\[:(\w+)\](?!\s*=[^=])/
-    READ_DIG      = /ctx\.dig\(:(\w+)/
-    READ_FETCH    = /ctx\.fetch\(:(\w+)/
+    METHOD_READS = %i[dig fetch].freeze
 
     class << self
       def analyze(code_string)
-        return { inputs: [], outputs: [] } if code_string.to_s.strip.empty?
+        source = code_string.to_s
+        return { inputs: [], outputs: [] } if source.strip.empty?
 
-        cleaned = strip_non_code(code_string)
-
-        outputs = cleaned.scan(OUTPUT_PATTERN).flatten.uniq
-        all_reads = cleaned.scan(READ_BRACKET).flatten
-        all_reads += cleaned.scan(READ_DIG).flatten
-        all_reads += cleaned.scan(READ_FETCH).flatten
-        inputs = all_reads.uniq
-
-        inputs.reject! { |k| k.start_with?("_") }
-        outputs.reject! { |k| k.start_with?("_") }
-
-        pure_outputs = outputs - inputs
-        mixed = outputs & inputs
-        pure_inputs = inputs - outputs
-
+        ast = IoExtractor::BodyAnalyzer.call(source)
         {
-          inputs: (pure_inputs + mixed).uniq.sort,
-          outputs: (pure_outputs + mixed).uniq.sort
+          inputs: public_pins(ast[:reads].map { |read| read[:pin] } + method_reads(source)),
+          outputs: public_pins(ast[:writes].map { |write| write[:pin] })
         }
       end
 
       private
 
-      def strip_non_code(code)
-        result = code.gsub(/<<~\w+.*?^\s*\w+$/m, "")
-        result = result.gsub(/"(?:[^"\\]|\\.)*"/, '""')
-        result = result.gsub(/'(?:[^'\\]|\\.)*'/, "''")
-        result = result.gsub(/#.*$/, "")
-        result
+      def public_pins(pins)
+        pins.reject { |pin| pin.start_with?("_") }.uniq.sort
+      end
+
+      def method_reads(source)
+        parsed = Prism.parse(source)
+        return [] unless parsed.success?
+
+        pins = []
+        queue = [parsed.value]
+        while (node = queue.pop)
+          queue.concat(node.compact_child_nodes)
+          next unless node.is_a?(Prism::CallNode) && METHOD_READS.include?(node.name) && ctx_receiver?(node.receiver)
+
+          key = node.arguments&.arguments&.first
+          pins << key.unescaped if key.is_a?(Prism::SymbolNode)
+        end
+        pins
+      end
+
+      def ctx_receiver?(receiver)
+        receiver.is_a?(Prism::CallNode) && receiver.name == :ctx && receiver.receiver.nil? && receiver.arguments.nil?
       end
     end
   end

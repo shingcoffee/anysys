@@ -90,6 +90,10 @@ module FlowchartRuntime
     # An unconfirmed member's own confirmation is still pending (with its
     # claim); a repeat submission leaves both alone. A flood-throttled link
     # still records the continuation for the member's next sign-in.
+    #
+    # Anyone can submit a member's address, so a posted continuation never
+    # steers that member's next sign-in: only the journey's own finish target
+    # is parked.
     def record_existing!(ctx, user, customer_id)
       return unless ::Authentication::NotifyExistingMember.member_of?(user, customer_id)
 
@@ -97,7 +101,7 @@ module FlowchartRuntime
       People::Claim.record!(
         user: user,
         entry: nil,
-        continuation: continuation_from(ctx),
+        continuation: continuation_from(ctx, :journey_continuation),
         created_user: false
       )
     end
@@ -167,8 +171,8 @@ module FlowchartRuntime
     end
     private_class_method :person_entry
 
-    def continuation_from(ctx)
-      raw = ctx && (ctx[:continuation] || ctx["continuation"])
+    def continuation_from(ctx, key = :continuation)
+      raw = ctx && (ctx[key] || ctx[key.to_s])
       return nil if raw.nil?
       return nil unless raw.respond_to?(:to_h)
 

@@ -107,7 +107,8 @@ module Payments
           customer:       sub.customer,
           order:          order,
           payment_method: pm,
-          payment:        stalled
+          payment:        stalled,
+          subscription:   sub
         )
       end
 
@@ -121,6 +122,7 @@ module Payments
         end
 
         payment = order.with_lock do
+          sub.assert_chargeable!
           attempt = Payments::Payment.create!(
             payment_order: order, provider: sub.provider, flow: "jsapi",
             out_trade_no: Payments::OutTradeNo.generate(prefix: "sb", customer_id: sub.customer_id),

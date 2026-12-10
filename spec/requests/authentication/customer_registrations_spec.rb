@@ -291,16 +291,23 @@ RSpec.describe "Authentication::CustomerRegistrations", type: :request do
       expect(response.headers["Cache-Control"]).to include("no-store")
     end
 
-    it "confirms an existing unconfirmed user without creating a customer" do
-      existing = create(:user, :admin, :unconfirmed, email: "pending@acme.test")
+    # Anyone can register an address in a sign-up-enabled tenant with a
+    # password of their choosing. The signup link proves the inbox and asks
+    # for a new tenant; it must not confirm and sign the inbox owner into that
+    # stranger's pending account, tenant and password instead.
+    it "does not adopt, confirm, or sign in to a pending account registered elsewhere" do
+      other = create(:customer)
+      existing = create(:user, :member, :unconfirmed, customer: other, email: "pending@acme.test")
       token = Authentication::CustomerSignupToken.generate(existing.email)
 
       expect {
         get customer_registration_confirm_path, params: { token: token }
       }.not_to change(Customer, :count)
 
-      expect(existing.reload).to be_confirmed
-      expect(controller.user_signed_in?).to be(true)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(CGI.escapeHTML(Authentication::User.new.errors.generate_message(:email, :taken)))
+      expect(existing.reload).not_to be_confirmed
+      expect(controller.user_signed_in?).to be(false)
     end
 
     it "renders expired for a garbage token" do

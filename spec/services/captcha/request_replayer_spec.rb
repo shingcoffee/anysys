@@ -56,6 +56,31 @@ RSpec.describe Captcha::RequestReplayer do
     expect(challenge_env[PageShortcuts::RouteConstraint::MATCH_KEY]).to eq(:stale_route)
   end
 
+  it "re-nests captured uploads under their original field names" do
+    boundary = "ReplaySpec"
+    part = ->(name, value, filename = nil) do
+      disposition = filename ? %(name="#{name}"; filename="#{filename}"\r\nContent-Type: text/plain) : %(name="#{name}")
+      "--#{boundary}\r\nContent-Disposition: form-data; #{disposition}\r\n\r\n#{value}\r\n"
+    end
+    body = [part.("entity[name]", "Ann"), part.("entity[bypass]", "z", "z.txt"),
+            part.("entity[docs][]", "a", "a.txt"), part.("entity[docs][]", "b", "b.txt")].join + "--#{boundary}--\r\n"
+    env = Rack::MockRequest.env_for("http://example.test/auth/sign_in", method: "POST", input: body,
+                                    "CONTENT_TYPE" => "multipart/form-data; boundary=#{boundary}")
+    env["rack.session"] = {}
+    request = ActionDispatch::Request.new(env)
+    payload = Captcha::RequestSnapshot.take!(Captcha::RequestSnapshot.capture(request).token, request: request)
+
+    allow(Rails.application).to receive(:call) do |replay_env|
+      entity = ActionDispatch::Request.new(replay_env).request_parameters.fetch("entity")
+      expect(entity["name"]).to eq("Ann")
+      expect(entity["bypass"].read).to eq("z")
+      expect(entity["docs"].map(&:original_filename)).to eq(%w[a.txt b.txt])
+      [200, {}, []]
+    end
+
+    expect { described_class.call(env: env, payload: payload) }.to change(ActiveStorage::Blob, :count).by(-3)
+  end
+
   it "refuses direct replay with another session even on the same host" do
     env = Rack::MockRequest.env_for("http://forms.example.test/captcha/challenge")
     env["rack.session"] = {}

@@ -36,8 +36,10 @@ module AiAssistant
         keyword_init: true
       )
 
+      # +snapshot_at+: when the prompt showed the model this tenant's data; see
+      # Websites::Assistant::Processor.
       def self.call(text: nil, proposal: nil, conversation:, customer:, chat:, tool_session: nil,
-                    write_guard: nil, progress: nil)
+                    write_guard: nil, progress: nil, snapshot_at: nil)
         new(
           text: text,
           proposal: proposal,
@@ -46,18 +48,20 @@ module AiAssistant
           chat: chat,
           tool_session: tool_session,
           write_guard: write_guard,
-          progress: progress
+          progress: progress,
+          snapshot_at: snapshot_at
         ).call
       end
 
       def initialize(text:, proposal:, conversation:, customer:, chat:, tool_session:, write_guard:,
-                     progress: nil)
+                     progress: nil, snapshot_at: nil)
         @text = text
         @proposal = proposal
         @conversation = conversation
         @customer = customer
         @chat = chat
         @write_guard = write_guard
+        @snapshot_at = snapshot_at
         @progress = progress || AiAssistant::Assistant::Progress.null
         @tool_session = tool_session || AiAssistant::Assistant::Tools::Session.new(
           customer: customer,
@@ -186,7 +190,8 @@ module AiAssistant
           customer: @customer,
           conversation: @conversation,
           chat: @chat,
-          write_guard: @write_guard
+          write_guard: @write_guard,
+          snapshot_at: @snapshot_at
         )
         result(
           website_result.body,

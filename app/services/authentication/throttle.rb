@@ -60,11 +60,11 @@ module Authentication
     #     read-then-increment pair below is not safe for these callers: N
     #     concurrent requests all read the same under-limit count and all
     #     pass, so the effective cap scales with concurrency.
-    #   * count-failures-only, clear-on-success (the MFA surfaces) — use
-    #     #exceeded? / #record_failure / #clear. These cannot be fused,
-    #     because a correct code must reset the counter rather than consume
-    #     from it. Concurrent attempts are still each counted, so the residual
-    #     slack is one window's worth of in-flight requests.
+    #   * count-failures-only, clear-on-success (the MFA surfaces) — call
+    #     #admit! before checking the guess and #clear after a correct one.
+    #     Admission reserves its slot with the same atomic increment, so no
+    #     more than `limit` guesses are ever in flight or spent per window; a
+    #     wrong guess keeps its slot as the recorded failure.
     #
     # Registers the attempt and reports whether it exceeded the limit.
     # `increment` is atomic in solid_cache and MemoryStore alike.
@@ -75,12 +75,8 @@ module Authentication
       count.to_i > @limit
     end
 
-    def exceeded?
-      count >= @limit
-    end
-
-    def record_failure
-      self.class.store.increment(@cache_key, 1, expires_in: @period) || seed_counter
+    def admit!
+      !hit!
     end
 
     def clear

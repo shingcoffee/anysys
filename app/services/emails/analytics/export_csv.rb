@@ -20,6 +20,7 @@ module Emails
           csv << %w[id to subject status sent_at delivered_at opened clicked]
           rows.each do |m|
             csv << [m.id, m.to, m.subject, m.status, m.sent_at, m.delivered_at, m.opens_count, m.clicks_count]
+                   .map { |value| CsvCell.safe(value) }
           end
         end
       end

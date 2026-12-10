@@ -74,3 +74,8 @@ en:
       emails:
         placeholders:
           coming_in_phase: "Coming in Phase %{phase}."
+        attachments:
+          errors:
+            too_large: "Images must be smaller than %{size}."
+            invalid_type: "Only JPEG, PNG, GIF and WebP images can be added to an email."
+            budget_exhausted: "Too many images were uploaded recently without being saved to a template. Try again later."

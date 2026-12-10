@@ -16,8 +16,9 @@ RSpec.describe Websites::Assistant::Processor do
     { intent: "apply_website", reply: reply, pages: pages }.to_json
   end
 
-  def run(text, chat: nil, write_guard: nil, customer: self.customer, conversation: self.conversation)
-    described_class.call(text: text, customer: customer, conversation: conversation, chat: chat, write_guard: write_guard)
+  def run(text, chat: nil, write_guard: nil, snapshot_at: nil, customer: self.customer, conversation: self.conversation)
+    described_class.call(text: text, customer: customer, conversation: conversation, chat: chat, write_guard: write_guard,
+                         snapshot_at: snapshot_at)
   end
 
   def t(key, **options)
@@ -229,6 +230,41 @@ RSpec.describe Websites::Assistant::Processor do
       expect(repair_turn).to include(t("errors.page_published", title: "Pricing"))
       expect(result).to have_attributes(applied: true, created: [ "Pricing" ])
       expect(result.pages.first.reload).to have_attributes(slug: "pricing-new", published: false)
+    end
+
+    describe "a page edited after the model's snapshot" do
+      let!(:draft) do
+        create(:website_page, website: website, customer: customer, title: "About", slug: "about",
+                              sections: [statement("Original draft")])
+      end
+      let(:revision) { document([{ "page_id" => draft.id, "title" => "AI revision", "sections" => [statement("AI content")] }]) }
+
+      it "refuses the stale replacement, keeps the other admin's edit and writes nothing" do
+        snapshot_at = Time.current
+        travel 1.second
+        Websites::Activities::SavePage.call(page: draft, params: { sections: [statement("Human edit")] }, structure_editable: true)
+        human = draft.reload.attributes
+        chat, calls = replying(revision)
+
+        result = nil
+        expect {
+          result = run(document([
+            { "title" => "New draft", "slug" => "new-draft", "sections" => [statement] },
+            { "page_id" => draft.id, "title" => "AI revision", "sections" => [statement("AI content")] }
+          ]), chat: chat, snapshot_at: snapshot_at)
+        }.not_to change(WebsitePage, :count)
+
+        expect(calls).to be_empty
+        expect(draft.reload.attributes).to eq(human)
+        expect(result).to have_attributes(status: "complete", applied: false, created: [], updated: [], undo: [])
+        expect(result.body).to eq(t("errors.page_changed", names: "About"))
+      end
+
+      it "applies the replacement when the page is unchanged since the snapshot" do
+        result = run(revision, snapshot_at: Time.current)
+
+        expect(result).to have_attributes(applied: true, updated: ["AI revision"])
+      end
     end
 
     it "refuses another tenant's page_id and writes nothing" do
@@ -528,6 +564,7 @@ RSpec.describe Websites::Assistant::Processor do
 
   describe "write guard" do
     it "rechecks the actual generation after acquiring the customer boundary" do
+      enable_ai_assistant!(customer)
       turn = create(:ai_assistant_message, customer: customer, conversation: conversation)
       generation = AiAssistant::Assistant::GenerationLifecycle.start!(conversation: conversation, user_message: turn)
       AiAssistant::Assistant::GenerationLifecycle.claim!(generation)

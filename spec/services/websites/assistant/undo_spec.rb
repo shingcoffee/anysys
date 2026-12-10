@@ -110,6 +110,34 @@ RSpec.describe Websites::Assistant::Undo do
       expect_untouched
     end
 
+    it "refuses when a created page's theme was changed after the reply" do
+      message
+      menu = website.pages.find_by!(slug: "menu")
+      save(menu, theme_key: "midnight")
+
+      expect(undo(message).errors).to eq([ t("errors.changed", title: "Menu") ])
+      expect(menu.reload.theme_key).to eq("midnight")
+      expect_untouched
+    end
+
+    it "refuses when a created page was moved in the navigation after the reply" do
+      message
+      menu = website.pages.find_by!(slug: "menu")
+      Websites::Activities::ReorderPages.call(website: website, ordered_ids: [ menu.id, home.id, about.id ])
+
+      expect(undo(message).errors).to include(t("errors.changed", title: "Menu"))
+      expect_untouched
+    end
+
+    it "refuses when a page's layout was changed after the reply" do
+      message
+      menu = website.pages.find_by!(slug: "menu")
+      menu.update!(layout_key: "#{menu.layout_key}-other")
+
+      expect(undo(message).errors).to eq([ t("errors.changed", title: "Menu") ])
+      expect_untouched
+    end
+
     it "refuses when a page was published after the reply" do
       message
       about.update!(published: true)

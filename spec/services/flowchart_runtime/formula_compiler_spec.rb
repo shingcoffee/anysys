@@ -76,6 +76,13 @@ RSpec.describe FlowchartRuntime::FormulaCompiler do
         sql = described_class.compile("\"hello\"", schema_fields)
         expect(sql).to eq("'hello'")
       end
+
+      it "escapes apostrophes inside string literals so they stay one SQL literal" do
+        payload = "x' || (SELECT encrypted_password FROM users LIMIT 1) || 'x"
+        sql = described_class.compile("\"#{payload}\"", schema_fields)
+        expect(sql).to eq("'x'' || (SELECT encrypted_password FROM users LIMIT 1) || ''x'")
+        expect(EntityEntry.connection.select_value("SELECT #{sql}")).to eq(payload)
+      end
     end
 
     context "functions" do

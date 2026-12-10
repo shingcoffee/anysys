@@ -1,0 +1,11 @@
+en:
+  activerecord:
+    attributes:
+      payments/merchant_account:
+        notify_url_override: Notify URL override
+    errors:
+      models:
+        payments/merchant_account:
+          attributes:
+            notify_url_override:
+              public_https: must be a public https:// URL without a username or password

@@ -55,6 +55,21 @@ RSpec.describe Captcha::RackGate do
     expect(call_gate(env_for("/auth/sign_in"), app: app)[0]).to eq(200)
   end
 
+  it "still challenges without dispatching the original request when snapshot capture fails" do
+    rule = Captcha::UrlMatcher.match("/auth/sign_in")
+    allow(Captcha::UrlMatcher).to receive(:for_request).and_return(rule.with(every_hit: true))
+    allow(Captcha::ProviderSettings).to receive(:active).and_return(double("configured provider"))
+    allow(Captcha::RequestSnapshot).to receive(:capture).and_raise(TypeError, "no _dump_data is defined for class File")
+    app = double("downstream application")
+    expect(app).not_to receive(:call)
+
+    status, headers, = call_gate(env_for("/auth/sign_in", method: "POST"), app: app)
+
+    expect(status).to eq(302)
+    expect(headers["Location"]).to start_with("/anysys/captcha/challenge?")
+    expect(headers["set-cookie"].to_s + headers["Set-Cookie"].to_s).not_to include(Captcha::RequestSnapshot::COOKIE)
+  end
+
   it "does not swallow the original request's CSRF failure during capture" do
     rule = Captcha::UrlMatcher.match("/auth/sign_in")
     allow(Captcha::UrlMatcher).to receive(:for_request).and_return(rule.with(every_hit: true))

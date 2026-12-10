@@ -734,6 +734,22 @@ RSpec.describe Page, "#launch! and #launchable?" do
     expect(page.launchable?).to be true
   end
 
+  it "launch! checks the definition committed since this object was loaded" do
+    page = launchable_page
+    loaded = described_class.find(page.id)
+    expect(loaded.launch_errors).to eq([])
+
+    emptied = described_class.find(page.id)
+    config = emptied.configuration_json
+    config["pages"] = [{ "id" => "p1", "name" => "Page 1", "order" => 1, "fields" => [] }]
+    emptied.configuration_json = config
+    emptied.save!(validate: false)
+
+    expect { loaded.launch! }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(loaded.errors[:base].join).to include(I18n.t("maint_core.errors.page_launch.no_fields"))
+    expect(page.reload.launched).to be(false)
+  end
+
   it "launch! sets launched = true" do
     page = launchable_page
     page.launch!

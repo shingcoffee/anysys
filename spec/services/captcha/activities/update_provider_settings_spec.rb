@@ -77,10 +77,21 @@ RSpec.describe Captcha::Activities::UpdateProviderSettings do
 
     it "switches the live vendor from active_assignee without requiring the current tab's credentials" do
       settings.update!(enabled: true)
+      create(:captcha_provider_settings, provider: "turnstile", access_key_id: "SK", access_key_secret: "SS", enabled: false)
       res = described_class.call(provider: "aliyun", params: { active_assignee: "turnstile" })
       expect(res.success?).to eq(true)
       expect(settings.reload.enabled).to eq(false)
       expect(Captcha::ProviderSettings.find_by!(provider: "turnstile").enabled).to eq(true)
+    end
+
+    it "refuses to switch to an unconfigured vendor and keeps the working assignment" do
+      settings.update!(enabled: true)
+      res = described_class.call(provider: "aliyun", params: { active_assignee: "turnstile" })
+      expect(res.success?).to eq(false)
+      expect(res.errors).to eq([I18n.t("captcha.platform_settings.errors.provider_not_configured")])
+      expect(settings.reload.enabled).to eq(true)
+      expect(Captcha::ProviderSettings.find_by(provider: "turnstile")&.enabled).to be_falsey
+      expect(Captcha::ProviderSettings.active).to eq(settings)
     end
 
     it "clears the live vendor when active_assignee is blank" do
@@ -120,6 +131,11 @@ RSpec.describe Captcha::Activities::UpdateProviderSettings do
     res = update(access_key_id: "", scene_id: "", access_key_secret: "")
     expect(res.model).to eq(settings)
     expect(res.errors).not_to be_empty
+  end
+
+  it "returns the submitted plain values with the stored secret on failure" do
+    res = update(access_key_id: "SUBMITTED", scene_id: "", access_key_secret: "UNSAVED")
+    expect(res.model).to have_attributes(access_key_id: "SUBMITTED", access_key_secret: "OLD_SECRET")
   end
 
   it "does not persist a failed update" do

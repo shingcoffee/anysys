@@ -4,7 +4,7 @@ module Admin
   module Maintenance
     # Drop the current customer's override of a shared definition resource so
     # reads fall back to the global default. Nested under constants / entities /
-    # flowcharts / pages; the parent param selects the record.
+    # flowcharts / pages; the routed parent param selects the record.
     class SharedResourceOverridesController < ApplicationController
       dashboard_menu_item :maintenance
       before_action :find_record
@@ -41,11 +41,14 @@ module Admin
 
       private
 
+      # Only the routed parent counts: RouteAuthorization gates on the path, so a
+      # query/body `flowchart_id` must not retarget a page URL at a flowchart.
       def find_record
-        param, klass = PARENTS.find { |key, _| params[key].present? }
+        path_params = request.path_parameters.stringify_keys
+        param, klass = PARENTS.find { |key, _| path_params[key].present? }
         raise ActiveRecord::RecordNotFound unless param
 
-        record = klass.accessible.find(params[param])
+        record = klass.accessible.find(path_params[param])
         raise ActiveRecord::RecordNotFound unless record.shared?
 
         @record = record

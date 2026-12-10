@@ -501,7 +501,7 @@ RSpec.describe "Payments::Webhooks — Stripe", type: :request do
         "id"   => "evt_tenant_refund",
         "type" => "refund.updated",
         "data" => { "object" => {
-          "id" => "re_tenant_1", "status" => "succeeded",
+          "id" => "re_tenant_1", "status" => "succeeded", "amount" => 700, "currency" => "cny",
           "payment_intent" => "pi_tenant_refunded", "metadata" => {}
         } }
       }.to_json

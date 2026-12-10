@@ -149,7 +149,7 @@ RSpec.describe "Member MFA", type: :request do
     end
 
     it "shows the throttled flash instead of invalid-code after too many attempts" do
-      throttle = instance_double(Authentication::Throttle, exceeded?: true)
+      throttle = instance_double(Authentication::Throttle, admit!: false)
       allow(Authentication::Throttle).to receive(:new).and_return(throttle)
 
       post setup_path, params: { code: totp.now }
@@ -190,7 +190,7 @@ RSpec.describe "Member MFA", type: :request do
     end
 
     it "shows the throttled flash instead of invalid-code after too many attempts" do
-      throttle = instance_double(Authentication::Throttle, exceeded?: true)
+      throttle = instance_double(Authentication::Throttle, admit!: false)
       allow(Authentication::Throttle).to receive(:new).and_return(throttle)
 
       delete mfa_path, params: { code: totp.now }
@@ -198,6 +198,83 @@ RSpec.describe "Member MFA", type: :request do
       expect(response).to redirect_to("/#{cid}/member/security")
       expect(flash[:alert]).to eq(I18n.t("member.security.mfa.throttled"))
       expect(member.reload.mfa_required?).to be(true)
+    end
+  end
+
+  # Cancel on the setup page. A pending secret alone obliges enrolment, so a
+  # Cancel that only linked away bounced the member straight back to setup.
+  describe "DELETE /:cid/member/security/mfa/setup (cancel enrolment)" do
+    let(:security_path) { "/#{cid}/member/security" }
+
+    context "member with an unfinished enrolment" do
+      before do
+        sign_in member
+        get setup_path
+      end
+
+      it "renders Cancel as a CSRF-protected DELETE of the enrolment" do
+        cancel = Nokogiri::HTML(response.body).at_css(%(form[action="#{setup_path}"] button[name="_method"][value="delete"]))
+        expect(cancel&.text&.strip).to eq(I18n.t("common.actions.cancel"))
+        expect(cancel["formnovalidate"]).to be_present
+      end
+
+      it "clears the pending secret and lets the member back onto member pages" do
+        expect(member.reload.otp_secret).to be_present
+
+        delete setup_path
+
+        expect(response).to redirect_to(security_path)
+        expect(member.reload.otp_secret).to be_nil
+        expect(member.mfa_required?).to be(false)
+
+        get security_path
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "rejects a cross-site request without the form's authenticity token" do
+        ActionController::Base.allow_forgery_protection = true
+        delete setup_path
+        expect(member.reload.otp_secret).to be_present
+      ensure
+        ActionController::Base.allow_forgery_protection = false
+      end
+    end
+
+    context "member with MFA already enforced" do
+      let(:member) { create(:user, :member, :with_mfa, customer: customer) }
+
+      before do
+        sign_in member
+        allow_any_instance_of(ApplicationController).to receive(:enforce_mfa!)
+      end
+
+      it "leaves the enforced second factor in place" do
+        delete setup_path
+
+        expect(response).to redirect_to(security_path)
+        expect(member.reload.mfa_required?).to be(true)
+      end
+    end
+
+    context "admin (wrong role)" do
+      let(:admin) { create(:user, :admin, customer: customer) }
+
+      it "is rejected by the route gate and keeps the admin's enrolment" do
+        admin.generate_otp_secret!
+        sign_in admin
+
+        delete setup_path
+
+        expect(response).not_to redirect_to(security_path)
+        expect(admin.reload.otp_secret).to be_present
+      end
+    end
+
+    context "anonymous" do
+      it "redirects to sign-in" do
+        delete setup_path
+        expect(response).to redirect_to("/auth/sign_in")
+      end
     end
   end
 end

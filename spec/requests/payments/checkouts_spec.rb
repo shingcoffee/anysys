@@ -60,6 +60,28 @@ RSpec.describe "Payments::Checkouts", type: :request do
     expect(response.body).to eq(I18n.t("comp_payments.flash.order_not_found"))
   end
 
+  describe "internal collection orders" do
+    before { allow(Payments::Activities::Charge).to receive(:call) }
+
+    [ "sub-12-2026-12-10", "billing-inv-42" ].each do |ref|
+      it "hides #{ref} from GET and POST before any charge side effect" do
+        order = create_order(ref, amount: 9.99, subject: "Pro plan")
+        create(:payment, customer: customer, payment_order: order, provider: "alipay", flow: "qr",
+                         amount: 9.99, status: "pending")
+
+        get checkout_path, params: { ref: ref }
+        expect(response).to have_http_status(:not_found)
+        expect(response.body).to eq(I18n.t("comp_payments.flash.order_not_found"))
+        expect(response.body).not_to include("Pro plan")
+
+        post checkout_path, params: { ref: ref, provider: "alipay" }
+        expect(response).to have_http_status(:not_found)
+        expect(Payments::Activities::Charge).not_to have_received(:call)
+        expect(order.payments.sole.status).to eq("pending")
+      end
+    end
+  end
+
   it "renders checkout for an Alipay in-app browser that Rails :modern would 406" do
     create_order("r-alipay-ua")
     get checkout_path, params: { ref: "r-alipay-ua" },
@@ -286,6 +308,18 @@ RSpec.describe "Payments::Checkouts", type: :request do
                       out_trade_no: "ots-idor", amount: 1.00, status: "succeeded")
     get "/#{customer.id}/payments/#{payment.id}/status"
     expect(response).to have_http_status(:not_found)
+  end
+
+  it "status endpoint hides a billing collection attempt from anonymous callers without querying the PSP" do
+    order = create_order("billing-inv-77")
+    payment = create(:payment, payment_order: order, provider: "alipay", flow: "qr",
+                      out_trade_no: "billing-invoice-77-1", amount: 1.00, status: "pending")
+    allow(Payments::Activities::Query).to receive(:call)
+
+    get "/#{customer.id}/payments/#{payment.out_trade_no}/status"
+
+    expect(response).to have_http_status(:not_found)
+    expect(Payments::Activities::Query).not_to have_received(:call)
   end
 
   # Stripe card flow — WidgetCheckoutComponent replaces the deleted CardCheckoutComponent.

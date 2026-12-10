@@ -15,21 +15,26 @@ module Websites
 
       Message = Struct.new(:body, :status, :intent, :applied, :created, :updated, :pages, :undo, keyword_init: true)
 
-      Outcome = Struct.new(:created, :updated, :pages, :undo, :errors, keyword_init: true) do
-        def ok? = errors.empty?
+      Outcome = Struct.new(:created, :updated, :pages, :undo, :errors, :conflicts, keyword_init: true) do
+        def ok? = errors.empty? && conflicts.empty?
       end
       private_constant :Outcome
 
-      def self.call(text:, customer:, conversation:, chat: nil, write_guard: nil)
-        new(text: text, customer: customer, conversation: conversation, chat: chat, write_guard: write_guard).call
+      # +snapshot_at+: when the model was shown the site's pages. A revision of
+      # a page saved after it replaces sections the model never saw, so it is
+      # refused rather than silently overwriting that edit.
+      def self.call(text:, customer:, conversation:, chat: nil, write_guard: nil, snapshot_at: nil)
+        new(text: text, customer: customer, conversation: conversation, chat: chat, write_guard: write_guard,
+            snapshot_at: snapshot_at).call
       end
 
-      def initialize(text:, customer:, conversation:, chat:, write_guard:)
+      def initialize(text:, customer:, conversation:, chat:, write_guard:, snapshot_at: nil)
         @text = text
         @customer = customer
         @conversation = conversation
         @chat = chat
         @write_guard = write_guard
+        @snapshot_at = snapshot_at
       end
 
       def call
@@ -73,6 +78,7 @@ module Websites
           elsif errors.empty?
             outcome = guarded { persist(validation.pages) }
             return success(extraction, validation, outcome) if outcome.ok?
+            return conflicted(extraction, outcome) if outcome.conflicts.any?
 
             errors = outcome.errors
           end
@@ -88,7 +94,10 @@ module Websites
 
       def persist_nudged(extraction, validation)
         outcome = guarded { persist(validation.pages) }
-        outcome.ok? ? success(extraction, validation, outcome) : give_up(extraction, outcome.errors)
+        return success(extraction, validation, outcome) if outcome.ok?
+        return conflicted(extraction, outcome) if outcome.conflicts.any?
+
+        give_up(extraction, outcome.errors)
       end
 
       def validate(extraction)
@@ -155,6 +164,7 @@ module Websites
         records = []
         undo = []
         errors = []
+        conflicts = []
         PageShortcuts::Collisions.with_customer_lock(customer_id: @customer.id) do
           locked_pages = site_pages.where(id: pages.filter_map { |spec| spec["page_id"] })
                                    .order(:id).lock.index_by(&:id)
@@ -162,7 +172,7 @@ module Websites
           position = site_pages.maximum(:position).to_i
           pages.each do |spec|
             if spec["page_id"]
-              page = revisable_page(spec["page_id"], errors, locked_pages: locked_pages)
+              page = revisable_page(spec["page_id"], errors, conflicts, locked_pages: locked_pages)
             else
               position += 1
               page = WebsitePage.new(website_id: @website.id, customer_id: @customer.id, published: false, position: position)
@@ -181,21 +191,25 @@ module Websites
             undo << Undo.entry(result.model, before: before)
           end
           check_generation!
-          raise ActiveRecord::Rollback if errors.any?
+          raise ActiveRecord::Rollback if errors.any? || conflicts.any?
         end
+        return failed([], conflicts: conflicts) if conflicts.any?
         return failed(errors) if errors.any?
 
-        Outcome.new(created: created, updated: updated, pages: records, undo: undo, errors: [])
+        Outcome.new(created: created, updated: updated, pages: records, undo: undo, errors: [], conflicts: [])
       end
 
       # Validation is preliminary. Only the fresh, locked tenant/site row may
-      # supply publication state and the pre-write Undo snapshot.
-      def revisable_page(id, errors, locked_pages:)
+      # supply publication state, edits since the snapshot and the pre-write
+      # Undo snapshot.
+      def revisable_page(id, errors, conflicts, locked_pages:)
         page = locked_pages[id.to_i]
         if page.nil?
           errors << t("errors.page_not_found", id: id)
         elsif page.published?
           errors << t("errors.page_published", title: page.title)
+        elsif @snapshot_at && page.updated_at > @snapshot_at
+          conflicts << page.title
         else
           return page
         end
@@ -223,8 +237,14 @@ module Websites
         params
       end
 
-      def failed(errors)
-        Outcome.new(created: [], updated: [], pages: [], undo: [], errors: errors)
+      def failed(errors, conflicts: [])
+        Outcome.new(created: [], updated: [], pages: [], undo: [], errors: errors, conflicts: conflicts)
+      end
+
+      # Not sent back for repair: the model would only resend sections built on
+      # what it saw, and the admin decides whether to ask again.
+      def conflicted(extraction, outcome)
+        message(t("errors.page_changed", names: outcome.conflicts.to_sentence), intent: extraction.intent)
       end
 
       def success(extraction, validation, outcome)

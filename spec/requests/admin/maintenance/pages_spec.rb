@@ -459,6 +459,14 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
       expect(body["id"]).to eq(page_record.id)
       expect(body["name"]).to eq(page_record.name)
     end
+
+    it "regenerates a shared page's content for the tenant instead of serving the platform-generated artifact" do
+      shared_page = create(:page, :shared, content: "<p>PLATFORM-ONLY-ROW</p>")
+      get "/#{customer.id}/admin/maintenance/pages/#{shared_page.id}", as: :json
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to have_key("content")
+      expect(response.parsed_body["content"]).not_to include("PLATFORM-ONLY-ROW")
+    end
   end
 
   # -------------------------------------------------------------------------
@@ -812,6 +820,112 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
             as: :json
 
       expect(response).to have_http_status(:conflict)
+    end
+
+    it "checks the stamp committed after the page was loaded, inside the save transaction" do
+      stamp = page_record.updated_at.iso8601(6)
+      concurrent_save = true
+      allow(Page).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+        if concurrent_save
+          concurrent_save = false
+          travel(1.second) { Page.find(page_record.id).update!(name: "Concurrent") }
+        end
+        original.call(*args, **kwargs, &block)
+      end
+
+      patch "/#{customer.id}/admin/maintenance/pages/#{page_record.id}",
+            params: { page: { name: "Mine", updated_at: stamp } },
+            as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(page_record.reload.name).to eq("Concurrent")
+    end
+  end
+
+  # -------------------------------------------------------------------------
+  # PATCH update — head switches and tenant overrides move the edit stamp
+  # -------------------------------------------------------------------------
+
+  describe "PATCH update — edit stamp across version switches" do
+    let!(:page_record) { create(:page, customer: customer) }
+    let!(:first_version) { page_record.current_version }
+
+    before do
+      sign_in admin
+      config = page_record.configuration_json.merge("_marker" => "second")
+      page_record.update!(configuration: config.to_json)
+    end
+
+    def patch_name(name, stamp)
+      patch "/#{customer.id}/admin/maintenance/pages/#{page_record.id}",
+            params: { page: { name: name, updated_at: stamp } },
+            as: :json
+    end
+
+    it "rejects a save loaded before another version was made the default" do
+      stamp = page_record.reload.updated_at.iso8601(6)
+      travel(1.second) { put "/#{customer.id}/admin/maintenance/pages/#{page_record.id}/versions/#{first_version.id}/default.json" }
+      expect(response).to have_http_status(:ok)
+
+      travel(2.seconds) { patch_name("Stale editor", stamp) }
+
+      expect(response).to have_http_status(:conflict)
+      expect(page_record.reload.name).not_to eq("Stale editor")
+    end
+
+    it "rejects a save loaded before a version was restored" do
+      stamp = page_record.reload.updated_at.iso8601(6)
+      travel(1.second) do
+        post "/#{customer.id}/admin/maintenance/pages/#{page_record.id}/versions",
+             params: { version_id: first_version.id }, as: :json
+      end
+      expect(response).to have_http_status(:ok)
+
+      travel(2.seconds) { patch_name("Stale editor", stamp) }
+
+      expect(response).to have_http_status(:conflict)
+    end
+
+    it "drops content generated from the previous head when the default version changes" do
+      page_record.update_columns(content: "<p>FROM-PREVIOUS-HEAD</p>")
+
+      put "/#{customer.id}/admin/maintenance/pages/#{page_record.id}/versions/#{first_version.id}/default.json"
+      get "/#{customer.id}/admin/maintenance/pages/#{page_record.id}", as: :json
+
+      expect(page_record.reload.content).to be_nil
+      expect(response.parsed_body["content"]).not_to include("FROM-PREVIOUS-HEAD")
+      expect(response.parsed_body["updated_at"]).to eq(page_record.updated_at.iso8601(6))
+    end
+  end
+
+  describe "PATCH update — tenant override of a shared page" do
+    let!(:shared_page) { create(:page, :shared, name: "Shared Intake") }
+
+    before { sign_in admin }
+
+    def patch_override(marker, stamp)
+      config = JSON.parse(shared_page.configuration).merge("_marker" => marker)
+      patch "/#{customer.id}/admin/maintenance/pages/#{shared_page.id}",
+            params: { page: { configuration: config.to_json, updated_at: stamp } },
+            as: :json
+    end
+
+    it "leaves the shared row's timestamp alone and stamps the tenant's own line" do
+      shared_stamp = shared_page.updated_at
+      first_stamp = shared_stamp.iso8601(6)
+
+      travel(1.second) { patch_override("first", first_stamp) }
+      expect(response).to have_http_status(:ok)
+      expect(shared_page.reload.updated_at).to eq(shared_stamp)
+      expect(PageCustomerHead.find_by(page_id: shared_page.id, customer_id: customer.id)).to be_present
+
+      returned = response.parsed_body["updated_at"]
+      travel(2.seconds) { patch_override("second", returned) }
+      expect(response).to have_http_status(:ok)
+
+      travel(3.seconds) { patch_override("stale", first_stamp) }
+      expect(response).to have_http_status(:conflict)
+      expect(shared_page.reload.updated_at).to eq(shared_stamp)
     end
   end
 

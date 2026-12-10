@@ -214,6 +214,43 @@ RSpec.describe "Member::Payments::PaymentMethods", type: :request do
         expect(pm.reload.status).to eq("removed")
       end
 
+      it "keeps the card and reports the failure when the provider refuses to detach it" do
+        pm = create_payment_method(user: member_user)
+        allow(::Payments::Gateway).to receive(:detach_token)
+          .and_raise(::Payments::Errors::ApiError.new("HTTP 400", code: 400))
+
+        delete "#{index_path}/#{pm.id}"
+
+        expect(response).to redirect_to(index_path)
+        expect(flash[:alert]).to eq(I18n.t("member.flash.payment_methods.remove_failed"))
+        expect(flash[:notice]).to be_nil
+        expect(pm.reload.status).to eq("active")
+        expect(pm).to be_chargeable
+      end
+
+      it "cancels the provider setup of an abandoned pending card instead of detaching a placeholder" do
+        pm = create_payment_method(user: member_user, psp_payment_method_id: "pending:seti_abandon")
+        allow(::Payments::Gateway).to receive(:detach_token)
+        allow(::Payments::Gateway).to receive(:cancel_setup_intent).and_return(status: :cancelled)
+
+        delete "#{index_path}/#{pm.id}"
+
+        expect(::Payments::Gateway).not_to have_received(:detach_token)
+        expect(::Payments::Gateway).to have_received(:cancel_setup_intent).with(customer: customer, payment_method: pm)
+        expect(flash[:notice]).to eq(I18n.t("member.flash.payment_methods.removed"))
+        expect(pm.reload.status).to eq("removed")
+      end
+
+      it "localizes the removal failure in zh-CN" do
+        pm = create_payment_method(user: member_user)
+        allow(::Payments::Gateway).to receive(:detach_token).and_raise(::Payments::Errors::TransportError, "timeout")
+
+        delete "#{index_path}/#{pm.id}", params: { locale: "zh-CN" }
+
+        expect(flash[:alert]).to eq(I18n.t("member.flash.payment_methods.remove_failed", locale: :"zh-CN"))
+        expect(pm.reload.status).to eq("active")
+      end
+
       it "cannot destroy another member's card (404)" do
         their_pm = create_payment_method(user: other_member)
         allow(::Payments::Gateway).to receive(:detach_token).and_return({ status: :removed })

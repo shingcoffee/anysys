@@ -408,6 +408,15 @@ RSpec.describe "admin/settings/modules/payments/merchant_accounts", type: :reque
       expect(account.reload.merchant_id).to eq("NEW_MERCHANT")
     end
 
+    it "refuses a notify URL override that is not a public https URL (B09)" do
+      patch "/#{customer.id}/admin/settings/modules/payments/merchant_accounts/#{account.id}",
+            params: { payment_merchant_account: { notify_url_override: "http://collector.example/hook" } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("must be a public https:// URL without a username or password")
+      expect(account.reload.notify_url_override).to be_blank
+    end
+
     it "ignores another gateway's credential keys even when the submitted provider is forged" do
       stripe = create(:payment_merchant_account, :stripe, customer: customer, merchant_id: "credential-slice")
       patch "/#{customer.id}/admin/settings/modules/payments/merchant_accounts/#{stripe.id}",

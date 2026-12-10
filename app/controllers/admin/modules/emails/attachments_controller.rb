@@ -22,7 +22,13 @@ module Admin
         before_action :require_email_module!, only: :create
 
         def create
-          blob = ActiveStorage::Blob.create_before_direct_upload!(**blob_args)
+          args = blob_args
+          admission = ::Emails::AttachmentAdmission.call(
+            customer: current_customer, byte_size: args[:byte_size], content_type: args[:content_type]
+          )
+          return render json: { error: admission.error }, status: :unprocessable_content if admission.error
+
+          blob = ActiveStorage::Blob.create_before_direct_upload!(**args)
           blob.update!(customer_id: current_customer.id)
           render json: direct_upload_json(blob)
         end

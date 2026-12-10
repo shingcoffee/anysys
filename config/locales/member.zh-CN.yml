@@ -64,6 +64,7 @@
         confirm_failed: "卡片确认失败，请重试"
         removed: "卡片已移除"
         setup_failed: "无法开始银行卡绑定，请稍后重试。"
+        remove_failed: "无法移除该卡片，请稍后重试。"
       subscriptions:
         cancelled: "订阅已取消"
       profiles:

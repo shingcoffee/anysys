@@ -192,6 +192,21 @@ RSpec.describe Emails::Template, type: :model do
       expect(template.update(name: "Renamed welcome")).to be true
       expect(template.reload.name).to eq("Renamed welcome")
     end
+
+    %i[restore_as_new! set_current_version!].each do |writer|
+      it "refuses #{writer} and keeps the head and subject" do
+        template = create_template(subject: "First")
+        first = template.current_version
+        template.update!(subject: "Second")
+        create(:email_send_activity, :pending, customer: customer, email_template: template)
+        head = template.reload.current_version_id
+
+        expect { template.public_send(writer, first) }
+          .to raise_error(Emails::Template::ContentLocked, I18n.t("admin_modules.emails.templates.errors.content_locked"))
+        expect(template.reload).to have_attributes(current_version_id: head, subject: "Second")
+        expect(template.template_versions.count).to eq(2)
+      end
+    end
   end
 
   describe "#update_status!" do

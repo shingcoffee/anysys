@@ -193,6 +193,7 @@
         already_draft: "流程图已是草稿"
         taken_offline: "流程图已下线"
         forms_stopped: "%{count} 个已上线表单在流程图重新上线前无法接收提交。"
+        changed_during_launch: "流程图在发布检查期间已被保存，请查看最新版本后重新发布。"
       entities:
         created: "实体创建成功"
         updated: "实体更新成功"

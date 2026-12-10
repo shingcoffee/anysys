@@ -43,6 +43,11 @@ module Payments
     # interactive authentication (3DS/SCA). Non-terminal: the caller (cron)
     # must NOT advance the subscription's next_charge_at when this is raised.
     class PaymentRequiresAction < Error; end
+    # The subscription left "active" (e.g. the member cancelled) before this
+    # period's attempt was committed; no charge may start for it.
+    class SubscriptionInactive < Error; end
+    # A member already holds the maximum number of unconfirmed card setups.
+    class SetupLimitReached < Error; end
     # A refund request violates an invariant (payment not captured, or the
     # cumulative refunded amount would exceed the captured amount). Carries a
     # machine-readable `code` (:not_captured / :non_positive / :exceeds_remainder /

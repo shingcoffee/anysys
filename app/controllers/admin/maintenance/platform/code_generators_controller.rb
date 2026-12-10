@@ -48,12 +48,13 @@ module Platform
       file_path = build_file_path(params[:kind], params[:file_name], params[:category])
       return unless file_path
 
+      if (error = unsupported_element_type_error(file_path))
+        render_form_errors(:new, [error])
+        return
+      end
+
       if File.exist?(file_path)
-        @errors   = [t("maint_platform.flash.code_generators.file_exists", file: File.basename(file_path))]
-        @kind     = params[:kind]
-        @category = params[:category]
-        @form_data = ::CodeGenerators::FormDataExtractor.new(params).form_data_from_params
-        render :new, status: :unprocessable_entity
+        render_form_errors(:new, [t("maint_platform.flash.code_generators.file_exists", file: File.basename(file_path))])
         return
       end
 
@@ -77,24 +78,26 @@ module Platform
         if old_body != new_body && new_class
           current_version = new_class._metadata[:version] || "1.0.0"
           new_version     = ::CodeGenerators::MetadataDSL.bump_patch(current_version)
-          bump_version_in_file(@file_path, current_version, new_version)
-          Rails.autoloaders.main.reload
-          ::CodeGenerators::GeneratorRegistry.instance.reload!
-          redirect_to admin_maintenance_platform_code_generator_path(current_customer_id, slug: relative_path(@file_path)),
-                      notice: t("maint_platform.flash.code_generators.updated_versioned", version: new_version)
-        else
-          redirect_to admin_maintenance_platform_code_generator_path(current_customer_id, slug: relative_path(@file_path)),
-                      notice: t("maint_platform.flash.code_generators.updated")
+          new_version     = nil unless bump_version_in_file(@file_path, current_version, new_version)
         end
+        notice = if new_version
+          t("maint_platform.flash.code_generators.updated_versioned", version: new_version)
+        else
+          t("maint_platform.flash.code_generators.updated")
+        end
+        redirect_to admin_maintenance_platform_code_generator_path(current_customer_id, slug: relative_path(@file_path)),
+                    notice: notice
       end
     end
 
     def destroy
-      File.delete(@file_path) if File.exist?(@file_path)
-      Rails.autoloaders.main.reload
-      ::CodeGenerators::GeneratorRegistry.instance.reload!
-
-      redirect_to "/#{current_customer_id}/admin/maintenance/platform/code_generators", notice: t("maint_platform.flash.code_generators.deleted")
+      result = ::CodeGenerators::SourcePublisher.delete(@file_path)
+      if result.success?
+        redirect_to "/#{current_customer_id}/admin/maintenance/platform/code_generators", notice: t("maint_platform.flash.code_generators.deleted")
+      else
+        redirect_to admin_maintenance_platform_code_generator_path(current_customer_id, slug: params[:slug]),
+                    alert: result.errors.to_sentence
+      end
     end
 
     private
@@ -129,7 +132,7 @@ module Platform
     def bump_version_in_file(file_path, old_version, new_version)
       source  = File.read(file_path)
       updated = source.sub(/version\s+["']#{Regexp.escape(old_version)}["']/, "version \"#{new_version}\"")
-      File.write(file_path, updated)
+      ::CodeGenerators::SourcePublisher.write(file_path, updated).success?
     end
 
     # -----------------------------------------------------------------
@@ -192,22 +195,29 @@ module Platform
               .to_s.delete_suffix(".rb")
     end
 
-    def save_generator(file_path, source)
-      validation_errors = ::CodeGenerators::GeneratorValidator.validate_source(source)
-      if validation_errors.any?
-        @errors   = validation_errors
-        @kind     = params[:kind]
-        @category = params[:category]
-        @form_data = ::CodeGenerators::FormDataExtractor.new(params).form_data_from_params
-        action     = File.exist?(file_path) ? :edit : :new
-        render action, status: :unprocessable_entity
-        return
-      end
+    def unsupported_element_type_error(file_path)
+      return unless params[:kind] == "element_type"
 
-      FileUtils.mkdir_p(File.dirname(file_path))
-      File.write(file_path, source)
-      Rails.autoloaders.main.reload
-      ::CodeGenerators::GeneratorRegistry.instance.reload!
+      type = file_path.dirname.basename.to_s
+      supported = ::CodeGenerators::GeneratorRegistry::SUPPORTED_ELEMENT_TYPES
+      return if supported.include?(type)
+
+      t("maint_platform.flash.code_generators.unsupported_element_type", type: type, types: supported.join(", "))
+    end
+
+    def render_form_errors(action, errors)
+      @errors    = errors
+      @kind      = params[:kind]
+      @category  = params[:category]
+      @form_data = ::CodeGenerators::FormDataExtractor.new(params).form_data_from_params
+      render action, status: :unprocessable_entity
+    end
+
+    def save_generator(file_path, source)
+      action = File.exist?(file_path) ? :edit : :new
+      errors = ::CodeGenerators::GeneratorValidator.validate_source(source)
+      errors = ::CodeGenerators::SourcePublisher.write(file_path, source).errors if errors.empty?
+      return render_form_errors(action, errors) if errors.any?
 
       yield
     end

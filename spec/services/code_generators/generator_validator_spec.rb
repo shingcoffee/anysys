@@ -82,5 +82,14 @@ RSpec.describe CodeGenerators::GeneratorValidator do
       errors = described_class.validate_source("def foo(")
       expect(errors.length).to eq(1)
     end
+
+    it "localizes errors in the current locale" do
+      source = valid_source.gsub("< CodeGenerators::BaseGenerator", "").gsub(/description "Test"/, "")
+      errors = I18n.with_locale(:"zh-CN") { described_class.validate_source(source) }
+
+      expect(errors).to include("必须继承 CodeGenerators::BaseGenerator", "缺少元数据：description")
+      expect(I18n.with_locale(:"zh-CN") { described_class.validate_source("def foo(") }.first)
+        .to start_with("语法错误：")
+    end
   end
 end

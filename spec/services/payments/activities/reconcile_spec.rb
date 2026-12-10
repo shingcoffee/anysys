@@ -62,15 +62,57 @@ RSpec.describe Payments::Activities::Reconcile do
     order = create(:payment_order, external_ref: "rc-3", amount: 3.00, subject: "s")
     create(:payment, payment_order: order, provider: "alipay", flow: "qr",
            out_trade_no: "OT-3", amount: 3.00, status: "succeeded",
-           paid_at: Time.current)
+           paid_at: Time.utc(2026, 11, 2, 4, 0))
     csv = "trade_no,out_trade_no,amount\nT1,OT-1,1.00\nT2,OT-2,2.00\n"
     allow(Payments::Gateway).to receive(:download_bill).and_return(csv: csv, raw_summary: {})
 
     bill = described_class.call(customer: customer, provider: "alipay",
-                                bill_date: Date.today, bill_type: "all")
+                                bill_date: Date.new(2026, 11, 2), bill_type: "all")
 
     expect(bill.status).to eq("discrepant")
     expect(bill.discrepancy_count).to eq(1)
+  end
+
+  describe "reverse window in the provider's settlement day (A26)" do
+    # 18:00 UTC on Nov 1 is 02:00 on Nov 2 in Beijing, where Alipay and WeChat cut bills.
+    let!(:late_utc) do
+      order = create(:payment_order, external_ref: "rc-tz", amount: 3.00, subject: "s")
+      create(:payment, payment_order: order, provider: "alipay", flow: "qr",
+             out_trade_no: "OT-TZ", amount: 3.00, status: "succeeded",
+             paid_at: Time.utc(2026, 11, 1, 18, 0))
+    end
+
+    before do
+      allow(Payments::Gateway).to receive(:download_bill)
+        .and_return(csv: "out_trade_no,amount\nOT-1,1.00\nOT-2,2.00\n", raw_summary: {})
+    end
+
+    it "counts the payment as missing from the Beijing day it settled on" do
+      bill = described_class.call(customer: customer, provider: "alipay", bill_date: Date.new(2026, 11, 2))
+      expect(bill.discrepancy_count).to eq(1)
+    end
+
+    it "does not expect the payment on the preceding Beijing day" do
+      bill = described_class.call(customer: customer, provider: "alipay", bill_date: Date.new(2026, 11, 1))
+      expect(bill.discrepancy_count).to eq(0)
+    end
+
+    it "uses the same Beijing day for WeChat Pay" do
+      late_utc.update!(provider: "wechat_pay")
+      allow(Payments::Gateway).to receive(:download_bill).and_return(csv: "", rows: [], raw_summary: {})
+
+      expect(described_class.call(customer: customer, provider: "wechat_pay", bill_date: Date.new(2026, 11, 2))
+        .discrepancy_count).to eq(1)
+      expect(described_class.call(customer: customer, provider: "wechat_pay", bill_date: Date.new(2026, 11, 1))
+        .discrepancy_count).to eq(0)
+    end
+  end
+
+  it "declares each gateway's settlement timezone" do
+    expect(Payments::Gateways::Alipay.settlement_timezone).to eq("Asia/Shanghai")
+    expect(Payments::Gateways::WechatPay.settlement_timezone).to eq("Asia/Shanghai")
+    expect(Payments::Gateways::Stripe.settlement_timezone).to eq("UTC")
+    expect(Payments::Gateways::Paypal.settlement_timezone).to eq("UTC")
   end
 
   it "marks the bill failed and re-raises when gateway errors" do

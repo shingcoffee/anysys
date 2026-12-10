@@ -24,6 +24,31 @@ RSpec.describe Member::Mfa::ResetToken do
       expect(result.reason).to eq(:fingerprint_mismatch)
     end
 
+    it "fails verification after the password has changed" do
+      token = described_class.generate(user)
+      user.update!(password: "a-new-password-123", password_confirmation: "a-new-password-123")
+
+      result = described_class.verify(token)
+      expect(result).not_to be_success
+      expect(result.reason).to eq(:fingerprint_mismatch)
+    end
+
+    it "fails verification after the email has changed" do
+      token = described_class.generate(user)
+      user.update!(email: "moved-#{user.id}@example.com")
+
+      result = described_class.verify(token)
+      expect(result).not_to be_success
+      expect(result.reason).to eq(:fingerprint_mismatch)
+    end
+
+    it "does not disclose the otp_secret digest in the signed payload" do
+      token = described_class.generate(user)
+      payload = Rails.application.message_verifier(:member_mfa_reset).verified(token, purpose: :consume)
+
+      expect(payload.symbolize_keys[:fingerprint]).not_to eq(Digest::SHA256.hexdigest(user.otp_secret))
+    end
+
     it "fails verification after the TTL has passed" do
       token = described_class.generate(user)
 
@@ -64,7 +89,7 @@ RSpec.describe Member::Mfa::ResetToken do
       forged_payload = {
         user_id:     user.id,
         customer_id: user.customer_id + 1,
-        fingerprint: described_class.fingerprint(user.otp_secret)
+        fingerprint: described_class.fingerprint(user)
       }
       forged_token = Rails.application.message_verifier(:member_mfa_reset)
                        .generate(forged_payload, purpose: :consume, expires_in: 15.minutes)

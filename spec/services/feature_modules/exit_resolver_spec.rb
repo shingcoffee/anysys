@@ -33,24 +33,46 @@ RSpec.describe FeatureModules::ExitResolver do
   end
 
   describe "kind: 'page'" do
-    it "returns the public page URL when the page is published" do
-      page = create(:page, customer: customer, launched: true)
+    def resolve_for(audience, target)
+      described_class.call(customer: customer, module_key: "demo", session_exit_target: target, audience: audience)
+    end
+
+    it "returns the public page URL when the page is published to the public" do
+      page = create(:page, :for_public, customer: customer, launched: true)
       expect(resolve("kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/page/#{page.public_uuid}")
     end
 
-    it "returns the editor page URL when the page is not published" do
-      page = create(:page, customer: customer, launched: false)
-      expect(resolve("kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/admin/maintenance/pages/#{page.id}")
+    it "never sends anyone to page maintenance for an unlaunched page and continues the chain" do
+      page = create(:page, :for_public, :for_member, customer: customer, launched: false)
+      expect(resolve("kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/admin/dashboard")
+      expect(resolve_for("public", "kind" => "page", "page_id" => page.id)).to eq("/")
+      expect(resolve_for("member", "kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/member")
+    end
+
+    it "skips a launched page the audience cannot open" do
+      page = create(:page, :member_only, customer: customer, launched: true)
+      expect(resolve_for("public", "kind" => "page", "page_id" => page.id)).to eq("/")
+      expect(resolve("kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/admin/dashboard")
+    end
+
+    it "opens a member page on the member surface for a member" do
+      page = create(:page, :member_only, customer: customer, launched: true)
+      expect(resolve_for("member", "kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/member/pages/#{page.id}")
+    end
+
+    it "sends a member to a public-only page's public URL" do
+      page = create(:page, :public_only, customer: customer, launched: true)
+      expect(resolve_for("member", "kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/page/#{page.public_uuid}")
     end
 
     it "skips when the page belongs to another customer" do
       other = create(:customer)
-      other_page = create(:page, customer: other, launched: true)
+      other_page = create(:page, :for_public, customer: other, launched: true)
       expect(resolve("kind" => "page", "page_id" => other_page.id)).to eq("/#{customer.id}/admin/dashboard")
     end
 
     it "returns the public URL for a launched shared page" do
-      page = create(:page, :shared, launched: true)
+      page = create(:page, :shared, :for_public, launched: true)
       expect(resolve("kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/page/#{page.public_uuid}")
     end
   end
@@ -76,7 +98,7 @@ RSpec.describe FeatureModules::ExitResolver do
 
   describe "fallback chain" do
     it "falls back to customer-level override when session target is absent" do
-      page = create(:page, customer: customer, launched: true)
+      page = create(:page, :for_public, customer: customer, launched: true)
       customer_feature_module.update!(configuration: { exit_landing_page: { kind: "page", page_id: page.id } }.to_json)
 
       expect(resolve(nil)).to eq("/#{customer.id}/page/#{page.public_uuid}")
@@ -170,11 +192,10 @@ RSpec.describe FeatureModules::ExitResolver do
   end
 
   describe "resolve_page — launched page without public_uuid" do
-    it "returns the admin editor URL when page is launched but public_uuid is blank" do
-      page = create(:page, customer: customer, launched: true)
+    it "continues the chain instead of the admin editor URL when public_uuid is blank" do
+      page = create(:page, :for_public, customer: customer, launched: true)
       page.update_column(:public_uuid, nil)  # force blank after launch
-      expect(resolve("kind" => "page", "page_id" => page.id))
-        .to eq("/#{customer.id}/admin/maintenance/pages/#{page.id}")
+      expect(resolve("kind" => "page", "page_id" => page.id)).to eq("/#{customer.id}/admin/dashboard")
     end
   end
 

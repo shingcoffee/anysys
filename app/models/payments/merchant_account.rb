@@ -32,6 +32,7 @@ module Payments
     # tenant's (or the sibling sandbox/production row's) merchant_id raises
     # RecordNotUnique and 500s the Settings save instead of a 422.
     validates :merchant_id, uniqueness: { scope: :provider }
+    validate :notify_url_override_is_public_https, if: -> { notify_url_override.present? }
 
     scope :active, -> { where(status: "active") }
 
@@ -75,6 +76,12 @@ module Payments
         new_val.nil? || (new_val.respond_to?(:empty?) && new_val.empty?) ? old : new_val
       end
       self.credentials_json = merged
+    end
+
+    private
+
+    def notify_url_override_is_public_https
+      errors.add(:notify_url_override, :public_https) unless Payments::NotifyUrl.acceptable?(notify_url_override)
     end
   end
 end

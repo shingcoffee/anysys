@@ -12,6 +12,7 @@
 
   <%= form_with url: helpers.admin_modules_payments_transaction_refunds_path(customer_id: helpers.params[:customer_id], transaction_id: payment.id),
                 method: :post, class: "mt-6 flex flex-col gap-4" do |f| %>
+    <%= hidden_field_tag :request_token, request_token %>
     <div>
       <%= f.label :amount, t("comp_payments.refund.amount_label"), class: "form-label" %>
       <%= f.number_field :amount,

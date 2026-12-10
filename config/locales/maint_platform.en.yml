@@ -33,6 +33,16 @@ en:
         updated_versioned: Generator updated (v%{version})
         updated: Generator updated
         deleted: Generator deleted
+        reloading_disabled: "Generators can't be changed while code reloading is disabled (for example in production). Change the source and redeploy instead."
+        load_failed: "The generator failed to load, so the previous version was kept: %{error}"
+        unsupported_element_type: "Element type \"%{type}\" is not supported. Supported types: %{types}"
+        validator:
+          syntax_error: "Syntax error: %{message}"
+          base_class_required: "Must inherit from CodeGenerators::BaseGenerator"
+          generate_body_required: "Missing required method: generate_body"
+          config_validation_required: "Missing required config validation: define validate_config or a config_schema block"
+          metadata_block_required: "Missing generator_metadata block"
+          metadata_field_required: "Missing metadata: %{field}"
       customer_contexts:
         now_acting_as: Now acting as %{name}
         returned_to_platform: Returned to platform context
@@ -221,6 +231,12 @@ en:
           dkim_key_keep_hint: Leave private key blank to keep the existing encrypted value.
           dkim_private_key_label: DKIM Private Key (PEM)
           dns_txt_hint: DNS TXT Record (add to your DNS provider)
+          host_placeholder: "smtp.example.com"
+          port_placeholder: "587"
+          domain_placeholder: "example.com"
+          dkim_selector_placeholder: "mail"
+          dkim_private_key_placeholder: "-----BEGIN RSA PRIVATE KEY-----\n..."
+          secret_kept_placeholder: "••••••••"
       platform_settings:
         title: "Email — Platform Settings"
         page_description: "Choose the live delivery vendor per environment. Edit a vendor only when you need to change its credentials."

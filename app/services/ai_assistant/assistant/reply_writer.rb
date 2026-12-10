@@ -56,7 +56,7 @@ module AiAssistant
         end
         return operation.call unless @write_guard
 
-        @write_guard.call(required_status: @required_status, &operation)
+        @write_guard.call(required_status: @required_status, authorize: false, &operation)
       end
 
       def parking_proposal?

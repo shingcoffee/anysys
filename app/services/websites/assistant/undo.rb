@@ -11,6 +11,9 @@ module Websites
     class Undo
       KEY = "website_undo"
       RESTORED = %w[title slug nav_visible sections].freeze
+      # Every field an admin can change after the reply, so Undo never deletes
+      # or overwrites that work.
+      FINGERPRINTED = %w[title slug nav_visible home published position layout_key theme_key sections].freeze
 
       Result = Struct.new(:success?, :errors, keyword_init: true)
 
@@ -41,7 +44,7 @@ module Websites
         end
 
         def fingerprint(page)
-          Digest::SHA256.hexdigest(JSON.generate([page.title, page.slug, page.nav_visible, page.home, page.published, page.sections]))
+          Digest::SHA256.hexdigest(JSON.generate(FINGERPRINTED.map { |field| page.public_send(field) }))
         end
 
         # nil when the reply wrote nothing to the website.

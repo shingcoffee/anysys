@@ -9,7 +9,7 @@ RSpec.describe "Exit fallback chain", type: :model do
       .tap { |mod| mod.update!(handoff_enabled: true) }
   end
   let(:cfm) { FeatureModules::CustomerAssignment.find_by!(customer: customer, feature_module: fm) }
-  let(:landing) { create(:page, customer: customer, launched: true) }
+  let(:landing) { create(:page, :for_public, customer: customer, launched: true) }
 
   before { Current.customer = customer }
   after  { Current.customer = nil }

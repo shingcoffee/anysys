@@ -208,8 +208,7 @@ module FlowchartRuntime
         result = case current_type
         when :NUMBER then advance[1]
         when :STRING
-                   val = advance[1]
-                   "'#{val[1..-2]}'"
+                   EntityEntry.connection.quote(advance[1][1..-2])
         when :LPAREN
                    advance
                    expr = parse_additive

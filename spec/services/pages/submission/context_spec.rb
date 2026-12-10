@@ -37,6 +37,7 @@ RSpec.describe Pages::Submission::Context do
     described_class.new(
       page: page, target: target, input: input, audience: audience, viewer: viewer,
       authentication: :auth, continuation: { "action_key" => "enroll" },
+      journey_continuation: { "action_key" => "member_join" },
       journey: { "key" => "join", "step" => "start" },
       request: { request_ip: "127.0.0.1", user_agent: "RSpec", locale: "en",
                  request_id: "spec", device_type: "desktop" }
@@ -57,6 +58,8 @@ RSpec.describe Pages::Submission::Context do
     expect(ctx[:source]).to include("surface" => "page", "page_id" => page.id)
     expect(ctx[:journey]).to eq("key" => "join", "step" => "start")
     expect(ctx[:authentication]).to eq(:auth)
+    expect(ctx[:continuation]).to eq("action_key" => "enroll")
+    expect(ctx[:journey_continuation]).to eq("action_key" => "member_join")
     expect(ctx[:current_person_ids]).to eq({})
   end
 

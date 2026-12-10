@@ -22,6 +22,8 @@ module Member
       raise ActiveRecord::RecordNotFound unless @page.visible_to?(:member)
 
       entry = edited_entry
+      raise ActiveRecord::RecordNotFound if entry.nil? && menu_entries_switched_off?
+
       prepare_page_render(@page, submit_params: { entry_id: entry&.id }.compact, prefill: page_prefill(entry))
       return unless flash[:page_submitted].to_i == @page.id
 
@@ -34,6 +36,16 @@ module Member
     end
 
     private
+
+    # Opened on its own, a page is the target of its member menu entries (the
+    # page's own, or a journey's that starts on it). Once an admin switches
+    # every such entry off, the URL closes with the menu. Pages without a menu
+    # entry (later journey steps, record pages) stay reachable, and so does a
+    # row edit through `entry`.
+    def menu_entries_switched_off?
+      entries = Member::Surfaces.linking_to("pages/#{@page.id}", customer: current_customer)
+      entries.any? && entries.none? { |entry| entry.enabled_for?(current_user) }
+    end
 
     def edited_entry
       return if params[:entry].blank?

@@ -2,6 +2,8 @@
 
 module Authentication
   class SignInLinkMailer < ApplicationMailer
+    self.delivery_job = Authentication::SensitiveMailDeliveryJob
+
     def sign_in_link(user, token)
       @resource = user
       @token = token

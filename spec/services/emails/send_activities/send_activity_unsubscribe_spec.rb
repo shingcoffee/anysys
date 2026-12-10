@@ -17,6 +17,17 @@ RSpec.describe Emails::SendActivities::SendActivityUnsubscribe do
     expect(Emails::Suppression.suppressed?(customer_id: user.customer_id, email: user.email)).to be(true)
   end
 
+  it "stops resolving or suppressing once the token lifetime has passed" do
+    token = described_class.token_for(user)
+
+    travel_to(described_class::LIFETIME.from_now - 1.minute) { expect(described_class.find_user(token)).to eq(user) }
+    travel_to(described_class::LIFETIME.from_now + 1.minute) do
+      expect(described_class.emailed_address(token)).to be_nil
+      expect(described_class.unsubscribe(token)).to be_nil
+    end
+    expect(Emails::Suppression.suppressed?(customer_id: user.customer_id, email: user.email)).to be(false)
+  end
+
   it "returns nil for a tampered token" do
     expect(described_class.find_user("garbage")).to be_nil
     expect(described_class.emailed_address("garbage")).to be_nil

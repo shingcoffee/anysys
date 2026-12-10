@@ -8,6 +8,7 @@ module Captcha
     SETTINGS_CACHE_TTL = 60.seconds
     SNAPSHOT_TTL = 10.minutes
     MAX_FILE_BYTES = 5.megabytes
+    MAX_PENDING_SNAPSHOT_BYTES = 500.megabytes
     MIN_CUSTOM_LIMIT = 1
     MAX_CUSTOM_LIMIT = 10_000
     MIN_CUSTOM_PERIOD_MINUTES = 1

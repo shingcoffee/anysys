@@ -137,40 +137,54 @@ RSpec.describe Payments::Activities::HandleWebhook do
   describe "async refund settlement (H1)" do
     let(:paid_payment) do
       create(:payment, payment_order: wechat_order, provider: "wechat_pay", flow: "qr",
-                                out_trade_no: "WX-RF-P", amount: 1.00, status: "succeeded")
+                                out_trade_no: "WX-RF-P", psp_transaction_id: "wx_tx_p",
+                                amount: 1.00, status: "succeeded")
+    end
+
+    def wechat_refund_payload(out_refund_no, status: "SUCCESS", event: "REFUND.SUCCESS", **resource)
+      { "event_type" => event,
+        "resource" => { "out_refund_no" => out_refund_no, "refund_id" => "wx_re_#{out_refund_no}",
+                        "refund_status" => status, "out_trade_no" => "WX-RF-P", "transaction_id" => "wx_tx_p",
+                        "amount" => { "total" => 100, "refund" => 100 } }.merge(resource.stringify_keys) }
+    end
+
+    def stripe_refund_object(id, **overrides)
+      { "id" => id, "status" => "succeeded", "amount" => 100, "currency" => "cny",
+        "payment_intent" => "pi_rf_p" }.merge(overrides.stringify_keys)
+    end
+
+    def paypal_refund_resource(id, **overrides)
+      { "id" => id, "status" => "COMPLETED", "amount" => { "value" => "1.00", "currency_code" => "CNY" },
+        "links" => [{ "rel" => "up", "href" => "https://api-m.paypal.com/v2/payments/captures/CAP-RF-P" }] }
+        .merge(overrides.stringify_keys)
     end
 
     it "settles a WeChat REFUND.SUCCESS by out_refund_no and refunds the order" do
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-1",
                                         amount: 1.00, status: "processing")
-      payload = { "event_type" => "REFUND.SUCCESS",
-                  "resource" => { "out_refund_no" => "RF-1", "refund_id" => "wx_re_1",
-                                  "refund_status" => "SUCCESS" } }
 
-      dispatch(provider: "wechat_pay", verified_payload: payload)
+      dispatch(provider: "wechat_pay", verified_payload: wechat_refund_payload("RF-1"))
 
       expect(refund.reload.status).to eq("succeeded")
-      expect(refund.psp_refund_id).to eq("wx_re_1")
+      expect(refund.psp_refund_id).to eq("wx_re_RF-1")
       expect(wechat_order.reload.status).to eq("refunded")
     end
 
     it "marks a WeChat refund failed on REFUND.ABNORMAL" do
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-2",
                                         amount: 1.00, status: "processing")
-      payload = { "event_type" => "REFUND.ABNORMAL",
-                  "resource" => { "out_refund_no" => "RF-2", "refund_status" => "ABNORMAL" } }
 
-      dispatch(provider: "wechat_pay", verified_payload: payload)
+      dispatch(provider: "wechat_pay",
+               verified_payload: wechat_refund_payload("RF-2", status: "ABNORMAL", event: "REFUND.ABNORMAL"))
 
       expect(refund.reload.status).to eq("failed")
     end
 
     it "settles a Stripe refund.updated by psp_refund_id" do
-      paid_payment.update!(provider: "stripe")
+      paid_payment.update!(provider: "stripe", psp_transaction_id: "pi_rf_p")
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-3",
                                         amount: 1.00, status: "processing", psp_refund_id: "re_123")
-      payload = { "type" => "refund.updated",
-                  "data" => { "object" => { "id" => "re_123", "status" => "succeeded" } } }
+      payload = { "type" => "refund.updated", "data" => { "object" => stripe_refund_object("re_123") } }
 
       dispatch(provider: "stripe", verified_payload: payload)
 
@@ -178,12 +192,11 @@ RSpec.describe Payments::Activities::HandleWebhook do
     end
 
     it "settles a Stripe refund.updated by metadata out_refund_no when psp_refund_id is not yet stored" do
-      paid_payment.update!(provider: "stripe")
+      paid_payment.update!(provider: "stripe", psp_transaction_id: "pi_rf_p")
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-3b",
                                         amount: 1.00, status: "processing")
       payload = { "type" => "refund.updated",
-                  "data" => { "object" => { "id" => "re_race", "status" => "succeeded",
-                                            "metadata" => { "out_refund_no" => "RF-3b" } } } }
+                  "data" => { "object" => stripe_refund_object("re_race", metadata: { "out_refund_no" => "RF-3b" }) } }
 
       dispatch(provider: "stripe", verified_payload: payload)
 
@@ -192,11 +205,10 @@ RSpec.describe Payments::Activities::HandleWebhook do
     end
 
     it "settles a PayPal PAYMENT.CAPTURE.REFUNDED by psp_refund_id" do
-      paid_payment.update!(provider: "paypal")
+      paid_payment.update!(provider: "paypal", psp_transaction_id: "CAP-RF-P")
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-4",
                                         amount: 1.00, status: "processing", psp_refund_id: "pp_ref_1")
-      payload = { "event_type" => "PAYMENT.CAPTURE.REFUNDED",
-                  "resource" => { "id" => "pp_ref_1" } }
+      payload = { "event_type" => "PAYMENT.CAPTURE.REFUNDED", "resource" => paypal_refund_resource("pp_ref_1") }
 
       dispatch(provider: "paypal", verified_payload: payload)
 
@@ -204,11 +216,11 @@ RSpec.describe Payments::Activities::HandleWebhook do
     end
 
     it "settles a PayPal PAYMENT.CAPTURE.REFUNDED by invoice_id when psp_refund_id is not yet stored" do
-      paid_payment.update!(provider: "paypal")
+      paid_payment.update!(provider: "paypal", psp_transaction_id: "CAP-RF-P")
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-4b",
                                         amount: 1.00, status: "processing")
       payload = { "event_type" => "PAYMENT.CAPTURE.REFUNDED",
-                  "resource" => { "id" => "pp_race", "invoice_id" => "RF-4b" } }
+                  "resource" => paypal_refund_resource("pp_race", invoice_id: "RF-4b") }
 
       dispatch(provider: "paypal", verified_payload: payload)
 
@@ -219,28 +231,172 @@ RSpec.describe Payments::Activities::HandleWebhook do
     it "stamps a WeChat refund's succeeded_at from resource.success_time, not local time (D)" do
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-5",
                                         amount: 1.00, status: "processing")
-      payload = { "event_type" => "REFUND.SUCCESS",
-                  "resource" => { "out_refund_no" => "RF-5", "refund_id" => "wx_re_5",
-                                  "refund_status" => "SUCCESS",
-                                  "success_time" => "2026-07-12T23:50:00+08:00" } }
 
-      dispatch(provider: "wechat_pay", verified_payload: payload)
+      dispatch(provider: "wechat_pay",
+               verified_payload: wechat_refund_payload("RF-5", success_time: "2026-07-12T23:50:00+08:00"))
 
       expect(refund.reload.succeeded_at.to_date).to eq(Date.new(2026, 7, 12))
     end
 
     it "stamps a Stripe refund's succeeded_at from the Refund object's created, not local time (D)" do
-      paid_payment.update!(provider: "stripe")
+      paid_payment.update!(provider: "stripe", psp_transaction_id: "pi_rf_p")
       refund = create(:payment_refund, payment: paid_payment, out_refund_no: "RF-6",
                                         amount: 1.00, status: "processing", psp_refund_id: "re_456")
       created_at = Time.utc(2026, 7, 10, 8, 0, 0)
       payload = { "type" => "refund.updated",
-                  "data" => { "object" => { "id" => "re_456", "status" => "succeeded",
-                                            "created" => created_at.to_i } } }
+                  "data" => { "object" => stripe_refund_object("re_456", created: created_at.to_i) } }
 
       dispatch(provider: "stripe", verified_payload: payload)
 
       expect(refund.reload.succeeded_at).to be_within(1.second).of(created_at)
+    end
+
+    describe "callback assertions bound to the local refund (A24)" do
+      let(:order_with_partial) { create(:payment_order, external_ref: "rf-bind", amount: 50.00, currency: "USD", subject: "s") }
+
+      shared_examples "a quarantined refund callback" do
+        it "leaves the refund unsettled and the order untouched" do
+          refund
+          expect(Rails.logger).to receive(:error).with(/refund mismatch/).at_least(:once)
+          allow(Rails.logger).to receive(:error)
+
+          dispatch(provider: provider, verified_payload: payload)
+
+          expect(refund.reload.status).to eq("processing")
+          expect(refund.succeeded_at).to be_nil
+          expect(refund.payment.payment_order.reload.status).not_to be_in(%w[refunded partial_refund])
+        end
+      end
+
+      context "WeChat" do
+        let(:provider) { "wechat_pay" }
+        let(:refund) do
+          create(:payment_refund, payment: paid_payment, out_refund_no: "RF-W", amount: 1.00, status: "processing")
+        end
+
+        context "with a different refund amount" do
+          let(:payload) { wechat_refund_payload("RF-W", amount: { "total" => 100, "refund" => 1 }) }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with no refund amount" do
+          let(:payload) { wechat_refund_payload("RF-W", amount: { "total" => 100 }) }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with another trade as the parent" do
+          let(:payload) { wechat_refund_payload("RF-W", out_trade_no: "WX-OTHER") }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with another WeChat transaction as the parent" do
+          let(:payload) { wechat_refund_payload("RF-W", transaction_id: "wx_tx_other") }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with no parent identity" do
+          let(:payload) { wechat_refund_payload("RF-W", out_trade_no: nil, transaction_id: nil) }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with a non-CNY currency" do
+          let(:payload) { wechat_refund_payload("RF-W", amount: { "total" => 100, "refund" => 100, "currency" => "USD" }) }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with a failure outcome for another trade" do
+          let(:payload) do
+            wechat_refund_payload("RF-W", status: "ABNORMAL", event: "REFUND.ABNORMAL", out_trade_no: "WX-OTHER")
+          end
+          it_behaves_like "a quarantined refund callback"
+        end
+      end
+
+      context "Stripe" do
+        let(:provider) { "stripe" }
+        let(:refund) do
+          payment = create(:payment, payment_order: order_with_partial, provider: "stripe", flow: "card",
+                           out_trade_no: "ST-RF-B", psp_transaction_id: "pi_bound", amount: 50.00, status: "succeeded")
+          create(:payment_refund, payment: payment, out_refund_no: "RF-S", amount: 50.00,
+                                  status: "processing", psp_refund_id: "re_bound")
+        end
+        let(:object) { { "id" => "re_bound", "status" => "succeeded", "amount" => 5000, "currency" => "usd", "payment_intent" => "pi_bound" } }
+        let(:payload) { { "type" => "refund.updated", "data" => { "object" => object.merge(overrides) } } }
+
+        it "settles when amount, currency and payment intent match" do
+          refund
+          dispatch(provider: provider, verified_payload: { "type" => "refund.updated", "data" => { "object" => object } })
+          expect(refund.reload.status).to eq("succeeded")
+        end
+
+        context "reporting EUR 1 for a USD 50 refund (the audit repro)" do
+          let(:overrides) { { "amount" => 100, "currency" => "eur" } }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with another payment intent as the parent" do
+          let(:overrides) { { "payment_intent" => "pi_other" } }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with a missing currency" do
+          let(:overrides) { { "currency" => nil } }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with a non-integer amount" do
+          let(:overrides) { { "amount" => "5000" } }
+          it_behaves_like "a quarantined refund callback"
+        end
+      end
+
+      context "PayPal" do
+        let(:provider) { "paypal" }
+        let(:refund) do
+          payment = create(:payment, payment_order: order_with_partial, provider: "paypal", flow: "card",
+                           out_trade_no: "PP-RF-B", psp_transaction_id: "CAP-BOUND", amount: 50.00, status: "succeeded")
+          create(:payment_refund, payment: payment, out_refund_no: "RF-P", amount: 50.00,
+                                  status: "processing", psp_refund_id: "pp_bound")
+        end
+        let(:resource) do
+          { "id" => "pp_bound", "status" => "COMPLETED", "amount" => { "value" => "50.00", "currency_code" => "USD" },
+            "links" => [{ "rel" => "up", "href" => "https://api-m.paypal.com/v2/payments/captures/CAP-BOUND" }] }
+        end
+        let(:payload) { { "event_type" => "PAYMENT.CAPTURE.REFUNDED", "resource" => resource.merge(overrides) } }
+
+        it "settles when amount, currency and parent capture match" do
+          refund
+          dispatch(provider: provider, verified_payload: { "event_type" => "PAYMENT.CAPTURE.REFUNDED", "resource" => resource })
+          expect(refund.reload.status).to eq("succeeded")
+        end
+
+        it "accepts the parent capture from supplementary related ids" do
+          refund
+          bound = resource.except("links").merge("supplementary_data" => { "related_ids" => { "capture_id" => "CAP-BOUND" } })
+          dispatch(provider: provider, verified_payload: { "event_type" => "PAYMENT.CAPTURE.REFUNDED", "resource" => bound })
+          expect(refund.reload.status).to eq("succeeded")
+        end
+
+        context "with a different amount" do
+          let(:overrides) { { "amount" => { "value" => "1.00", "currency_code" => "USD" } } }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with a different currency" do
+          let(:overrides) { { "amount" => { "value" => "50.00", "currency_code" => "EUR" } } }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with another capture as the parent" do
+          let(:overrides) { { "links" => [{ "rel" => "up", "href" => "https://api-m.paypal.com/v2/payments/captures/CAP-OTHER" }] } }
+          it_behaves_like "a quarantined refund callback"
+        end
+
+        context "with no parent capture" do
+          let(:overrides) { { "links" => [] } }
+          it_behaves_like "a quarantined refund callback"
+        end
+      end
     end
   end
 
@@ -634,10 +790,10 @@ RSpec.describe Payments::Activities::HandleWebhook do
       other_payment = create(:payment, customer: other_customer, provider: "stripe", status: "succeeded")
       foreign = create(:payment_refund, customer: other_customer, payment: other_payment,
                        status: "processing", psp_refund_id: "re_shared")
-      own_payment = create(:payment, customer: customer, provider: "stripe", status: "succeeded")
+      own_payment = create(:payment, customer: customer, provider: "stripe", status: "succeeded", psp_transaction_id: "pi_own")
       own = create(:payment_refund, payment: own_payment, status: "processing", psp_refund_id: "re_shared")
       payload = { "type" => "refund.updated", "data" => { "object" => {
-        "id" => "re_shared", "status" => "succeeded"
+        "id" => "re_shared", "status" => "succeeded", "amount" => 100, "currency" => "cny", "payment_intent" => "pi_own"
       } } }
 
       described_class.call(provider: "stripe", verified_payload: payload, signing_account_id: signer.id)

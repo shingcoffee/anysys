@@ -15,6 +15,7 @@ RSpec.describe Payments::Gateways::Alipay do
            out_trade_no: "ot-1", amount: 1.00)
   end
   let(:gateway) { described_class.new(account: account) }
+  let(:sandbox_endpoint) { described_class::SANDBOX_GATEWAY }
 
   before do
     Current.customer = customer
@@ -41,7 +42,7 @@ RSpec.describe Payments::Gateways::Alipay do
   end
 
   it "charges via alipay.trade.precreate for QR flow" do
-    stub_request(:post, described_class::GATEWAY)
+    stub_request(:post, sandbox_endpoint)
       .to_return(status: 200,
                  body: File.read("spec/fixtures/payments/alipay/qr_precreate.json"),
                  headers: { "Content-Type" => "application/json" })
@@ -51,7 +52,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
   it "signs with RSA2 — sign param present" do
     captured = nil
-    stub_request(:post, described_class::GATEWAY)
+    stub_request(:post, sandbox_endpoint)
       .with { |req| captured = req; true }
       .to_return(status: 200, body: "{}")
     gateway.charge(order: order, payment: payment, flow: :qr) rescue nil
@@ -62,7 +63,7 @@ RSpec.describe Payments::Gateways::Alipay do
   end
 
   it "raises ApiError when code != 10000" do
-    stub_request(:post, described_class::GATEWAY)
+    stub_request(:post, sandbox_endpoint)
       .to_return(status: 200,
                  body: '{"alipay_trade_precreate_response":{"code":"40004","msg":"Biz Error"}}',
                  headers: { "Content-Type" => "application/json" })
@@ -72,7 +73,7 @@ RSpec.describe Payments::Gateways::Alipay do
   end
 
   it "maps query trade_status TRADE_SUCCESS to :succeeded" do
-    stub_request(:post, described_class::GATEWAY)
+    stub_request(:post, sandbox_endpoint)
       .to_return(status: 200,
                   body: '{"alipay_trade_query_response":{"code":"10000","trade_status":"TRADE_SUCCESS","trade_no":"T99"}}',
                  headers: { "Content-Type" => "application/json" })
@@ -136,7 +137,7 @@ RSpec.describe Payments::Gateways::Alipay do
     it "builds a fully-signed alipay.trade.wap.pay page URL for H5 flow" do
       res = gateway.charge(order: order, payment: payment, flow: :h5)
       url = res[:prepay_payload][:h5_url]
-      expect(url).to start_with("#{described_class::GATEWAY}?")
+      expect(url).to start_with("#{sandbox_endpoint}?")
 
       params = CGI.parse(URI.parse(url).query).transform_values(&:first)
       expect(params["method"]).to eq("alipay.trade.wap.pay")
@@ -164,7 +165,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
     it "signs API calls with an Asia/Shanghai timestamp regardless of server TZ" do
       captured = nil
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .with { |req| captured = req; true }
         .to_return(status: 200,
                    body: '{"alipay_trade_precreate_response":{"code":"10000","qr_code":"qr://x"}}',
@@ -176,7 +177,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "charges via alipay.trade.create for JSAPI flow and returns trade_no" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_create_response":{"code":"10000","msg":"Success","trade_no":"T-JSAPI-1"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -187,7 +188,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
     it "omits buyer_id for JSAPI when openid is absent" do
       captured = nil
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .with { |req| captured = req; true }
         .to_return(status: 200,
                    body: '{"alipay_trade_create_response":{"code":"10000","msg":"Success","trade_no":"T-1"}}',
@@ -205,7 +206,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
   describe "refund" do
     it "returns psp_refund_id and succeeded status on success" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: File.read("spec/fixtures/payments/alipay/refund_success.json"),
                    headers: { "Content-Type" => "application/json" })
@@ -219,7 +220,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "raises ApiError when refund response code != 10000" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_refund_response":{"code":"40004","msg":"Refund Failed"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -232,7 +233,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
   describe "close" do
     it "calls alipay.trade.close and returns status :closed" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_close_response":{"code":"10000","msg":"Success"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -243,7 +244,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
   describe "subscribe" do
     it "calls alipay.user.agreement.page.sign and returns sign_url_or_params" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_user_agreement_page_sign_response":{"code":"10000","sign_str":"sign_param_string"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -258,7 +259,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
   describe "cancel_subscription" do
     it "calls alipay.user.agreement.unsign and returns status :cancelled" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_user_agreement_unsign_response":{"code":"10000","msg":"Success"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -271,7 +272,7 @@ RSpec.describe Payments::Gateways::Alipay do
   describe "charge_subscription" do
     it "returns psp_transaction_id on success and charges payment.amount" do
       captured = nil
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .with { |req| captured = req; true }
         .to_return(status: 200,
                    body: '{"alipay_trade_pay_response":{"code":"10000","msg":"Success","trade_no":"T-SUB-1"}}',
@@ -288,7 +289,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "raises ApiError when charge_subscription response code != 10000" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_pay_response":{"code":"40004","msg":"Balance Insufficient"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -306,7 +307,7 @@ RSpec.describe Payments::Gateways::Alipay do
   describe "download_bill" do
     it "calls bill.downloadurl.query and returns csv content" do
       bill_url = "https://billfiles.alipay.com/bill.csv"
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: %({"alipay_data_dataservice_bill_downloadurl_query_response":{"code":"10000","bill_download_url":"#{bill_url}"}}),
                    headers: { "Content-Type" => "application/json" })
@@ -319,12 +320,12 @@ RSpec.describe Payments::Gateways::Alipay do
 
   describe "map_status branches" do
     before do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200, body: '{}', headers: { "Content-Type" => "application/json" })
     end
 
     it "maps TRADE_FINISHED to :succeeded" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_query_response":{"code":"10000","trade_status":"TRADE_FINISHED","trade_no":"T-FIN"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -333,7 +334,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "maps WAIT_BUYER_PAY to :pending" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_query_response":{"code":"10000","trade_status":"WAIT_BUYER_PAY","trade_no":"T-W"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -342,7 +343,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "maps TRADE_CLOSED to :closed" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_query_response":{"code":"10000","trade_status":"TRADE_CLOSED","trade_no":"T-C"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -351,7 +352,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "does not turn an unknown trade_status into a definitive failure" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_query_response":{"code":"10000","trade_status":"UNKNOWN_STATE","trade_no":"T-U"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -359,7 +360,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "does not turn an absent trade_status into a definitive failure" do
-      stub_request(:post, described_class::GATEWAY)
+      stub_request(:post, sandbox_endpoint)
         .to_return(status: 200,
                    body: '{"alipay_trade_query_response":{"code":"10000","trade_no":"T-NIL"}}',
                    headers: { "Content-Type" => "application/json" })
@@ -376,7 +377,7 @@ RSpec.describe Payments::Gateways::Alipay do
     }.each do |operation, (root, invoke)|
       it "rejects #{operation} business errors instead of reporting local success/failure" do
         payload = { root => { "code" => "40004", "msg" => "Business Failed", "sub_code" => "ACQ.INVALID_PARAMETER" } }
-        stub_request(:post, described_class::GATEWAY).to_return(status: 200, body: payload.to_json)
+        stub_request(:post, sandbox_endpoint).to_return(status: 200, body: payload.to_json)
 
         argument = operation == :cancel ? double(psp_agreement_id: "agree-1", billing_owned?: false) : order
         expect { invoke.call(gateway, payment, argument) }.to raise_error(Payments::Errors::ApiError) do |error|
@@ -387,7 +388,7 @@ RSpec.describe Payments::Gateways::Alipay do
       end
 
       it "keeps #{operation} uncertain when Alipay reports Service Currently Unavailable" do
-        stub_request(:post, described_class::GATEWAY).to_return(
+        stub_request(:post, sandbox_endpoint).to_return(
           status: 200, body: { root => { code: "20000", msg: "Service Currently Unavailable" } }.to_json
         )
         argument = operation == :cancel ? double(psp_agreement_id: "agree-1", billing_owned?: false) : order
@@ -396,7 +397,7 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "does not classify a processing agreement charge as declined or captured" do
-      stub_request(:post, described_class::GATEWAY).to_return(
+      stub_request(:post, sandbox_endpoint).to_return(
         status: 200, body: { alipay_trade_pay_response: { code: "10003", msg: "Order Processing" } }.to_json
       )
       subscription = double(plan_name: "Monthly", psp_agreement_id: "agree-1", billing_owned?: false)
@@ -405,14 +406,14 @@ RSpec.describe Payments::Gateways::Alipay do
     end
 
     it "handles the common error_response root" do
-      stub_request(:post, described_class::GATEWAY).to_return(
+      stub_request(:post, sandbox_endpoint).to_return(
         status: 200, body: { error_response: { code: "40002", msg: "Invalid Arguments" } }.to_json
       )
       expect { gateway.close(payment: payment) }.to raise_error(Payments::Errors::ApiError)
     end
 
     it "does not infer non-execution from an unrecognized Alipay business failure" do
-      stub_request(:post, described_class::GATEWAY).to_return(status: 200, body: {
+      stub_request(:post, sandbox_endpoint).to_return(status: 200, body: {
         alipay_trade_precreate_response: { code: "40004", msg: "Business Failed", sub_code: "ACQ.UNKNOWN_OUTCOME" }
       }.to_json)
       expect { gateway.charge(order: order, payment: payment, flow: :qr) }
@@ -421,13 +422,13 @@ RSpec.describe Payments::Gateways::Alipay do
 
     ["{}", '{"alipay_trade_close_response":[]}', '{"alipay_trade_close_response":{}}', "null", "[]"].each do |body|
       it "keeps a malformed business reply uncertain: #{body}" do
-        stub_request(:post, described_class::GATEWAY).to_return(status: 200, body: body)
+        stub_request(:post, sandbox_endpoint).to_return(status: 200, body: body)
         expect { gateway.close(payment: payment) }.to raise_error(Payments::Errors::TransportError)
       end
     end
 
     it "does not try to download a nil bill URL after a business failure" do
-      stub_request(:post, described_class::GATEWAY).to_return(
+      stub_request(:post, sandbox_endpoint).to_return(
         status: 200, body: { alipay_data_dataservice_bill_downloadurl_query_response: { code: "40004", msg: "Bill unavailable" } }.to_json
       )
       expect { gateway.download_bill(bill_date: Date.current, bill_type: "all") }
@@ -438,7 +439,7 @@ RSpec.describe Payments::Gateways::Alipay do
 
   describe "normalized query assertions" do
     it "returns major units, currency and Beijing-local settlement time" do
-      stub_request(:post, described_class::GATEWAY).to_return(status: 200, body: {
+      stub_request(:post, sandbox_endpoint).to_return(status: 200, body: {
         alipay_trade_query_response: { code: "10000", trade_status: "TRADE_SUCCESS", trade_no: "T1",
                                       total_amount: "1.00", send_pay_date: "2026-10-10 23:30:00" }
       }.to_json)
@@ -447,12 +448,53 @@ RSpec.describe Payments::Gateways::Alipay do
     end
   end
 
+  describe "mode-aware endpoint (A25)" do
+    let(:refund) { double("refund", out_refund_no: "rf-mode", amount: 0.50, reason: "r") }
+    let(:subscription) { double("subscription", psp_agreement_id: "agree-1", billing_owned?: false, plan_name: "P") }
+    let(:calls) do
+      {
+        charge_qr:           ->(gw) { gw.charge(order: order, payment: payment, flow: :qr) },
+        charge_jsapi:        ->(gw) { gw.charge(order: order, payment: payment, flow: :jsapi) },
+        query:               ->(gw) { gw.query(payment: payment) },
+        refund:              ->(gw) { gw.refund(payment: payment, refund: refund) },
+        close:               ->(gw) { gw.close(payment: payment) },
+        cancel_subscription: ->(gw) { gw.cancel_subscription(subscription: subscription) },
+        charge_subscription: ->(gw) { gw.charge_subscription(subscription: subscription, payment: payment) },
+        download_bill:       ->(gw) { gw.download_bill(bill_date: Date.new(2026, 1, 1), bill_type: "trade") }
+      }
+    end
+
+    { "sandbox" => :SANDBOX_GATEWAY, "production" => :GATEWAY }.each do |mode, constant|
+      context "for a #{mode} account" do
+        before { account.update!(mode: mode) }
+
+        let(:expected) { described_class.const_get(constant) }
+        let(:other) { ([described_class::GATEWAY, described_class::SANDBOX_GATEWAY] - [expected]).first }
+
+        it "sends every commerce API call to the #{mode} gateway" do
+          stub_request(:post, expected).to_return(status: 200, body: { error_response: { code: "40002", msg: "x" } }.to_json)
+
+          calls.each_value do |call|
+            expect { call.call(gateway) }.to raise_error(Payments::Errors::ApiError)
+          end
+          expect(a_request(:post, expected)).to have_been_made.times(calls.size)
+          expect(a_request(:post, other)).not_to have_been_made
+        end
+
+        it "builds the WAP cashier URL on the #{mode} gateway" do
+          url = gateway.charge(order: order, payment: payment, flow: :h5)[:prepay_payload][:h5_url]
+          expect(url).to start_with("#{expected}?")
+        end
+      end
+    end
+  end
+
   describe "invalid key configuration" do
     it "maps malformed signing PEM to CredentialsMissing before making a PSP request" do
       account.write_credentials(private_key_pem: "not a PEM")
       expect { gateway.charge(order: order, payment: payment, flow: :qr) }
         .to raise_error(Payments::Errors::CredentialsMissing)
-      expect(a_request(:post, described_class::GATEWAY)).not_to have_been_made
+      expect(a_request(:post, sandbox_endpoint)).not_to have_been_made
     end
 
     it "rejects a public-only signing key with a controlled configuration error" do

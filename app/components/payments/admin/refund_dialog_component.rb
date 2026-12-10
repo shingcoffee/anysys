@@ -10,9 +10,10 @@ module Payments
 
       def initialize(payment:)
         @payment = payment
+        @request_token = SecureRandom.uuid
       end
 
-      attr_reader :payment
+      attr_reader :payment, :request_token
 
       def formatted_amount
         format_money(payment.amount, payment.payment_order.currency)

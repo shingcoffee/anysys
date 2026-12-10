@@ -17,9 +17,11 @@ module Admin
 
         input = trace_params.to_h.deep_symbolize_keys.merge(runtime_context_for(subject))
         result = nil
-        ActiveRecord::Base.transaction(requires_new: true) do
-          result = ActivityTracer.new(subject).call(input)
-          raise ActiveRecord::Rollback
+        FlowchartRuntime::RunContext.dry_run! do
+          ActiveRecord::Base.transaction(requires_new: true) do
+            result = ActivityTracer.new(subject).call(input)
+            raise ActiveRecord::Rollback
+          end
         end
 
         render json: {

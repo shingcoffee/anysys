@@ -82,6 +82,7 @@ zh-CN:
         field_blank:         "%{field}不能为空。"
         unknown_provider:    "未知的验证码提供商。"
         configuration_invalid: "提供商配置无效。"
+        provider_not_configured: "该验证码提供商尚未完成配置，请先填写凭据再启用。"
       health:
         ok:                  "最近一次验证：成功"
         configuration_error: "最近一次验证：4xx — 请检查凭据"

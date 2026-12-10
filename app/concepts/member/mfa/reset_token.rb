@@ -5,9 +5,12 @@ module Member
     # Mints/verifies stateless reset-link tokens for the member MFA
     # recovery flow. A token carries (user_id, customer_id, fingerprint),
     # is signed by Rails.application.message_verifier with a 15-minute TTL,
-    # and is bound to the current value of user.otp_secret via SHA-256.
-    # A successful consume nils the secret, which invalidates the
-    # fingerprint of any other outstanding token.
+    # and is bound by a keyed fingerprint to the account's current
+    # otp_secret, password digest and email — so a password or email
+    # change revokes it like any other credential grant, and a successful
+    # consume (which nils the secret) invalidates every other outstanding
+    # token. The payload is signed, not encrypted: the fingerprint is an
+    # HMAC so it discloses nothing about those columns.
     class ResetToken
       VERIFIER_PURPOSE = :consume
       TTL              = 15.minutes
@@ -49,7 +52,7 @@ module Member
           user.customer_id == payload[:customer_id]
         return failure(:not_a_member)       unless user.member?
         return failure(:fingerprint_mismatch) unless user.otp_secret.present? &&
-          fingerprint(user.otp_secret) == payload[:fingerprint]
+          ActiveSupport::SecurityUtils.secure_compare(fingerprint(user), payload[:fingerprint].to_s)
 
         Result.new(success?: true, user: user, reason: nil)
       end
@@ -66,15 +69,21 @@ module Member
       end
       private_class_method :lookup
 
-      def self.fingerprint(otp_secret)
-        Digest::SHA256.hexdigest(otp_secret.to_s)
+      def self.fingerprint(user)
+        state = [user.otp_secret, user.encrypted_password, user.email.to_s.downcase].join("\0")
+        OpenSSL::HMAC.hexdigest("SHA256", fingerprint_key, state)
       end
+
+      def self.fingerprint_key
+        Rails.application.key_generator.generate_key("member_mfa_reset_fingerprint", 32)
+      end
+      private_class_method :fingerprint_key
 
       def self.payload_for(user)
         {
           user_id:     user.id,
           customer_id: user.customer_id,
-          fingerprint: fingerprint(user.otp_secret)
+          fingerprint: fingerprint(user)
         }
       end
       private_class_method :payload_for

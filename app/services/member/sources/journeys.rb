@@ -19,10 +19,12 @@ module Member
       def self.description ; I18n.t("admin_settings.member.sources.journeys.description") ; end
       def self.position    ; 25 ; end
 
-      # Action keys of the pages the customer's member journeys walk, draft or
-      # launched. Such a page only works inside its journey.
+      # Action keys of the pages the customer's launched member journeys walk.
+      # Such a page only works inside its journey; a draft starts nothing
+      # (Journeys::Starter.for_page reads launched journeys), so its pages stay
+      # standalone until it launches.
       def self.step_keys(customer)
-        member_journeys(customer).flat_map { |journey| journey.steps_definition.action_keys }.compact.to_set
+        member_journeys(customer).launched.flat_map { |journey| journey.steps_definition.action_keys }.compact.to_set
       end
 
       # By domain name, then the order each domain runs its journeys in.

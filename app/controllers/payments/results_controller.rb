@@ -30,7 +30,7 @@ module Payments
       # unauthenticated page and leak external_ref / status.
       @payment = Payments::Payment.find_by(customer_id: @customer.id, out_trade_no: lookup)
       @payment ||= Payments::Payment.find_by(customer_id: @customer.id, id: lookup) if lookup.match?(/\A\d+\z/) && current_user&.platform_owner?
-      raise ActiveRecord::RecordNotFound unless @payment
+      raise ActiveRecord::RecordNotFound unless @payment && Payments::ResultAccess.allowed?(payment: @payment, user: current_user)
 
       refresh_pending_payment!
 

@@ -21,23 +21,23 @@ module CodeGenerators
         RubyVM::InstructionSequence.compile(source)
         []
       rescue SyntaxError => e
-        ["Syntax error: #{e.message}"]
+        [message(:syntax_error, message: e.message)]
       end
 
       def check_interface(source)
         errors = []
 
         unless source.match?(/<\s*(?:::)?(?:CodeGenerators::)?BaseGenerator\b/)
-          errors << "Must inherit from CodeGenerators::BaseGenerator"
+          errors << message(:base_class_required)
         end
 
         unless source.match?(/def\s+generate_body\b/)
-          errors << "Missing required method: generate_body"
+          errors << message(:generate_body_required)
         end
 
         # config_schema auto-provides validate_config via GeneratorInterface.
         unless source.match?(/def\s+validate_config\b/) || source.match?(/config_schema\s+do\b/)
-          errors << "Missing required config validation: define validate_config or a config_schema block"
+          errors << message(:config_validation_required)
         end
 
         errors
@@ -47,17 +47,21 @@ module CodeGenerators
         errors = []
 
         unless source.match?(/generator_metadata/)
-          errors << "Missing generator_metadata block"
+          errors << message(:metadata_block_required)
           return errors
         end
 
         REQUIRED_METADATA.each do |field|
           unless source.match?(/^\s+#{field}\s+/)
-            errors << "Missing metadata: #{field}"
+            errors << message(:metadata_field_required, field: field)
           end
         end
 
         errors
+      end
+
+      def message(key, **variables)
+        I18n.t("maint_platform.flash.code_generators.validator.#{key}", **variables)
       end
     end
   end

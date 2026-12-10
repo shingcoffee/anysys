@@ -37,8 +37,7 @@ module Admin
       end
 
       def safe_text(value)
-        text = value.to_s
-        text.match?(/\A[\s\uFEFF]*[=+\-@]|\A[\t\r\n]/) ? "'#{text}" : text
+        CsvCell.safe(value.to_s)
       end
     end
   end

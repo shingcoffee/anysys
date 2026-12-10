@@ -45,6 +45,17 @@ class Page < ApplicationRecord
     self
   end
 
+  # A head switch changes the definition without a save, so it re-stamps the
+  # edit line (editors loaded before it must conflict) and drops content
+  # generated from the previous head.
+  def restore_as_new!(version)
+    transaction { super.tap { head_switched! } }
+  end
+
+  def set_current_version!(version)
+    transaction { super.tap { head_switched! } }
+  end
+
   # ==========================================================================
   # JSON Configuration Override - Migration Support
   # ==========================================================================
@@ -166,6 +177,14 @@ class Page < ApplicationRecord
 
   def assign_public_uuid
     self.public_uuid ||= SecureRandom.uuid
+  end
+
+  # An override line's head row stamps itself, and its reads never use the
+  # shared row's cached content.
+  def head_switched!
+    return if override_customer_id
+
+    update_columns(content: nil, updated_at: Time.current)
   end
 
   def shared_page_binds_shared_entity

@@ -12,15 +12,12 @@ module Admin
       end
 
       def create
-        errors = @page.launch_errors
-        if errors.any?
-          redirect_to(safe_return_to || edit_admin_maintenance_page_path(current_customer_id, @page),
-                      alert: t("maint_core.flash.page_launches.launch_failed", errors: errors.join("; ")))
-          return
-        end
         @page.launch!
         redirect_to(safe_return_to || admin_maintenance_page_path(current_customer_id, @page),
                     notice: t("maint_core.flash.page_launches.launched"))
+      rescue ActiveRecord::RecordInvalid
+        redirect_to(safe_return_to || edit_admin_maintenance_page_path(current_customer_id, @page),
+                    alert: t("maint_core.flash.page_launches.launch_failed", errors: @page.errors.full_messages.join("; ")))
       end
 
       def destroy

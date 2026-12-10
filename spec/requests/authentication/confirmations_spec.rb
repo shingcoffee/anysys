@@ -37,15 +37,55 @@ RSpec.describe "Authentication::Confirmations", type: :request do
                 configuration: { "allow_registration" => enabled }.to_json)
   end
 
+  # Passwordless accounts (public page registration) hold no credential
+  # chosen before the inbox was proven, so their confirmation signs them in.
+  def make_passwordless!
+    user.update_columns(encrypted_password: "")
+  end
+
   describe "GET /:cid/auth/confirmation" do
     context "when sign-up is enabled" do
       before { set_signup(true) }
 
-      it "confirms the user with a valid token and signs them in" do
+      it "confirms a passwordless user with a valid token and signs them in" do
+        make_passwordless!
         get "/auth/confirmation", params: { confirmation_token: valid_token }
         expect(user.reload.confirmed_at).to be_present
         expect(controller.user_signed_in?).to be(true)
         expect(response).to redirect_to(member_dashboard_path(customer.id))
+      end
+
+      # Anyone can register someone else's address with a password of their
+      # choosing. The click proves the inbox, not that password, so it must
+      # not hand the inbox owner a session on an account whose password a
+      # stranger may know: they sign in with their own password or reset it.
+      it "confirms a user who chose a password at sign-up but opens no session" do
+        get "/auth/confirmation", params: { confirmation_token: valid_token }
+
+        expect(user.reload.confirmed_at).to be_present
+        expect(controller.user_signed_in?).to be(false)
+        expect(response).to redirect_to(new_user_session_path)
+        expect(flash[:notice]).to eq(I18n.t("devise.confirmations.confirmed"))
+      end
+
+      it "stores only a digest of the emailed token and does not accept the digest as a token" do
+        expect {
+          post "/auth/confirmation", params: { user: { email: user.email } }
+        }.to change { ActionMailer::Base.deliveries.size }.by(1)
+
+        mail = ActionMailer::Base.deliveries.last
+        raw = (mail.text_part || mail).body.decoded[/confirmation_token=([^"&\s]+)/, 1]
+        stored = user.reload.confirmation_token
+        expect(raw).to be_present
+        expect(stored).to eq(Devise.token_generator.digest(Authentication::User, :confirmation_token, raw))
+        expect(stored).not_to eq(raw)
+
+        get "/auth/confirmation", params: { confirmation_token: stored }
+        expect(user.reload.confirmed_at).to be_nil
+        expect(flash[:alert]).to eq(I18n.t("auth.flash.confirmation.invalid"))
+
+        get "/auth/confirmation", params: { confirmation_token: raw }
+        expect(user.reload.confirmed_at).to be_present
       end
 
       it "does not consume the confirmation token on HEAD" do
@@ -60,6 +100,7 @@ RSpec.describe "Authentication::Confirmations", type: :request do
       # used to wipe it (the flash lives in the session), so the user landed on
       # the dashboard with no feedback at all.
       it "keeps the confirmed notice across the session rotation" do
+        make_passwordless!
         get "/auth/confirmation", params: { confirmation_token: valid_token }
 
         expect(flash[:notice]).to eq(I18n.t("devise.confirmations.confirmed"))
@@ -102,6 +143,7 @@ RSpec.describe "Authentication::Confirmations", type: :request do
       before { set_signup(false) }
 
       it "still confirms the user with a valid token and signs them in" do
+        make_passwordless!
         get "/auth/confirmation", params: { confirmation_token: valid_token }
         expect(user.reload.confirmed_at).to be_present
         expect(controller.user_signed_in?).to be(true)
@@ -171,7 +213,10 @@ RSpec.describe "Authentication::Confirmations", type: :request do
   # for an enrolled second factor: before this was fixed, confirming with TOTP
   # already enrolled produced a fully MFA-satisfied session.
   describe "MFA interaction" do
-    before { set_signup(true) }
+    before do
+      set_signup(true)
+      make_passwordless!
+    end
 
     it "signs a user with no otp_secret straight in" do
       get "/auth/confirmation", params: { confirmation_token: valid_token }
@@ -190,6 +235,24 @@ RSpec.describe "Authentication::Confirmations", type: :request do
 
   describe "invalid or already-used tokens" do
     before { set_signup(true) }
+
+    # Two redemptions of one link that both loaded the account before either
+    # saved (a double click, or a scanner racing the human) must not both
+    # confirm, or both open a session.
+    it "lets only the first of two concurrent redemptions confirm" do
+      raw = valid_token
+      first = Authentication::User.find(user.id)
+      second = Authentication::User.find(user.id)
+
+      expect(first.confirm).to be(true)
+      expect(second.confirm).to be(false)
+      expect(second.errors.of_kind?(:email, :already_confirmed)).to be(true)
+
+      make_passwordless!
+      get "/auth/confirmation", params: { confirmation_token: raw }
+      expect(controller.user_signed_in?).to be(false)
+      expect(response).to redirect_to(new_user_session_path)
+    end
 
     it "redirects a bogus token to sign in instead of 500ing on Devise's stock template" do
       get "/auth/confirmation", params: { confirmation_token: "bogus" }

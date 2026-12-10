@@ -193,6 +193,7 @@ en:
         already_draft: "Flowchart is already a draft."
         taken_offline: "Flowchart taken offline successfully."
         forms_stopped: "%{count} launched form(s) can't accept submissions until it is launched again."
+        changed_during_launch: "The flowchart was saved while it was being checked. Review the latest version and launch again."
       entities:
         created: "Entity was successfully created."
         updated: "Entity was successfully updated."

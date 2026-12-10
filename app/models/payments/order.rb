@@ -16,6 +16,11 @@ module Payments
     # overwrite — a second payment attempt failing cannot un-pay a paid order.
     SETTLED_STATUSES = %w[paid partial_refund refunded].freeze
 
+    # Billing invoices ("billing-inv-<id>") and recurring periods
+    # ("sub-<id>-<date>") are collected server-side. Their references are
+    # predictable, so no shopper-facing surface may open them.
+    SUBSCRIPTION_PERIOD_REF = /\Asub-\d+-\d{4}-\d{2}-\d{2}\z/
+
     has_many :payments, dependent: :destroy,
                         class_name: "Payments::Payment",
                         foreign_key: :payment_order_id
@@ -30,6 +35,11 @@ module Payments
     validates :subject,      presence: true
     validates :status,       inclusion: { in: STATUSES }
     validates :customer_id,  presence: true
+
+    def internal_collection?
+      ref = external_ref.to_s
+      ref.start_with?(Payments::Payment::BILLING_ORDER_REF_PREFIX) || ref.match?(SUBSCRIPTION_PERIOD_REF)
+    end
 
     # Idempotent + guarded transitions. A settled order (paid/…refund) is never
     # regressed by a later attempt: mark_paid! is a no-op once already settled,

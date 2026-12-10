@@ -82,6 +82,7 @@ en:
         field_blank:         "%{field} can't be blank."
         unknown_provider:    "Unknown captcha provider."
         configuration_invalid: "Provider configuration is invalid."
+        provider_not_configured: "This captcha provider is not fully configured. Save its credentials before making it active."
       health:
         ok:                  "Last verification: OK"
         configuration_error: "Last verification: 4xx — check credentials"

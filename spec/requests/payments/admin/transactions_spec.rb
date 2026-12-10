@@ -70,11 +70,11 @@ RSpec.describe "Payments::Admin::Transactions", type: :request do
     refund = instance_double(Payments::Refund, status: "succeeded")
     expect(Payments::Activities::Refund).to receive(:call).with(
       customer: customer, payment: kind_of(Payments::Payment),
-      amount: "2.5", reason: "duplicate"
+      amount: "2.5", reason: "duplicate", request_token: "dialog-token"
     ).and_return(refund)
 
     post "#{index_path}/#{payment.id}/refunds", params: {
-      amount: 2.50, reason: "duplicate"
+      amount: 2.50, reason: "duplicate", request_token: "dialog-token"
     }
     expect(response).to redirect_to(admin_modules_payments_transactions_path(customer_id: customer.id))
   end

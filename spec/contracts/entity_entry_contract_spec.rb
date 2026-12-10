@@ -741,6 +741,26 @@ RSpec.describe EntityEntryContract do
       expect(contract_for(new_entry).validate("customer" => biology.id.to_s)).to be(true)
     end
 
+    describe "#locked_reference_target_errors" do
+      it "reports a target deleted after the contract validated, locking the targets it finds" do
+        contract = contract_for(new_entry)
+        expect(contract.validate("course" => biology.id.to_s)).to be(true)
+        expect(contract.locked_reference_target_errors).to eq([])
+
+        biology.destroy!
+
+        expect(contract.locked_reference_target_errors).to eq([missing])
+      end
+
+      it "locks the found target rows" do
+        contract = contract_for(new_entry)
+        contract.validate("course" => biology.id.to_s)
+        expect_any_instance_of(ActiveRecord::Relation).to receive(:lock).and_call_original
+
+        expect(contract.locked_reference_target_errors).to eq([])
+      end
+    end
+
     it "keeps an unchanged reference on a persisted entry even after its target is deleted" do
       entry = create(:entity_entry, customer: customer, entity: application, data: { course: biology.id.to_s }.to_json)
       biology.destroy!

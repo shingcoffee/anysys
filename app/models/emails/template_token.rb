@@ -110,7 +110,7 @@ module Emails
     end
 
     def attribute_slug_on_entity
-      return unless custom? && entity.present? && attribute_slug.present?
+      return unless custom? && attribute_slug.present? && entity_accessible?
 
       slugs = Array(entity.property_schema_json).filter_map { |a| a["name_slug"].presence || a[:name_slug].presence }
       return if slugs.include?(attribute_slug)
@@ -120,14 +120,13 @@ module Emails
 
     def entity_belongs_to_customer
       return unless custom? && customer_id.present? && entity_id.present?
-      unless entity
-        errors.add(:entity_id, I18n.t("email.template_tokens.errors.entity_not_accessible"))
-        return
-      end
-      return if entity.customer_id == customer_id
-      return if entity.shared?
+      return if entity_accessible?
 
       errors.add(:entity_id, I18n.t("email.template_tokens.errors.entity_not_accessible"))
+    end
+
+    def entity_accessible?
+      entity.present? && (entity.customer_id == customer_id || entity.shared?)
     end
   end
 end

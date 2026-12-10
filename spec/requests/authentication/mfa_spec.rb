@@ -324,6 +324,20 @@ RSpec.describe "Authentication::Mfa", type: :request do
       expect(response).to have_http_status(:unprocessable_content)
     end
 
+    # Concurrent guesses must not all pass an under-limit read before any of
+    # them is recorded: the slot is reserved before the code is checked.
+    it "reserves the attempt before the code is checked" do
+      counts = []
+      allow_any_instance_of(Authentication::User).to receive(:verify_otp) do
+        counts << Authentication::Throttle.mfa(user).count
+        false
+      end
+
+      fail_mfa_attempt
+
+      expect(counts).to eq([1])
+    end
+
     it "throttles the 6th failed attempt within the window with a 429" do
       5.times { fail_mfa_attempt }
       fail_mfa_attempt

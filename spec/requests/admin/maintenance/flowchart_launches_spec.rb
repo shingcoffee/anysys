@@ -105,6 +105,25 @@ RSpec.describe "Admin::Maintenance::FlowchartLaunches", type: :request do
       expect(live).not_to be_pending_draft
     end
 
+    it "refuses to publish a draft that was saved again while it was being checked" do
+      allow_any_instance_of(FlowchartInputOutputValidator::Result).to receive(:errors).and_return([])
+      launched_id = live.reload.launched_version_id
+      allow_any_instance_of(FlowchartServerValidator).to receive(:call) do
+        concurrent = Flowchart.find(live.id)
+        config = JSON.parse(concurrent.configuration)
+        config["elements"].find { |el| el["id"] == "process_1" }["label"] = "Saved meanwhile"
+        travel(1.second) { concurrent.update!(configuration: config.to_json) }
+        []
+      end
+
+      post launch_path
+
+      expect(response).to redirect_to(%r{/flowcharts/#{live.id}/edit})
+      expect(flash[:alert]).to eq(I18n.t("maint_core.flash.flowchart_launches.changed_during_launch"))
+      expect(live.reload.launched_version_id).to eq(launched_id)
+      expect(live).to be_pending_draft
+    end
+
     it "keeps the launched version live when the draft fails validation" do
       allow(FlowchartInputOutputValidator).to receive(:call)
         .and_return(instance_double(FlowchartInputOutputValidator::Result, errors: ["Missing output: x"]))

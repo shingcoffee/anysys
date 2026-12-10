@@ -11,17 +11,31 @@ module AiAssistant
         new(generation: generation).call
       end
 
+      # The part of the policy that can be revoked while the provider is
+      # thinking, re-read from persisted state at each write boundary.
+      def self.authorize_write(generation:)
+        new(generation: generation).authorize_write
+      end
+
       def initialize(generation:)
         @generation = generation
       end
 
       def call
         return denied(:invalid_context) unless context_consistent?
-        return denied(:unauthorized) unless authorized_user?
-        return denied(:module_disabled) unless module_enabled?
+
+        authorization = authorize_write
+        return authorization unless authorization.allowed?
         return denied(:unconfigured) unless provider_configured?
 
-        Result.new(allowed: true)
+        allowed
+      end
+
+      def authorize_write
+        return denied(:unauthorized) unless authorized_user?
+        return denied(:module_disabled) unless module_enabled?
+
+        allowed
       end
 
       private
@@ -36,8 +50,8 @@ module AiAssistant
       end
 
       def authorized_user?
-        user = @generation.conversation.user
-        return false unless user.active?
+        user = Authentication::User.find_by(id: @generation.conversation.user_id)
+        return false unless user&.active?
         return true if user.platform_owner?
 
         user.admin? && user.customer_id == @generation.customer_id
@@ -52,6 +66,10 @@ module AiAssistant
 
       def provider_configured?
         AiAssistant::ProviderSettings.active_for(:generation).present?
+      end
+
+      def allowed
+        Result.new(allowed: true)
       end
 
       def denied(code)

@@ -1254,8 +1254,6 @@ module Websites
           refresh: refresh
         )
       end
-
-      fill_page_media!
     end
 
     def ensure_skeletons!(refresh: false)
@@ -1292,19 +1290,6 @@ module Websites
       row.position = position
       row.theme_key = nil
       row.save!
-    end
-
-    def fill_page_media!
-      return unless WebsitePage.table_exists?
-
-      WebsitePage.find_each do |page|
-        filled = Websites::Media.fill_sections(page.sections, page.layout_key.to_s.split("_").first)
-        next if page.sections == filled
-
-        page.update_columns(sections: filled)
-      end
-    rescue ActiveRecord::StatementInvalid
-      nil
     end
 
     def seed_layout_pages

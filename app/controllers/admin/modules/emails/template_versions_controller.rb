@@ -12,6 +12,10 @@ module Admin
         versioned_resource finder: -> { ::Emails::Template.for_current_customer.find(params[:template_id]) },
                             ivar: :@template
 
+        rescue_from ::Emails::Template::ContentLocked do |error|
+          render json: { error: "content_locked", message: error.message }, status: :unprocessable_entity
+        end
+
         # GET .../versions/:id/edit — redirect to the template editor for this version.
         def edit
           version = @template.template_versions.find(params[:id])

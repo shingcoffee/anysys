@@ -61,17 +61,21 @@ module Customers
 
       report = nil
       counts = {}
+      files = []
       Customer.transaction(requires_new: true) do
-        found = Customer.unscoped.where(id: @customer_ids).lock.ids
-        raise ActiveRecord::RecordNotFound unless found.to_set == @customer_ids.to_set
+        lock_customers!
 
         report = dependencies
         raise DependencyError if @blockers.any?
 
+        files = stored_files
         nullify_internal_pointers
         deletion_order.each do |table|
           counts[table] = model(table).where(id: @plan[table].to_a).delete_all
         end
+      end
+      if files.any?
+        ActiveRecord.after_all_transactions_commit { PurgeFilesJob.perform_later(files) }
       end
       Result.new(ok: true, customer_ids: @customer_ids, counts: counts, dependencies: report)
     rescue DependencyError, ActiveRecord::ActiveRecordError => error
@@ -89,6 +93,25 @@ module Customers
     end
 
     private
+
+    # Empty-trash purges only customers still in the trash at lock time; a
+    # restore committed after the trash was listed keeps its customer.
+    def lock_customers!
+      scope = Customer.unscoped.where(id: @customer_ids)
+      if @delete_customers
+        @customer_ids = scope.where(status: Customer.soft_delete_status).lock.ids
+      else
+        raise ActiveRecord::RecordNotFound unless scope.lock.ids.to_set == @customer_ids.to_set
+      end
+    end
+
+    def stored_files
+      return [] unless tables.include?("active_storage_blobs")
+
+      model("active_storage_blobs").where(id: @plan["active_storage_blobs"].to_a)
+                                   .pluck(:service_name, :key)
+                                   .map { |service_name, key| { "service_name" => service_name, "key" => key } }
+    end
 
     def model(table)
       @models[table] ||= Class.new(Row) do
@@ -181,6 +204,19 @@ module Customers
           @plan[table].merge(model(table).where(record_type: type, record_id: ids.to_a).ids)
         end
       end
+      add_derived_blobs
+    end
+
+    # Variant and preview images are separate, often unstamped, blobs attached
+    # to a variant record or to the source blob itself.
+    def add_derived_blobs
+      return unless tables.include?("active_storage_attachments")
+
+      derived = model("active_storage_attachments")
+                .where(id: @plan["active_storage_attachments"].to_a,
+                       record_type: %w[ActiveStorage::VariantRecord ActiveStorage::Blob])
+                .pluck(:blob_id)
+      @plan["active_storage_blobs"].merge(derived)
     end
 
     def nullify_internal_pointers

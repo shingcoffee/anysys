@@ -73,6 +73,10 @@ production:
     class: "JourneyRuns::PurgeJob"
     queue: default
     schedule: every day at 5:30am
+  captcha_prune_snapshots:
+    class: "Captcha::PruneSnapshotsJob"
+    queue: default
+    schedule: every 30 minutes
 
 development:
   # Disabled by default in development — uncomment to exercise the daily billing

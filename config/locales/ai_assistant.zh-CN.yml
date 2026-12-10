@@ -519,3 +519,4 @@ zh-CN:
           unplaced_uploads: "以下附加图片尚未放置：%{tokens}。请按图片内容放入最合适的区块；仅当图片与网站无关时才可略去。"
           import_failed: "无法将图片 %{token} 添加到网站：%{message}"
           save_failed: "“%{title}”保存失败：%{details}"
+          page_changed: "助手处理期间以下页面已被修改，因此未作任何保存：%{names}。请重新提问，以便基于最新版本修改。"

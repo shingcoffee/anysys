@@ -48,6 +48,9 @@ module Payments
 
     def billing_token? = billing_customer_id.present?
 
+    # The provider setup (e.g. Stripe SetupIntent id) an unconfirmed row is bound to.
+    def pending_setup_id = confirmed? ? nil : psp_payment_method_id.delete_prefix(PENDING_TOKEN_PREFIX)
+
     # Returns a human-readable card label, e.g. "Visa •••• 4242".
     def display_label
       parts = [brand_label.presence, "•••• #{last4}"].compact

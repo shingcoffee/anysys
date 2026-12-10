@@ -34,20 +34,28 @@ module Authentication
     #
     # HEAD is answered without consuming the token. Mail clients and link
     # scanners probe confirmation URLs the same way they probe sign-in links.
+    #
+    # A password was chosen by whoever submitted the sign-up form, before
+    # anyone proved the inbox, so the click proves the inbox but not that
+    # password: it opens no session. The inbox owner signs in with the
+    # password they chose, or resets it if someone else registered them.
+    # Passwordless accounts hold no such credential and are signed in.
     def show
       return head(:ok) if request.head?
 
       self.resource = resource_class.confirm_by_token(params[:confirmation_token])
-      if resource.errors.empty?
-        set_flash_message!(:notice, :confirmed)
-        result = SignInFlow.complete(user: resource, trusted_device_token: trusted_device_token)
-        if result.success?
-          finish_sign_in(result, remember_me: false)
-        else
-          redirect_to after_confirmation_path_for(resource_name, resource)
-        end
+      unless resource.errors.empty?
+        return redirect_to(new_user_session_path, alert: t("auth.flash.confirmation.invalid"))
+      end
+
+      set_flash_message!(:notice, :confirmed)
+      return redirect_to(after_confirmation_path_for(resource_name, resource)) if resource.password_set?
+
+      result = SignInFlow.complete(user: resource, trusted_device_token: trusted_device_token)
+      if result.success?
+        finish_sign_in(result, remember_me: false)
       else
-        redirect_to new_user_session_path, alert: t("auth.flash.confirmation.invalid")
+        redirect_to after_confirmation_path_for(resource_name, resource)
       end
     end
 

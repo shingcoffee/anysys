@@ -128,6 +128,59 @@ RSpec.describe Customers::Purge do
     expect(EntityEntry.exists?(foreign.id)).to be(true)
   end
 
+  it "skips a customer restored after the trash was listed" do
+    customer.soft_delete
+    other.soft_delete
+    purge = described_class.new(customers: Customer.only_deleted.where(id: [customer.id, other.id]))
+    Customer.unscoped.find(other.id).restore
+
+    result = purge.call
+
+    expect(result).to be_success
+    expect(result.customer_ids).to eq([customer.id])
+    expect(result.deleted_count).to eq(1)
+    expect(Customer.unscoped.exists?(customer.id)).to be(false)
+    expect(Customer.find(other.id)).to be_active
+  end
+
+  it "deletes stored files of purged blobs, their variants and derived blobs after commit" do
+    blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("tenant bytes"), filename: "a.txt")
+    blob.update_columns(customer_id: customer.id)
+    variant = ActiveStorage::VariantRecord.create!(blob: blob, variation_digest: "digest")
+    variant.image.attach(io: StringIO.new("variant bytes"), filename: "a-variant.txt")
+    variant_blob = variant.image.blob
+    untracked_variant_key = "variants/#{blob.key}/legacy"
+    blob.service.upload(untracked_variant_key, StringIO.new("legacy variant"))
+    survivor = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("other bytes"), filename: "b.txt")
+    survivor.update_columns(customer_id: other.id)
+    customer.soft_delete
+
+    expect(described_class.call(customers: [customer])).to be_success
+    expect(ActiveStorage::Blob.where(id: [blob.id, variant_blob.id])).to be_empty
+    expect(Customers::PurgeFilesJob).to have_been_enqueued
+
+    perform_enqueued_jobs(only: Customers::PurgeFilesJob)
+    expect(blob.service.exist?(blob.key)).to be(false)
+    expect(blob.service.exist?(variant_blob.key)).to be(false)
+    expect(blob.service.exist?(untracked_variant_key)).to be(false)
+    expect(survivor.service.exist?(survivor.key)).to be(true)
+  end
+
+  it "keeps stored files when the purge rolls back" do
+    blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("tenant bytes"), filename: "a.txt")
+    blob.update_columns(customer_id: customer.id)
+    customer.soft_delete
+    allow_any_instance_of(ActiveRecord::Relation).to receive(:delete_all).and_wrap_original do |original|
+      raise ActiveRecord::InvalidForeignKey if original.receiver.klass.table_name == "customers"
+
+      original.call
+    end
+
+    expect(described_class.call(customers: [customer])).not_to be_success
+    expect(Customers::PurgeFilesJob).not_to have_been_enqueued
+    expect(blob.service.exist?(blob.key)).to be(true)
+  end
+
   it "also cleans hidden dependents when Customer#destroy! is called directly" do
     hidden = create(:entity, customer: customer, status: :inactive)
     hidden_entry = create(:entity_entry, customer: customer, entity: hidden)

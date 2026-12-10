@@ -255,6 +255,43 @@ RSpec.describe Payments::WebhookDispatcher do
       body = { resource: { mchid: "wx_m1" } }.to_json
       expect(Payments::Gateways::WechatPay.extract_merchant_id({}, body)).to eq("wx_m1")
     end
+
+    it "routes an encrypted notification by its signature and decrypts only with the signer's APIv3 key (B10)" do
+      platform_keys = Array.new(2) { OpenSSL::PKey::RSA.new(2048) }
+      merchant_key = OpenSSL::PKey::RSA.new(File.read("spec/fixtures/payments/keys/test_rsa_private.pem"))
+      api_key = "0123456789abcdef0123456789abcdef"
+      accounts = platform_keys.each_with_index.map do |platform_key, index|
+        create(:payment_merchant_account, customer: create(:customer), provider: "wechat_pay", mode: "sandbox",
+               merchant_id: "wx_route_#{index}", status: "active",
+               credentials: { api_key_v3: api_key.reverse.sub("f", index.to_s), private_key_pem: merchant_key.to_pem,
+                              platform_public_key_pem: platform_key.public_key.to_pem })
+      end
+      signer = accounts.last
+      cipher = OpenSSL::Cipher.new("aes-256-gcm").encrypt
+      cipher.key = signer.credential(:api_key_v3)
+      cipher.iv = "0123456789ab"
+      cipher.auth_data = "transaction"
+      ciphertext = cipher.update({ mchid: signer.merchant_id, out_trade_no: "wx-route-1" }.to_json) + cipher.final
+      body = { id: "EV-ROUTE-1", event_type: "TRANSACTION.SUCCESS", resource: {
+        algorithm: "AEAD_AES_256_GCM", ciphertext: Base64.strict_encode64(ciphertext + cipher.auth_tag),
+        associated_data: "transaction", nonce: "0123456789ab"
+      } }.to_json
+      ts = Time.now.to_i.to_s
+      signature = platform_keys.last.sign(OpenSSL::Digest::SHA256.new, "#{ts}\nn1\n#{body}\n")
+      headers = { "HTTP_WECHATPAY_SIGNATURE" => Base64.strict_encode64(signature), "HTTP_WECHATPAY_TIMESTAMP" => ts,
+                  "HTTP_WECHATPAY_NONCE" => "n1", "HTTP_WECHATPAY_SERIAL" => "PUB_KEY_ID_ROUTE" }
+      stub_request(:get, "#{Payments::Gateways::WechatPay::HOST}/v3/certificates").to_return(status: 500, body: "{}")
+      decrypting = []
+      allow_any_instance_of(Payments::Gateways::WechatPay).to receive(:gcm_decrypt).and_wrap_original do |original, *args|
+        decrypting << original.receiver.send(:account).merchant_id
+        original.call(*args)
+      end
+
+      expect {
+        expect(described_class.call(provider: "wechat_pay", headers: headers, body: body)).to eq(:accepted)
+      }.to have_enqueued_job(Payments::ProcessWebhookEventJob).with(anything, signer.merchant_id, signer.id)
+      expect(decrypting.uniq).to eq([signer.merchant_id])
+    end
   end
 
   describe ".normalize_headers" do

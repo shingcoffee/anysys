@@ -54,8 +54,8 @@
               </div>
               <div class="flex flex-col-reverse gap-2 sm:flex-row">
                 <button type="submit" class="<%= chrome.primary_button_class %>"><%= t("member.mfa.setup.submit") %></button>
-                <%= link_to t("common.actions.cancel"), member_security_path(current_user.customer_id),
-                      class: chrome.secondary_button_class %>
+                <%= button_tag t("common.actions.cancel"), type: "submit", name: "_method", value: "delete",
+                      formnovalidate: true, class: chrome.secondary_button_class %>
               </div>
             <% end %>
           </div>

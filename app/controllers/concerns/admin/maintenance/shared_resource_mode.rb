@@ -73,6 +73,14 @@ module Admin
 
       private
 
+      # A shared page's cached content was generated for the platform customer
+      # (embedding its query results), so tenant reads regenerate it.
+      def readable_page_content(page)
+        return page.generate_content if tenant_override?(page)
+
+        page.content.presence || page.generate_content
+      end
+
       def preload_override_association(scope, klass)
         reflection = klass.try(:versionable_options)&.dig(:customer_head_reflection)
         return scope.includes(reflection => { current_version: :content }) if reflection

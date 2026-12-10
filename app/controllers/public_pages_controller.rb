@@ -147,7 +147,7 @@ class PublicPagesController < ApplicationController
     token = params[:continuation].presence || params[:_continuation]
     return unless token.is_a?(String)
 
-    @page_continuation = token if Pages::Continuation.verify(token)
+    @page_continuation = token if Pages::Continuation.verify(token, customer_id: current_customer_id, page_id: @page.id)
   end
 
   def page_prefill_values

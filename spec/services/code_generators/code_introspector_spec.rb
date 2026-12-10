@@ -97,5 +97,34 @@ RSpec.describe CodeGenerators::CodeIntrospector do
       expect(result[:outputs]).to eq(["result"])
       expect(result[:inputs]).not_to include("not_real")
     end
+
+    it "treats ||= as a read and a write of the same key" do
+      result = described_class.analyze("ctx[:total] ||= ctx[:seed]")
+      expect(result).to eq(inputs: %w[seed total], outputs: ["total"])
+    end
+
+    it "detects reads inside string interpolation" do
+      result = described_class.analyze('ctx[:out] = "hello #{ctx[:name]} #{ctx.fetch(:title, "")}"')
+      expect(result).to eq(inputs: %w[name title], outputs: ["out"])
+    end
+
+    it "does not treat an equality comparison as a write" do
+      result = described_class.analyze("ok = ctx[:status] == :done")
+      expect(result).to eq(inputs: ["status"], outputs: [])
+    end
+
+    it "ignores dig/fetch on receivers other than ctx" do
+      result = described_class.analyze("params.fetch(:id)\nhash.dig(:a, :b)")
+      expect(result).to eq(inputs: [], outputs: [])
+    end
+
+    it "agrees with the IoExtractor body analyzer on literal ctx access" do
+      body = "ctx[:total] ||= ctx[:seed]\nctx[:out] = \"\#{ctx[:name]}\""
+      ast = CodeGenerators::IoExtractor::BodyAnalyzer.call(body)
+      result = described_class.analyze(body)
+
+      expect(result[:inputs]).to eq(ast[:reads].map { |read| read[:pin] }.uniq.sort)
+      expect(result[:outputs]).to eq(ast[:writes].map { |write| write[:pin] }.uniq.sort)
+    end
   end
 end

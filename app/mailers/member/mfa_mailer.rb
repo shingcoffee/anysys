@@ -2,6 +2,8 @@
 
 module Member
   class MfaMailer < ApplicationMailer
+    self.delivery_job = Authentication::SensitiveMailDeliveryJob
+
     def reset_link
       @user  = params[:user]
       @token = params[:token]

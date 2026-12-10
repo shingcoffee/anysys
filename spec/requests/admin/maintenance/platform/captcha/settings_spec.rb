@@ -107,6 +107,19 @@ RSpec.describe "Admin::Maintenance::Platform::Captcha::Settings", type: :request
       expect(response).to have_http_status(:unprocessable_content)
     end
 
+    it "re-renders the submitted non-secret values without echoing or claiming an unsaved secret" do
+      Captcha::ProviderSettings.for_provider("aliyun").update!(access_key_id: "PERSISTED_AK", access_key_secret: nil)
+      patch settings_path, params: {
+        captcha_provider_settings: aliyun_params(access_key_id: "", access_key_secret: "UNSAVED_SECRET",
+                                                 scene_id: "submitted-scene")
+      }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('value="submitted-scene"')
+      expect(response.body).not_to include("PERSISTED_AK")
+      expect(response.body).not_to include("UNSAVED_SECRET")
+      expect(response.body).not_to include(I18n.t("captcha.platform_settings.keep_hint"))
+    end
+
     it "is forbidden for a non-owner" do
       sign_in non_owner
       patch settings_path(other_customer.id), params: { captcha_provider_settings: aliyun_params }
@@ -115,6 +128,7 @@ RSpec.describe "Admin::Maintenance::Platform::Captcha::Settings", type: :request
 
     it "switches the live vendor from active_assignee without credential fields" do
       Captcha::ProviderSettings.for_provider("aliyun").activate!
+      Captcha::ProviderSettings.for_provider("turnstile").update!(access_key_id: "SK", access_key_secret: "SS")
       patch settings_path, params: {
         section: "active",
         captcha_provider_settings: { active_assignee: "turnstile" }
@@ -122,6 +136,18 @@ RSpec.describe "Admin::Maintenance::Platform::Captcha::Settings", type: :request
       expect(response).to have_http_status(:redirect)
       expect(Captcha::ProviderSettings.find_by!(provider: "turnstile").enabled).to eq(true)
       expect(Captcha::ProviderSettings.find_by!(provider: "aliyun").enabled).to eq(false)
+    end
+
+    it "refuses to make an unconfigured vendor active and keeps the working one" do
+      Captcha::ProviderSettings.for_provider("aliyun").activate!
+      patch settings_path, params: {
+        section: "active",
+        captcha_provider_settings: { active_assignee: "turnstile" }
+      }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include(CGI.escapeHTML(I18n.t("captcha.platform_settings.errors.provider_not_configured")))
+      expect(Captcha::ProviderSettings.find_by!(provider: "aliyun").enabled).to eq(true)
+      expect(Captcha::ProviderSettings.find_by(provider: "turnstile")&.enabled).to be_falsey
     end
   end
 

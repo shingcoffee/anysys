@@ -87,6 +87,52 @@ RSpec.describe Versionable do
     end
   end
 
+  describe "tenant override saves of a shared resource" do
+    let!(:shared) do
+      Current.set(customer: nil, shared_resources_mode: true) { create(:flowchart, :simple, :shared_type) }
+    end
+
+    def tenant_copy = Flowchart.find(shared.id)
+
+    def save_override!(marker)
+      record = tenant_copy
+      record.configuration_json = record.configuration_json.merge("metadata" => { "marker" => marker })
+      record.save!
+      record
+    end
+
+    it "writes the tenant's line without touching the shared row's timestamp" do
+      shared_stamp = shared.reload.updated_at
+
+      record = travel(1.second) { save_override!("first") }
+
+      expect(shared.reload.updated_at).to eq(shared_stamp)
+      expect(record.customer_head_for(customer.id)).to be_present
+      expect(record.line_updated_at).to eq(record.customer_head_for(customer.id).updated_at)
+      expect(record.line_updated_at).to be > shared_stamp
+    end
+
+    it "moves the line stamp on every override save" do
+      first = travel(1.second) { save_override!("first").line_updated_at }
+      second = travel(2.seconds) { save_override!("second").line_updated_at }
+
+      expect(second).to be > first
+    end
+
+    it "still timestamps the shared row for a tenant save that changes a column" do
+      record = tenant_copy
+      shared_stamp = record.updated_at
+
+      travel(1.second) { record.update!(description: "changed") }
+
+      expect(shared.reload.updated_at).to be > shared_stamp
+    end
+
+    it "follows the shared row's stamp before the tenant has an override" do
+      expect(tenant_copy.line_updated_at).to eq(shared.reload.updated_at)
+    end
+  end
+
   describe "multi-tenant content scoping" do
     it "does not share content rows across customers" do
       e1 = build_entity([{ "name_slug" => "same" }])

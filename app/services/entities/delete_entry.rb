@@ -8,8 +8,13 @@ module Entities
       def success? = ok
     end
 
+    # The row is locked before the bridge cascade reads its referencing rows,
+    # which serializes this with Entries::Save's locked reference re-check.
     def self.call(entry:)
-      entry.class.transaction(requires_new: true) { entry.destroy! }
+      entry.class.transaction(requires_new: true) do
+        entry.reload(lock: true)
+        entry.destroy!
+      end
       Result.new(ok: true, entry: entry, errors: [])
     rescue ActiveRecord::RecordNotDestroyed, ActiveRecord::InvalidForeignKey => error
       entry.reload if entry.persisted?

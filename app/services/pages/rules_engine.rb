@@ -17,6 +17,10 @@ module Pages
   #   computed = engine.evaluate_calculations(submitted_params)
   #
   class RulesEngine
+    # Author-supplied patterns run against anonymous input; Regexp::TimeoutError
+    # is a RegexpError, so an expired match evaluates as a non-match.
+    REGEX_TIMEOUT = 0.1
+
     attr_reader :rules, :calculations
 
     def initialize(page_or_config)
@@ -257,7 +261,7 @@ module Pages
           field_value.to_s != compare_value.to_s
         end
       when "matches_regex"
-        field_value.to_s.match?(Regexp.new(compare_value.to_s))
+        field_value.to_s.match?(Regexp.new(compare_value.to_s, timeout: REGEX_TIMEOUT))
       else
         false
       end

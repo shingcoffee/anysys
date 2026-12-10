@@ -41,6 +41,69 @@ RSpec.describe Payments::Activities::Refund do
     expect(refund.raw_notify).to eq("status" => "pending")
   end
 
+  describe "request token" do
+    it "returns the succeeded refund for a retried token instead of refunding again" do
+      allow(Payments::Gateway).to receive(:refund).and_return(status: :succeeded, psp_refund_id: "P1", raw: {})
+
+      first = described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-1")
+      second = described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-1")
+
+      expect(second.id).to eq(first.id)
+      expect(payment.payment_refunds.count).to eq(1)
+      expect(Payments::Gateway).to have_received(:refund).once
+    end
+
+    it "returns a failed refund for a retried token without resubmitting it" do
+      allow(Payments::Gateway).to receive(:refund).and_return(status: :failed, raw: {})
+
+      first = described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-f")
+      second = described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-f")
+
+      expect(second.id).to eq(first.id)
+      expect(second.status).to eq("failed")
+      expect(Payments::Gateway).to have_received(:refund).once
+    end
+
+    it "resubmits an unresolved refund for its token with the same PSP idempotency key" do
+      calls = []
+      allow(Payments::Gateway).to receive(:refund) do |refund:, **|
+        calls << refund.out_refund_no
+        raise Payments::Errors::TransportError, "lost response" if calls.one?
+        { status: :succeeded, psp_refund_id: "P2", raw: {} }
+      end
+
+      expect { described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-t") }
+        .to raise_error(Payments::Errors::TransportError)
+      refund = described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-t")
+
+      expect(refund.status).to eq("succeeded")
+      expect(calls.uniq.size).to eq(1)
+      expect(payment.payment_refunds.count).to eq(1)
+    end
+
+    it "lets a new token issue a later refund of the same amount" do
+      allow(Payments::Gateway).to receive(:refund).and_return(status: :succeeded, psp_refund_id: "P1", raw: {})
+
+      described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-a")
+      described_class.call(customer: customer, payment: payment, amount: 2.00, request_token: "tok-b")
+
+      expect(payment.payment_refunds.pluck(:out_refund_no).uniq.size).to eq(2)
+      expect(Payments::Gateway).to have_received(:refund).twice
+    end
+
+    it "derives a different key for the same token on another payment" do
+      allow(Payments::Gateway).to receive(:refund).and_return(status: :succeeded, psp_refund_id: "P1", raw: {})
+      other = create(:payment, payment_order: create(:payment_order, external_ref: "or-2", amount: 5.00, subject: "s"),
+                               provider: "alipay", flow: "qr", out_trade_no: "otr-2", amount: 5.00, status: "succeeded")
+
+      a = described_class.call(customer: customer, payment: payment, amount: 1.00, request_token: "shared")
+      b = described_class.call(customer: customer, payment: other, amount: 1.00, request_token: "shared")
+
+      expect(a.out_refund_no).not_to eq(b.out_refund_no)
+      expect(b.payment_id).to eq(other.id)
+    end
+  end
+
   it "reuses an in-flight refund when called again with the same (amount, reason)" do
     allow(Payments::Gateway).to receive(:refund)
       .and_return(status: :processing, raw: {})

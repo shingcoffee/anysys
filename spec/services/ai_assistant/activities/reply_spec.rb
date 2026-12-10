@@ -302,6 +302,29 @@ RSpec.describe AiAssistant::Activities::Reply do
     )
   end
 
+  {
+    "the admin is deactivated" => ["unauthorized", -> { Authentication::User.find(user.id).update!(status: :inactive) }],
+    "the admin is demoted" => ["unauthorized", -> { Authentication::User.find(user.id).users_roles.delete_all }],
+    "the assistant module is disabled" => ["module_disabled", -> { FeatureModules::CustomerAssignment.where(customer: customer).delete_all }]
+  }.each do |revocation, (failure_code, revoke)|
+    it "writes nothing once #{revocation} while the model is in flight" do
+      stub_vendor_chat(create_entity_tool("RevokedEntity"), envelope_payload("Done"), flowchart_chat_payload)
+      original_call = AiAssistant::Assistant::Tools::Session.instance_method(:call)
+      allow_any_instance_of(AiAssistant::Assistant::Tools::Session).to receive(:call) do |session, name, arguments = {}|
+        instance_exec(&revoke) if name.to_s == "create_entity"
+        original_call.bind(session).call(name, arguments)
+      end
+
+      run_reply
+
+      expect(Entity.find_by(customer_id: customer.id, name: "RevokedEntity")).to be_nil
+      expect(generation.reload).to have_attributes(status: "failed", failure_code: failure_code)
+      expect(conversation.messages.where(role: "assistant").last).to have_attributes(
+        status: "failed", body: I18n.t("ai_assistant.assistant.reply_failed")
+      )
+    end
+  end
+
   it "does not broadcast an idle state when a newer generation takes over during finish" do
     stub_vendor_chat(chat_payload("Hi!"), flowchart_chat_payload)
     original_finish = AiAssistant::Assistant::GenerationLifecycle.method(:finish!)
@@ -1164,6 +1187,27 @@ RSpec.describe AiAssistant::Activities::Reply do
         expect(Websites::Assistant::Undo.state(receipt)).to eq(:available)
         expect { run_reply }.not_to change { conversation.messages.where(role: "assistant").count }
         expect(conversation.reload.current_generation_id).to eq(replacement.id)
+      end
+
+      it "refuses a revision of a draft another admin edited while the model was thinking" do
+        draft = create(:website_page, website: website, customer: customer, title: "About", slug: "about",
+                                      sections: [statement])
+        allow_any_instance_of(AiAssistant::Providers::OpenaiWhisper).to receive(:chat) do
+          travel 1.second
+          Websites::Activities::SavePage.call(
+            page: WebsitePage.find(draft.id), params: { title: "About (human)" }, structure_editable: true
+          )
+          { outcome: :success, raw: {},
+            text: website_payload([{ "page_id" => draft.id, "title" => "About us", "sections" => [statement] }]) }
+        end
+
+        run_reply
+
+        expect(draft.reload.title).to eq("About (human)")
+        expect(assistant_reply).to have_attributes(
+          status: "complete", body: website_t("errors.page_changed", names: "About (human)")
+        )
+        expect(Websites::Assistant::Undo.state(assistant_reply)).not_to eq(:available)
       end
 
       it "asks the clarifying questions and writes nothing" do

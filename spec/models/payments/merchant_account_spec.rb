@@ -29,6 +29,44 @@ RSpec.describe Payments::MerchantAccount, type: :model do
     end
   end
 
+  describe "notify_url_override (B09)" do
+    def account_with(url)
+      described_class.new(provider: "alipay", mode: "sandbox", merchant_id: "notify-m", notify_url_override: url)
+    end
+
+    [nil, "", "https://tenant.example.com/hook", "https://pay.example.co.uk:8443/notify?x=1",
+     "https://8.8.8.8/hook"].each do |url|
+      it "accepts #{url.inspect}" do
+        expect(account_with(url)).to be_valid
+      end
+    end
+
+    ["http://collector.example/hook", "ftp://tenant.example.com/hook", "https://user:pw@tenant.example.com/hook",
+     "https://localhost/hook", "https://api.localhost/hook", "https://printer.local/hook", "https://intranet/hook",
+     "https://127.0.0.1/hook", "https://10.1.2.3/hook", "https://192.168.0.10/hook", "https://169.254.169.254/latest",
+     "https://[::1]/hook", "https://[fd00::1]/hook", "https://127.1/hook", "//tenant.example.com/hook",
+     "not a url", "https:///hook"].each do |url|
+      it "rejects #{url.inspect}" do
+        account = account_with(url)
+        expect(account).not_to be_valid
+        expect(account.errors.of_kind?(:notify_url_override, :public_https)).to be(true)
+      end
+    end
+
+    it "translates the validation error in both locales" do
+      account = account_with("http://collector.example/hook")
+      account.valid?
+      I18n.with_locale(:en) do
+        expect(account.errors.full_messages_for(:notify_url_override))
+          .to eq(["Notify URL override must be a public https:// URL without a username or password"])
+      end
+      I18n.with_locale(:"zh-CN") do
+        expect(account.errors.generate_message(:notify_url_override, :public_https))
+          .to eq("必须是公网 https:// 地址，且不含用户名或密码")
+      end
+    end
+  end
+
   it "stores credentials encrypted at rest" do
     acc = wechat_account
     acc.write_credentials(api_key_v3: "secret")

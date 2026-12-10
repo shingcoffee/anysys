@@ -190,6 +190,28 @@ module Authentication
     # (identical timing) and so password-reset / confirmation resend no-op
     # when that user's tenant has the matching feature disabled.
 
+    # Devise stores the emailed confirmation token verbatim. Store only its
+    # digest, as Devise already does for reset tokens, so reading the users
+    # table yields no usable confirmation link; lookup is by digest only, so
+    # a stored digest is not itself accepted as a token.
+    def self.confirm_by_token(confirmation_token)
+      return super if confirmation_token.blank?
+
+      digest = Devise.token_generator.digest(self, :confirmation_token, confirmation_token)
+      confirmable = find_or_initialize_with_error_by(:confirmation_token, digest)
+      confirmable.confirm if confirmable.persisted?
+      confirmable
+    end
+
+    # Devise confirms an in-memory snapshot, so two concurrent redemptions of
+    # one link would both succeed. Recheck on the locked row: only the first
+    # confirms, the rest get :already_confirmed.
+    def confirm(args = {})
+      return super(args) if new_record?
+
+      with_lock { super(args) }
+    end
+
     def self.send_reset_password_instructions(attributes = {})
       recover_by_email(:send_reset_password_instructions, attributes) do |user|
         user.password_reset_available?
@@ -339,6 +361,14 @@ module Authentication
     # .password_length override.
     def password_length
       self.class.password_length
+    end
+
+    # Every send mints a fresh token: only its digest is stored, so Devise's
+    # reuse of an unexpired raw token is not possible.
+    def generate_confirmation_token
+      @raw_confirmation_token, self.confirmation_token =
+        Devise.token_generator.generate(self.class, :confirmation_token)
+      self.confirmation_sent_at = Time.now.utc
     end
 
     # Devise mail is enqueued, never sent on the request thread: SMTP latency

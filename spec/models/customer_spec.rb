@@ -443,6 +443,24 @@ RSpec.describe Customer, type: :model do
       expect(described_class.visible).to include(customer)
     end
 
+    it 'refuses to restore a customer purged after it was loaded' do
+      customer.soft_delete
+      loaded = described_class.only_deleted.find(customer.id)
+      Customers::Purge.call(customers: [customer])
+
+      expect { loaded.restore }.to raise_error(ActiveRecord::RecordNotFound)
+      expect(described_class.unscoped.exists?(customer.id)).to be(false)
+    end
+
+    it 'treats restoring an already restored customer as done' do
+      customer.soft_delete
+      stale = described_class.only_deleted.find(customer.id)
+      described_class.unscoped.find(customer.id).restore
+
+      expect(stale.restore).to be(true)
+      expect(customer.reload).to be_active
+    end
+
     it 'appears in only_deleted scope after soft delete' do
       customer.soft_delete
       expect(described_class.only_deleted).to include(customer)

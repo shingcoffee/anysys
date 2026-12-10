@@ -141,5 +141,22 @@ RSpec.describe "Admin::Maintenance::PagePreviews", type: :request do
       get preview_path(customer, other_page), params: { embed: 1 }
       expect(response).to have_http_status(:not_found)
     end
+
+    context "with a shared page whose cached content was generated for the platform customer" do
+      let!(:shared_page) { create(:page, :shared, content: "<p>PLATFORM-ONLY-ROW</p>") }
+
+      it "regenerates the JSON preview for the tenant instead of serving the cached artifact" do
+        get preview_path(customer, shared_page), params: { format: :json }
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to have_key("content")
+        expect(response.parsed_body["content"]).not_to include("PLATFORM-ONLY-ROW")
+      end
+
+      it "regenerates the HTML preview for the tenant" do
+        get preview_path(customer, shared_page)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include("PLATFORM-ONLY-ROW")
+      end
+    end
   end
 end

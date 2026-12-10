@@ -34,8 +34,22 @@ module AiAssistant
           Result.new(success?: true, model: settings, errors: [])
         else
           errors = assignee_errors + contract.errors.full_messages + settings.errors.full_messages
-          Result.new(success?: false, model: settings, errors: errors.uniq)
+          Result.new(success?: false, model: with_persisted_secrets(settings), errors: errors.uniq)
         end
+      end
+
+      # The failed model is re-rendered: keep submitted plain values, but report
+      # secrets as stored so an unsaved secret never shows as "saved".
+      def self.with_persisted_secrets(settings)
+        settings.restore_attributes(%w[api_key])
+        stored = settings.class.new(config: settings.attribute_in_database(:config)).config_json
+        config = settings.config_json.dup
+        AiAssistant::Providers.for(settings.provider).config_fields.select { |field| field[:type] == :password }.each do |field|
+          name = field[:name].to_s
+          stored.key?(name) ? config[name] = stored[name] : config.delete(name)
+        end
+        settings.config = config.to_json
+        settings
       end
 
       def self.jobs_only?(params, settings, assignees)

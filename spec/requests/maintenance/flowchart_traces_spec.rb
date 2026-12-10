@@ -104,6 +104,22 @@ RSpec.describe "Maintenance::Flowcharts traces endpoint", type: :request do
       expect(response.parsed_body["errors"]).to eq([])
     end
 
+    it "runs the trace as a dry run so irreversible external effects are simulated" do
+      dry_run_during_trace = nil
+      tracer = instance_double(ActivityTracer)
+      allow(tracer).to receive(:call) do
+        dry_run_during_trace = FlowchartRuntime::RunContext.dry_run?
+        canned_result
+      end
+      allow(ActivityTracer).to receive(:new).and_return(tracer)
+
+      post_trace
+
+      expect(response).to have_http_status(:ok)
+      expect(dry_run_during_trace).to be(true)
+      expect(FlowchartRuntime::RunContext).not_to be_dry_run
+    end
+
     it "passes the deep-symbolized input through to the tracer" do
       tracer = stub_tracer(canned_result)
 

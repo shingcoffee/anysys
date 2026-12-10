@@ -213,6 +213,43 @@ RSpec.describe "Shared resource per-customer overrides", type: :request do
       end
     end
 
+    context "when a tenant admin names the flowchart only in the query of a page override URL" do
+      let(:tenant_admin) { create(:user, :admin, customer: other) }
+      let!(:shared_page) { create(:page, :shared, name: "SharedTenantPage") }
+
+      before do
+        Current.with_customer(other) do
+          flowchart = Flowchart.find(shared.id)
+          flowchart.configuration = config_with_label(shared, "Tenant Step")
+          flowchart.save!
+        end
+        sign_in tenant_admin
+      end
+
+      it "keeps the tenant's owner-managed flowchart override" do
+        expect(FlowchartCustomerHead.find_by(flowchart_id: shared.id, customer_id: other.id)).to be_present
+
+        delete "/#{other.id}/admin/maintenance/pages/#{shared_page.id}/override.json",
+               params: { flowchart_id: shared.id }
+
+        expect(FlowchartCustomerHead.find_by(flowchart_id: shared.id, customer_id: other.id)).to be_present
+      end
+
+      it "resolves the page from the routed path instead" do
+        delete "/#{other.id}/admin/maintenance/pages/#{shared_page.id}/override.json",
+               params: { flowchart_id: shared.id }
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body).to eq("success" => false)
+      end
+
+      it "404s when the routed page does not exist" do
+        delete "/#{other.id}/admin/maintenance/pages/0/override.json", params: { flowchart_id: shared.id }
+
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
     it "404s when resetting a customer-owned flowchart" do
       entity = create(:entity, customer: customer)
       owned = create(:flowchart, :draft, customer: customer)

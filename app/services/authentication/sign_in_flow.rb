@@ -36,8 +36,12 @@ module Authentication
     def call
       user = Authentication::User.find_for_database_authentication(email: @email)
 
+      hashed = false
       authenticated = user && user.password_set? && auth_enabled_for?(user) &&
-        PasswordVerification.call(user: user, password: @password)
+        PasswordVerification.call(user: user, password: @password, on_comparison: ->(_) { hashed = true })
+      # Devise's paranoid strategy, which this flow replaces: every branch
+      # pays one BCrypt cost, or response time tells which accounts exist.
+      Devise::Encryptor.digest(Authentication::User, @password.to_s) unless hashed
 
       return failure(:invalid_credentials, user: user) unless authenticated
 

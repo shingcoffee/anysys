@@ -54,6 +54,22 @@ RSpec.describe Payments::Cron::ChargeDueSubscriptions do
     expect(Payments::Payment.unscoped_by_tenant.where(customer_id: customer.id).sole.status).to eq("created")
   end
 
+  it "does not start an agreement charge after the subscription was cancelled mid-tick" do
+    sub = create_subscription(external_ref: "agreement-cancel-race")
+    allow(Payments::Gateway).to receive(:cancel_subscription)
+    allow(Payments::Gateway).to receive(:charge_subscription)
+    allow(described_class).to receive(:ensure_order_for).and_wrap_original do |original, due|
+      Payments::Activities::CancelSubscription.call(customer: customer, subscription: Payments::Subscription.find(due.id))
+      original.call(due)
+    end
+
+    described_class.perform
+
+    expect(Payments::Gateway).not_to have_received(:charge_subscription)
+    expect(sub.reload.status).to eq("cancelled")
+    expect(Payments::Payment.unscoped_by_tenant.where(customer_id: customer.id)).to be_empty
+  end
+
   it "copies the subscription currency onto the created order (not the CNY default)" do
     create(:payment_subscription, customer: customer, provider: "alipay",
            external_ref: "usd-sub", plan_name: "gold",
@@ -154,6 +170,21 @@ RSpec.describe Payments::Cron::ChargeDueSubscriptions do
         psp_transaction_id: "pi_cron_1", status: :succeeded, raw: {}
       )
       allow(Payments::Gateway).to receive(:charge_subscription)
+    end
+
+    it "does not charge a period whose subscription the member cancelled after the cron selected it" do
+      allow(Payments::Gateway).to receive(:cancel_subscription)
+      allow(described_class).to receive(:ensure_order_for).and_wrap_original do |original, sub|
+        Payments::Activities::CancelSubscription.call(customer: customer, subscription: Payments::Subscription.find(sub.id),
+                                                      detach_orphaned_token: false)
+        original.call(sub)
+      end
+
+      described_class.perform
+
+      expect(Payments::Gateway).not_to have_received(:charge_token)
+      expect(card_sub.reload.status).to eq("cancelled")
+      expect(Payments::Payment.unscoped_by_tenant.where(customer_id: customer.id)).to be_empty
     end
 
     it "routes card-recurring through charge_token (off-session) instead of charge_subscription" do

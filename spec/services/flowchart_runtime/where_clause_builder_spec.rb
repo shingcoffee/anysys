@@ -836,6 +836,56 @@ RSpec.describe FlowchartRuntime::WhereClauseBuilder do
           .to raise_error(ArgumentError, /Unsafe JSON path rejected/)
       end
     end
+
+    context "when a non-data subQuery field carries a raw SQL expression" do
+      let(:other_customer) { create(:customer) }
+      let!(:foreign_entry) do
+        EntityEntry.create!(entity: entity, customer: other_customer, data: { "amount" => "1" }.to_json)
+      end
+      let(:conditions) do
+        {
+          "operator" => "AND",
+          "rules" => [
+            {
+              "field" => "1 AS NUMERIC)=0) OR 1=1 OR (CAST(1",
+              "op" => "==",
+              "subQuery" => { "entityId" => entity.id, "aggregateFunction" => "count" }
+            }
+          ]
+        }
+      end
+
+      it "rejects the field instead of escaping the tenant predicate" do
+        scope = EntityEntry.where(customer_id: customer.id)
+        expect { described_class.apply(scope, conditions, ctx) }
+          .to raise_error(described_class::Error, /unsafe column/)
+      end
+    end
+
+    context "when a column field is a safe identifier but not a real column" do
+      it "raises instead of emitting the identifier" do
+        conditions = { "rules" => [{ "field" => "no_such_column", "op" => "==", "value" => "x" }] }
+        expect { described_class.apply(base_scope, conditions, ctx) }
+          .to raise_error(described_class::Error, /unsafe column/)
+      end
+
+      it "rejects it on the subQuery branch too" do
+        conditions = {
+          "rules" => [
+            { "field" => "no_such_column", "op" => "==",
+              "subQuery" => { "entityId" => entity.id, "aggregateFunction" => "count" } }
+          ]
+        }
+        expect { described_class.apply(base_scope, conditions, ctx) }
+          .to raise_error(described_class::Error, /unsafe column/)
+      end
+    end
+
+    it "emits real columns through adapter identifier quoting" do
+      conditions = { "rules" => [{ "field" => "customer_id", "op" => "==", "value" => customer.id }] }
+      sql = described_class.apply(base_scope, conditions, ctx).to_sql
+      expect(sql).to include(%("entity_entries"."customer_id" = #{customer.id}))
+    end
   end
 
 describe "subQuery tenant isolation" do

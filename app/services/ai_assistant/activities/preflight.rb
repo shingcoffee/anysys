@@ -28,12 +28,19 @@ module AiAssistant
         activity_guard ||
           disabled_failure ||
           unconfigured_failure ||
-          rate_limited_failure
+          rate_limited_failure ||
+          admitted_guard
       end
 
-      # Hook for guards that must run right after the contract and before the
-      # module/provider/rate checks. Overridden by EnqueueTranscription.
+      # Hook for cheap guards that must run right after the contract and before
+      # the module/provider/rate checks.
       def activity_guard
+        nil
+      end
+
+      # Hook for expensive guards (e.g. decoding an upload) that may only run
+      # once the request has been admitted by the module/provider/rate checks.
+      def admitted_guard
         nil
       end
 

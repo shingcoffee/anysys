@@ -80,6 +80,15 @@ module Payments
         gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: merchant_account.present?).detach_token(payment_method: payment_method)
       end
 
+      # An unconfirmed vault row's provider setup. Gateways without one return nil.
+      def resume_setup_intent(customer:, payment_method:)
+        pending_setup_call(customer, payment_method, :resume_setup_intent, historical: false)
+      end
+
+      def cancel_setup_intent(customer:, payment_method:)
+        pending_setup_call(customer, payment_method, :cancel_setup_intent, historical: true)
+      end
+
       def billing_vault_card(customer:, payment_method:, return_url:, merchant_account:)
         billing_method_account!(customer, payment_method, merchant_account)
         validate_billing_authorization_context!(payment_method.payments_subscription, merchant_account)
@@ -147,6 +156,15 @@ module Payments
       end
 
       private
+
+      def pending_setup_call(customer, payment_method, operation, historical:)
+        raise Payments::Errors::TenantMismatch, "token customer mismatch" unless payment_method.customer_id == customer.id
+        setup_intent_id = payment_method.pending_setup_id
+        return if setup_intent_id.blank?
+
+        gateway_for(customer, payment_method.provider, historical: historical)
+          .public_send(operation, setup_intent_id: setup_intent_id)
+      end
 
       # True when the concrete gateway instance's #charge method declares a
       # :save_card keyword parameter. Uses Ruby reflection to avoid coupling

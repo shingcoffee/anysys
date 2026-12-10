@@ -200,18 +200,30 @@ class EntityEntryContract < Reform::Form
     end
   end
 
+  # Entries::Save repeats the reference check inside its transaction, before
+  # syncing, with the target rows locked: Entities::DeleteEntry locks the row
+  # it deletes first, so a deletion either commits before this check or waits
+  # for the write (and then cascades the rows it added).
+  def locked_reference_target_errors
+    reference_target_errors(lock: true)
+  end
+
   private
+
+  def validate_reference_targets
+    reference_target_errors.each { |message| errors.add(:base, message) }
+  end
 
   # A reference holds record ids of the target entity in the entry's own
   # customer. A persisted entry may keep an unchanged value whose record is
   # gone, so editing other fields never locks it.
-  def validate_reference_targets
-    self.class.reference_rules.each do |rule|
+  def reference_target_errors(lock: false)
+    self.class.reference_rules.filter_map do |rule|
       values = reference_target_values(public_send(rule[:slug]))
       next if values.empty? || reference_target_unchanged?(rule[:slug], values)
-      next if reference_targets_found?(rule[:entity_id], values)
+      next if reference_targets_found?(rule[:entity_id], values, lock: lock)
 
-      errors.add(:base, I18n.t("common.errors.dynamic.association_target_missing", field: rule[:label]))
+      I18n.t("common.errors.dynamic.association_target_missing", field: rule[:label])
     end
   end
 
@@ -224,10 +236,11 @@ class EntityEntryContract < Reform::Form
       reference_target_values(model.public_send(slug)) == values
   end
 
-  def reference_targets_found?(entity_id, values)
+  def reference_targets_found?(entity_id, values, lock: false)
     ids = values.uniq
     return false unless ids.all? { |value| value.match?(/\A\d+\z/) }
 
-    EntityEntry.where(customer_id: model.customer_id, entity_id: entity_id, id: ids).count == ids.size
+    targets = EntityEntry.where(customer_id: model.customer_id, entity_id: entity_id, id: ids)
+    (lock ? targets.lock.pluck(:id).size : targets.count) == ids.size
   end
 end

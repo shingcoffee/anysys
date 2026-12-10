@@ -304,6 +304,63 @@ RSpec.describe "Member::Pages", type: :request do
     end
   end
 
+  describe "member menu entry switched off" do
+    def disable_surface(key, source_key)
+      Member::SurfaceSetting.create!(customer: customer, surface_key: key, source_key: source_key, enabled: false)
+    end
+
+    it "is on by default and serves the page" do
+      expect(Member::Surfaces.for(customer: customer).map(&:key)).to include(:"page_#{page_record.id}")
+      sign_in member
+
+      get show_url
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "returns 404 to members and admin previews once the admin disables the page's entry" do
+      disable_surface("page_#{page_record.id}", "pages")
+
+      sign_in member
+      get show_url
+      expect(response).to have_http_status(:not_found)
+
+      sign_in admin
+      get show_url
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns 404 for the start page of a launched journey whose entry is disabled" do
+      page_record.update!(action_key: "enrol_start")
+      journey = create(:journey, :launched, customer: customer, visible_audiences: %w[member], definition: {
+        "steps" => [{ "key" => "start", "kind" => "create", "action_key" => "enrol_start" },
+                    { "key" => "finish", "kind" => "finish", "target" => { "kind" => "record", "step" => "start" } }]
+      }.to_json)
+      sign_in member
+
+      get show_url
+      expect(response).to have_http_status(:ok)
+
+      disable_surface("journey_#{journey.id}", "journeys")
+      get show_url
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "keeps serving a page that has no menu entry of its own" do
+      other = Current.set(customer: customer) { create(:page, :for_member, customer: customer, launched: true) }
+      disable_surface("page_#{other.id}", "pages")
+      page_record.update!(action_key: "walk_middle")
+      create(:journey, :launched, customer: customer, visible_audiences: %w[member], definition: {
+        "steps" => [{ "key" => "start", "kind" => "create", "action_key" => "walk_first" },
+                    { "key" => "more", "kind" => "create", "action_key" => "walk_middle" },
+                    { "key" => "finish", "kind" => "finish", "target" => { "kind" => "record", "step" => "start" } }]
+      }.to_json)
+      sign_in member
+
+      get show_url
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
   context "member, page published but admin-only (member not in the set)" do
     before do
       sign_in member

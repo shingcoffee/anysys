@@ -50,7 +50,7 @@ RSpec.describe "Public sign-up journey", type: :request do
   end
 
   it "keeps a signed continuation the visitor brought over the journey's" do
-    token = Pages::Continuation.sign(action_key: "elsewhere", prefill: {})
+    token = Pages::Continuation.sign(action_key: "elsewhere", prefill: {}, customer_id: customer.id, page_id: signup_page.id)
     post "/#{customer.id}/page/#{signup_page.public_uuid}", params: { identity: identity, _continuation: token }
 
     user = Authentication::User.find_by_normalized_email("pat@example.com")

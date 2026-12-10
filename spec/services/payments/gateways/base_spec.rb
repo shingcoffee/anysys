@@ -247,6 +247,15 @@ RSpec.describe Payments::Gateways::Base do
       expect(gw.expose_notify_url).to eq("https://tenant.example.com/hook")
     end
 
+    ["http://collector.example/hook", "https://user:pw@tenant.example.com/hook", "https://127.0.0.1/hook",
+     "https://localhost/hook", "https://10.0.0.5/hook"].each do |override|
+      it "ignores a stored override that is not a public https URL: #{override} (B09)" do
+        gw = concrete_with_notify.new(account: double("account", notify_url_override: override))
+        expect(gw.expose_notify_url).to include("/payments/webhooks/alipay")
+        expect(gw.expose_notify_url).not_to eq(override)
+      end
+    end
+
     it "builds the canonical webhook route from the gateway key when override is blank" do
       account = double("account", notify_url_override: nil)
       gw = concrete_with_notify.new(account: account)

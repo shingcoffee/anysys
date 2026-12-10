@@ -12,7 +12,7 @@ RSpec.describe Payments::HandoffCompletion do
   let_it_be(:customer) { create(:customer) }
 
   let!(:fm) { enable_module!("payment", customer, name: "Payments", configuration: {}.to_json) }
-  let(:landing_page) { create(:page, customer: customer, launched: true) }
+  let(:landing_page) { create(:page, :for_public, customer: customer, launched: true) }
 
   let(:order) do
     create(:payment_order,

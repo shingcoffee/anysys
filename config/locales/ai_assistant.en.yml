@@ -521,3 +521,4 @@ en:
           unplaced_uploads: "These attached images are not placed yet: %{tokens}. Put each one in the section its content fits; leave one out only if it does not belong on the website."
           import_failed: "Image %{token} could not be added to the website: %{message}"
           save_failed: "“%{title}” could not be saved: %{details}"
+          page_changed: "These pages were edited while the assistant was working, so nothing was saved: %{names}. Ask again to apply your request to their latest version."

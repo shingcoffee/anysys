@@ -1,0 +1,11 @@
+zh-CN:
+  activerecord:
+    attributes:
+      payments/merchant_account:
+        notify_url_override: 通知 URL 覆盖
+    errors:
+      models:
+        payments/merchant_account:
+          attributes:
+            notify_url_override:
+              public_https: 必须是公网 https:// 地址，且不含用户名或密码

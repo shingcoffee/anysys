@@ -14,10 +14,9 @@ module Authentication
     # captured/fixed session cookie could permanently downgrade the
     # account in one click.
     def destroy
-      return render_mfa_throttled if mfa_throttle.exceeded?
+      return render_mfa_throttled unless mfa_throttle.admit!
 
       unless reauthenticated?
-        mfa_throttle.record_failure
         redirect_to mfa_landing_path, alert: t("auth.flash.mfa.reauth_required")
         return
       end

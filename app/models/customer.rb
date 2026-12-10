@@ -73,6 +73,13 @@ class Customer < ApplicationRecord
     super
   end
 
+  # Empty-trash re-reads trash membership under the same write lock, so a
+  # restore either lands before the purge (and is skipped) or finds the row
+  # gone (RecordNotFound) instead of reporting a phantom success.
+  def restore
+    with_lock { deleted? ? super() : true }
+  end
+
   # Optional tenant-wide default UI locale (see AddLocaleToCustomers). Blank
   # means "no default". When present it must be a supported locale; blank is
   # normalized to nil so `locale?`/resolution treats "" and nil identically.

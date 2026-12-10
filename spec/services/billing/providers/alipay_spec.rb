@@ -15,7 +15,7 @@ RSpec.describe Billing::Providers::Alipay do
     method.update!(payments_subscription: mandate)
     # A page API must sign locally; WebMock fails any unexpected network call.
     action = described_class.new(method).setup(return_url: "https://example.test/#{method.customer_id}/admin/settings/billing/payment_methods")[:action]
-    expect(action).to include(kind: :provider_form, action_url: Payments::Gateways::Alipay::BILLING_SANDBOX_GATEWAY, method: "post")
+    expect(action).to include(kind: :provider_form, action_url: Payments::Gateways::Alipay::SANDBOX_GATEWAY, method: "post")
     fields = action.fetch(:fields)
     expect(fields.fetch("method")).to eq("alipay.user.agreement.page.sign")
     expect(fields).to all(satisfy { |key, value| key.is_a?(String) && value.is_a?(String) })

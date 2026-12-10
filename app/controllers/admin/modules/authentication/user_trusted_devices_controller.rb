@@ -9,15 +9,29 @@ module Admin
       # RouteAuthorization (admin path). Revoking = deleting the row; the browser
       # cookie then fails the digest lookup and MFA is required again.
       class UserTrustedDevicesController < ApplicationController
+        include ::Authentication::OwnerAccountProtectable
+
         dashboard_menu_item :modules
 
+        before_action :find_user
+        before_action :protect_owner_account!
+
         def destroy
-          user   = ::Authentication::User.where(customer_id: current_customer_id).find(params[:user_id])
-          device = user.trusted_devices.find(params[:id])
+          device = @user.trusted_devices.find(params[:id])
           device.destroy!
 
-          redirect_to admin_modules_authentication_user_path(current_customer_id, user),
+          redirect_to admin_modules_authentication_user_path(current_customer_id, @user),
                       notice: t("admin_modules.flash.users.trusted_device_revoked")
+        end
+
+        private
+
+        def owner_account_protected_redirect_path
+          admin_modules_authentication_user_path(current_customer_id, @user)
+        end
+
+        def find_user
+          @user = ::Authentication::User.where(customer_id: current_customer_id).find(params[:user_id])
         end
       end
     end

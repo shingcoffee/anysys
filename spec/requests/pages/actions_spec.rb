@@ -36,7 +36,7 @@ RSpec.describe "Pages::Actions", type: :request do
     query = redirect_query
     expect(query["prefill"] || {}).to include(prefill.stringify_keys) if prefill.present?
     if with_continuation
-      payload = Pages::Continuation.verify(query["continuation"])
+      payload = Pages::Continuation.verify(query["continuation"], customer_id: cid.id, page_id: page.id)
       expect(payload).to eq(action_key: action_key, prefill: prefill.stringify_keys)
     else
       expect(query).not_to have_key("continuation")

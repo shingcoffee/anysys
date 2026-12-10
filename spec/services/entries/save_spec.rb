@@ -80,6 +80,39 @@ RSpec.describe Entries::Save do
     expect(result.errors).to eq(model.errors.full_messages)
   end
 
+  context "with a reference field" do
+    let(:course) do
+      create(:entity, customer: customer, name: "Course",
+                      property_schema: [{ "name" => "Title", "name_slug" => "title", "html_type" => "text" }].to_json)
+    end
+    let(:entity) do
+      create(:entity, customer: customer, name: "Application", property_schema: [
+        { "name" => "Course", "name_slug" => "course", "html_type" => "select",
+          "config" => { "options_source" => "entity_entries", "entity_id" => course.id.to_s, "label_field" => "title" } }
+      ].to_json)
+    end
+    let(:biology) { create(:entity_entry, customer: customer, entity: course, data: { title: "Biology" }.to_json) }
+
+    it "refuses a reference whose target was deleted after the contract validated" do
+      contract = contract_for(new_entry, "course" => biology.id.to_s)
+      Entities::DeleteEntry.call(entry: EntityEntry.find(biology.id))
+
+      result = nil
+      expect { result = described_class.call(contract: contract, audience: "admin") }.not_to(change { count })
+
+      expect(result).not_to be_ok
+      expect(result.entry).to be_nil
+      expect(result.errors).to eq([I18n.t("common.errors.dynamic.association_target_missing", field: "Course")])
+    end
+
+    it "saves a reference whose target still exists" do
+      result = described_class.call(contract: contract_for(new_entry, "course" => biology.id.to_s), audience: "admin")
+
+      expect(result).to be_ok
+      expect(result.entry.reload.data_json["course"]).to eq(biology.id.to_s)
+    end
+  end
+
   it "requires a known audience" do
     expect { described_class.call(contract: described_class::Written.new(new_entry)) }.to raise_error(ArgumentError)
     expect { described_class.call(contract: described_class::Written.new(new_entry), audience: "guest") }

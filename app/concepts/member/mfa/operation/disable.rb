@@ -17,15 +17,9 @@ module Member
           # Throttle OTP attempts per user so the member disable flow cannot be
           # used to brute-force the second factor. Shares the `mfa:<id>` bucket
           # with the controller-level MFA limiters.
-          throttle = Authentication::Throttle.new(
-            key: "mfa:#{user.id}", limit: 5, period: 15.minutes
-          )
-          return failure(user, base: [THROTTLED]) if throttle.exceeded?
-
-          unless user.verify_otp(code)
-            throttle.record_failure
-            return failure(user, code: ["is invalid"])
-          end
+          throttle = Authentication::Throttle.mfa(user)
+          return failure(user, base: [THROTTLED]) unless throttle.admit!
+          return failure(user, code: ["is invalid"]) unless user.verify_otp(code)
 
           throttle.clear
           user.disable_mfa!

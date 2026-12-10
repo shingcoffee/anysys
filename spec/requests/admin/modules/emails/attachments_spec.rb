@@ -45,6 +45,34 @@ RSpec.describe "Admin::Modules::Emails::Attachments", type: :request do
       expect(blob.customer_id).to eq(customer.id)
     end
 
+    it "refuses an oversized declared upload before signing a direct-upload URL" do
+      params = blob_params.deep_merge(blob: { byte_size: Emails::AttachmentAdmission::MAX_BYTES + 1 })
+      expect {
+        post "/#{customer.id}/admin/modules/emails/attachments", params: params, as: :json
+      }.not_to change(ActiveStorage::Blob, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["error"]).to be_present
+      expect(response.parsed_body).not_to have_key("direct_upload")
+    end
+
+    it "refuses a non-image content type" do
+      params = blob_params.deep_merge(blob: { content_type: "text/html", filename: "x.html" })
+      expect {
+        post "/#{customer.id}/admin/modules/emails/attachments", params: params, as: :json
+      }.not_to change(ActiveStorage::Blob, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "refuses once the tenant's recent unattached uploads reach the count cap" do
+      stub_const("Emails::AttachmentAdmission::PENDING_COUNT", 1)
+      post "/#{customer.id}/admin/modules/emails/attachments", params: blob_params, as: :json
+      expect(response).to have_http_status(:ok)
+
+      post "/#{customer.id}/admin/modules/emails/attachments", params: blob_params, as: :json
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["error"]).to eq(I18n.t("admin_modules.emails.attachments.errors.budget_exhausted"))
+    end
+
     it "returns 404 when the Email module is disabled" do
       FeatureModules::CustomerAssignment.find_by!(
         customer: customer, feature_module: email_module

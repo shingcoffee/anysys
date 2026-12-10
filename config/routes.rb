@@ -933,8 +933,9 @@ Rails.application.routes.draw do
       resource  :profile,   only: %i[show edit update]
       resource  :security,  only: :show, controller: "securities" do
         resource :mfa, only: :destroy, controller: "mfa" do
-          get  :setup, on: :collection
-          post :setup, on: :collection
+          get    :setup, on: :collection
+          post   :setup, on: :collection
+          delete :setup, on: :collection, action: :abort_setup
         end
       end
       resources :trusted_devices, only: :destroy

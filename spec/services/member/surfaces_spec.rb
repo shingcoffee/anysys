@@ -122,4 +122,21 @@ RSpec.describe Member::Surfaces do
       expect(described_class.surfaces_in(source_key: :phantom, customer: customer)).to eq([])
     end
   end
+
+  describe ".linking_to(path_seg, customer:)" do
+    it "returns link entries opening that path, and skips descriptors without a path" do
+      link = Member::Sources::BuiltinSurface.new(key: :page_7, label: "Form", icon: :document_text,
+                                                 path_seg: "pages/7", default_position: 110, default_enabled: true)
+      other = link.dup.tap { |surface| surface.key = :page_8; surface.path_seg = "pages/8" }
+      source = Class.new(Member::SurfaceSource) do
+        define_singleton_method(:key)  { :link_src }
+        define_singleton_method(:name) { "Links" }
+        define_method(:surfaces) { [link, other] }
+      end
+      Member::Surfaces::SourceRegistry.register(source)
+
+      expect(described_class.linking_to("pages/7", customer: customer).map(&:key)).to eq([:page_7])
+      expect(described_class.linking_to("pages/9", customer: customer)).to eq([])
+    end
+  end
 end

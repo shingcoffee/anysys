@@ -1351,6 +1351,29 @@ RSpec.describe "Authentication::Admin::Users", type: :request do
       expect(platform_owner.reload.valid_password?("attacker-chosen-pw")).to be(false)
     end
 
+    it "blocks a non-owner admin from revoking the owner's trusted device" do
+      device = Authentication::TrustedDevice.create!(
+        customer_id: platform_owner.customer_id, user_id: platform_owner.id,
+        token_digest: SecureRandom.hex(16), expires_at: 30.days.from_now
+      )
+
+      delete admin_modules_authentication_user_trusted_device_path(platform_customer.id, platform_owner, device)
+
+      expect(response).to redirect_to(admin_modules_authentication_user_path(platform_customer.id, platform_owner))
+      expect(flash[:alert]).to eq(I18n.t("admin_modules.flash.users.owner_account_protected"))
+      expect(Authentication::TrustedDevice.exists?(device.id)).to be(true)
+    end
+
+    # The before_action already redirects this actor; the predicate itself
+    # must not report an owner-account role change by a non-owner as allowed.
+    it "never treats a role change on the owner account by a non-owner as assignable" do
+      controller = Admin::Modules::Authentication::UsersController.new
+      allow(controller).to receive(:current_user).and_return(co_tenant_admin)
+
+      expect(controller.send(:role_assignable?, platform_owner, "admin")).to be(false)
+      expect(controller.send(:role_assignable?, platform_owner, "nonexistent")).to be(false)
+    end
+
     it "allows the owner to update the owner account (guard does not block owners)" do
       # Drop the owner's MFA so the app-wide MFA enforcer doesn't intercept the
       # request — this test isolates the owner-account guard, not MFA routing.

@@ -53,7 +53,7 @@ RSpec.describe Member::Sources::Pages do
       expect(described_class::DEFAULT_POSITION).to be > Member::Sources::Journeys::DEFAULT_POSITION
     end
 
-    it "leaves out the pages member journeys walk, draft or launched, and keeps one only a staff journey uses" do
+    it "leaves out the pages launched member journeys walk, and keeps ones only a draft or staff journey uses" do
       launched_step = create(:page, :launched, :member_only, customer: customer, action_key: "enrol_choose")
       draft_step = create(:page, :launched, :member_only, customer: customer, action_key: "enrol_waitlist")
       staff_step = create(:page, :launched, :for_member, customer: customer, action_key: "course_new")
@@ -62,8 +62,8 @@ RSpec.describe Member::Sources::Pages do
       create(:journey, customer: customer, visible_audiences: %w[member], definition: steps.call("enrol_waitlist"))
       create(:journey, :launched, customer: customer, visible_audiences: %w[admin], definition: steps.call("course_new"))
 
-      expect(keys).to include(:"page_#{staff_step.id}")
-      expect(keys).not_to include(:"page_#{launched_step.id}", :"page_#{draft_step.id}")
+      expect(keys).to include(:"page_#{staff_step.id}", :"page_#{draft_step.id}")
+      expect(keys).not_to include(:"page_#{launched_step.id}")
     end
 
     it "leaves out pages that need a record to open: locked inputs, or update only" do

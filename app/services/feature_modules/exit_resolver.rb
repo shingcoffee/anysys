@@ -80,14 +80,15 @@ module FeatureModules
       end
     end
 
+    # Only a launched page the audience can open; otherwise the chain continues.
     def resolve_page(target)
-      page = Page.accessible.find_by(id: target["page_id"])
+      page = Page.accessible.launched.find_by(id: target["page_id"])
       return nil unless page
 
-      if page.launched && page.public_uuid.present?
+      if @audience == EntityAttributeAudience::MEMBER && page.visible_to?(:member)
+        member_page_path(@customer.id, page.id)
+      elsif page.visible_to?(:public) && page.public_uuid.present?
         "/#{@customer.id}/page/#{page.public_uuid}"
-      else
-        "/#{@customer.id}/admin/maintenance/pages/#{page.id}"
       end
     end
 

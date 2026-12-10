@@ -32,6 +32,29 @@ RSpec.describe Payments::Activities::ChargeToken do
     described_class.call(customer: customer, order: order, payment_method: payment_method, **overrides)
   end
 
+  context "with the subscription the charge collects" do
+    let(:subscription) do
+      create(:payment_subscription, customer: customer, provider: "stripe", external_ref: "ct-sub", plan_name: "p",
+             amount: 50.00, cycle: "monthly", status: "active", next_charge_at: 1.hour.ago, payment_method: payment_method)
+    end
+
+    before do
+      allow(Payments::Gateway).to receive(:charge_token).and_return(psp_transaction_id: "pi_sub", status: :succeeded, raw: {})
+    end
+
+    it "charges while the subscription is still active" do
+      expect(charge_token(subscription: subscription).status).to eq("succeeded")
+    end
+
+    it "refuses before creating an attempt once the subscription is no longer active" do
+      Payments::Subscription.where(id: subscription.id).update_all(status: "cancelled")
+
+      expect { charge_token(subscription: subscription) }.to raise_error(Payments::Errors::SubscriptionInactive)
+      expect(order.payments).to be_empty
+      expect(Payments::Gateway).not_to have_received(:charge_token)
+    end
+  end
+
   context "when the charge succeeds" do
     before do
       allow(Payments::Gateway).to receive(:charge_token).and_return(

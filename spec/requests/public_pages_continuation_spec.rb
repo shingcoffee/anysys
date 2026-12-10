@@ -44,7 +44,7 @@ RSpec.describe "Public page continuation", type: :request do
       follow_redirect!
       expect(response).to have_http_status(:ok)
       expect(continuation_input).to be_present
-      expect(Pages::Continuation.verify(continuation_input["value"])).to eq(
+      expect(Pages::Continuation.verify(continuation_input["value"], customer_id: customer.id, page_id: public_page.id)).to eq(
         action_key: action_key,
         prefill: { "course" => "12" }
       )
@@ -56,12 +56,29 @@ RSpec.describe "Public page continuation", type: :request do
 
     it "omits the hidden field for a tampered continuation" do
       page = build_page(:public_only, key: "intake")
-      token = Pages::Continuation.sign(action_key: "intake", prefill: { "course" => "1" })
+      token = Pages::Continuation.sign(action_key: "intake", prefill: { "course" => "1" },
+                                       customer_id: customer.id, page_id: page.id)
 
       get "/#{customer.id}/page/#{page.public_uuid}", params: { continuation: "#{token}x" }
 
       expect(response).to have_http_status(:ok)
       expect(continuation_input).to be_nil
+    end
+
+    it "omits the hidden field for a continuation issued for another page or tenant" do
+      page = build_page(:public_only, key: "intake")
+      other_page = build_page(:public_only, key: "donate")
+      tokens = [
+        Pages::Continuation.sign(action_key: "intake", customer_id: customer.id, page_id: other_page.id),
+        Pages::Continuation.sign(action_key: "intake", customer_id: create(:customer).id, page_id: page.id)
+      ]
+
+      tokens.each do |token|
+        get "/#{customer.id}/page/#{page.public_uuid}", params: { continuation: token }
+
+        expect(response).to have_http_status(:ok)
+        expect(continuation_input).to be_nil
+      end
     end
   end
 
@@ -85,7 +102,8 @@ RSpec.describe "Public page continuation", type: :request do
         ctx[:model].save!
         true
       RUBY
-      token = Pages::Continuation.sign(action_key: "enroll", prefill: { "course" => "12" })
+      token = Pages::Continuation.sign(action_key: "enroll", prefill: { "course" => "12" },
+                                       customer_id: customer.id, page_id: page.id)
 
       expect {
         post "/#{customer.id}/page/#{page.public_uuid}", params: {
@@ -96,6 +114,21 @@ RSpec.describe "Public page continuation", type: :request do
 
       expect(response).to have_http_status(:redirect)
       expect(EntityEntry.where(entity_id: entity.id).sole.data_json).to include("name" => "enroll")
+    end
+
+    it "does not hand the flowchart a continuation issued for another page" do
+      other_page = build_page(:public_only, key: "donate")
+      bind_page_flowchart(page, body: <<~RUBY)
+        ctx[:model].data_json = ctx[:model].data_json.merge("name" => ctx[:continuation].nil?.to_s)
+        ctx[:model].save!
+        true
+      RUBY
+      token = Pages::Continuation.sign(action_key: "donate", customer_id: customer.id, page_id: other_page.id)
+
+      post "/#{customer.id}/page/#{page.public_uuid}", params: { entity: { name: "Ada" }, _continuation: token }
+
+      expect(response).to have_http_status(:redirect)
+      expect(EntityEntry.where(entity_id: entity.id).sole.data_json).to include("name" => "true")
     end
   end
 end

@@ -98,11 +98,16 @@ module Pages
     end
 
     def context_for(target, input)
+      finish = journey_continuation
       Submission::Context.new(
         page: @page, target: target, input: input, audience: @audience, viewer: @viewer,
-        authentication: @authentication, continuation: Continuation.verify(@params[:_continuation]) || journey_continuation,
-        journey: @journey, request: request_metadata
+        authentication: @authentication, continuation: posted_continuation || finish,
+        journey_continuation: finish, journey: @journey, request: request_metadata
       )
+    end
+
+    def posted_continuation
+      Continuation.verify(@params[:_continuation], customer_id: @customer.id, page_id: @page.id)
     end
 
     # A public sign-up journey that finishes on a page continues there once

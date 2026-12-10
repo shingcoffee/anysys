@@ -21,7 +21,7 @@ module Authentication
     end
 
     def create
-      return render_mfa_throttled if mfa_throttle.exceeded?
+      return render_mfa_throttled unless mfa_throttle.admit!
 
       if current_user.verify_otp(params[:otp_code])
         mfa_throttle.clear
@@ -31,7 +31,6 @@ module Authentication
         redirect_to signed_in_destination(current_user),
                     notice: t("auth.flash.mfa.enabled")
       else
-        mfa_throttle.record_failure
         @qr_code = enrollment_qr_code
         flash.now[:alert] = t("auth.flash.mfa.invalid_code")
         render :show, status: :unprocessable_entity

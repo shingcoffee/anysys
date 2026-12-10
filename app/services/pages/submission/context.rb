@@ -16,10 +16,13 @@ module Pages
     #   journey               { key, step, finishing } when the submit is a journey step;
     #                         finishing is true when it ends the journey
     #   authentication, continuation, request_ip, user_agent, locale, request_id, device_type
+    #   journey_continuation  the journey's own finish target, never a posted token
     #
     # Secrets (identity, authentication) live only for the request.
     Context = Data.define(:page, :target, :input, :audience, :viewer, :authentication, :continuation,
-                          :journey, :request) do
+                          :journey_continuation, :journey, :request) do
+      def initialize(journey_continuation: nil, **) = super
+
       def customer_id = target.record.customer_id
 
       def to_ctx
@@ -31,7 +34,8 @@ module Pages
           current_user_id: viewer&.id, current_user_role: viewer&.primary_role_key,
           current_person_ids: current_person_ids,
           source: { "surface" => "page", "page_id" => page.id, "action_key" => page.action_key },
-          journey: journey, authentication: authentication, continuation: continuation
+          journey: journey, authentication: authentication, continuation: continuation,
+          journey_continuation: journey_continuation
         }.merge(request.to_h.symbolize_keys).compact
       end
 

@@ -8,6 +8,7 @@ Devise.setup do |config|
   # actually applies to Devise's confirmation/reset emails. Without this,
   # ApplicationMailer's defaults are bypassed by Devise::Mailer.
   config.parent_mailer = "ApplicationMailer"
+  config.mailer = "Authentication::DeviseMailer"
 
   require "devise/orm/active_record"
 

@@ -264,6 +264,12 @@ RSpec.describe Email::Providers::Ses do
         .to raise_error(Email::Errors::SignatureInvalid, /not configured/)
     end
 
+    it "rejects an unconfigured topic before any certificate fetch or signature check" do
+      expect(verifier).not_to receive(:authentic?)
+      expect { provider.verify_webhook!(request_with(envelope.merge("TopicArn" => "arn:aws:sns:us-east-1:9:bogus"))) }
+        .to raise_error(Email::Errors::SignatureInvalid, /topic mismatch/)
+    end
+
     [nil, [], {}, 123, "https://", "https://sns.us-east-1.amazonaws.com:8443/cert.pem",
      "https://user@sns.us-east-1.amazonaws.com/cert.pem", "https://evil.example/cert.pem"].each do |url|
       it "controls malformed or unsafe SigningCertURL #{url.inspect} before verification/fetch" do
@@ -289,6 +295,39 @@ RSpec.describe Email::Providers::Ses do
     it "controls an SDK certificate parser failure" do
       allow(verifier).to receive(:authentic?).and_raise(OpenSSL::X509::CertificateError, "bad certificate")
       expect { provider.verify_webhook!(request_with(envelope)) }.to raise_error(Email::Errors::SignatureInvalid)
+    end
+  end
+
+  describe Email::Providers::Ses::SnsMessageVerifier do
+    let(:cert_url) { URI("https://sns.us-east-1.amazonaws.com/SimpleNotificationService-spec#{SecureRandom.hex(4)}.pem") }
+    let(:pem) { "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n" }
+
+    # The outer block stubs Aws::SNS::MessageVerifier.new, which subclasses inherit.
+    def fresh_verifier = described_class.allocate.tap { |verifier| verifier.send(:initialize) }
+
+    it "fetches each certificate once with bounded timeouts and shares it across instances" do
+      allow(OutboundHttp).to receive(:request)
+        .and_return(OutboundHttp::Response.new(status: 200, headers: {}, body: pem))
+
+      2.times { expect(fresh_verifier.send(:pem, cert_url)).to eq(pem) }
+
+      expect(OutboundHttp).to have_received(:request).once
+        .with(:get, cert_url.to_s, open_timeout: described_class::OPEN_TIMEOUT, read_timeout: described_class::READ_TIMEOUT)
+    end
+
+    it "makes a single attempt and caches nothing when the fetch fails" do
+      allow(OutboundHttp).to receive(:request)
+        .and_return(OutboundHttp::Response.new(status: 404, headers: {}, body: "missing"))
+
+      2.times do
+        expect { fresh_verifier.send(:pem, cert_url) }.to raise_error(Aws::SNS::MessageVerifier::VerificationError)
+      end
+      expect(OutboundHttp).to have_received(:request).twice
+    end
+
+    it "maps transport failures to a verification error" do
+      allow(OutboundHttp).to receive(:request).and_raise(OutboundHttp::TransportError, "timeout")
+      expect { fresh_verifier.send(:pem, cert_url) }.to raise_error(Aws::SNS::MessageVerifier::VerificationError)
     end
   end
 

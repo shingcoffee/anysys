@@ -85,11 +85,7 @@ module Captcha
     end
 
     def challenge(request, rule)
-      snapshot_token = nil
-      if request.post? || request.patch? || request.put?
-        capture = Captcha::RequestSnapshot.capture(request)
-        snapshot_token = capture.token unless capture.oversize
-      end
+      snapshot_token = capture_snapshot(request) if request.post? || request.patch? || request.put?
 
       location = challenge_location(request)
       headers = { "Content-Type" => "text/html; charset=utf-8", "Location" => location }
@@ -101,6 +97,18 @@ module Captcha
         )
       end
       [302, headers, []]
+    end
+
+    # A failed capture loses the submitted body, never the challenge: the
+    # mutation must not reach the app through the gate's fail-open rescue.
+    def capture_snapshot(request)
+      capture = Captcha::RequestSnapshot.capture(request)
+      capture.token unless capture.oversize
+    rescue ActionController::InvalidAuthenticityToken
+      raise
+    rescue StandardError => e
+      Rails.logger.warn("[captcha.gate] snapshot capture failed: #{e.class}: #{e.message}")
+      nil
     end
 
     def challenge_location(request)

@@ -12,6 +12,17 @@ RSpec.describe FlowchartRuntime::RunContext do
     end
   end
 
+  describe ".dry_run!" do
+    it "marks the block as a dry run and restores the previous state" do
+      expect(described_class).not_to be_dry_run
+
+      inside = described_class.dry_run! { described_class.dry_run? }
+
+      expect(inside).to be(true)
+      expect(described_class).not_to be_dry_run
+    end
+  end
+
   describe ".with_deadline" do
     it "exposes a shrinking remaining budget and restores the previous deadline" do
       described_class.with_deadline(2) do

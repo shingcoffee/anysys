@@ -42,27 +42,11 @@ RSpec.describe Payments::Gateways::WechatPay do
       expect(described_class.extract_merchant_id({}, body)).to eq("wx_m1")
     end
 
-    it "decrypts a WeChat v3 encrypted resource to find the merchant_id" do
-      key = "0123456789abcdef0123456789abcdef"
-      account.write_credentials(api_key_v3: key)
-      account.save!
-
-      cipher = OpenSSL::Cipher.new("aes-256-gcm").encrypt
-      cipher.key = key
-      cipher.iv = "nonce-12byte"
-      cipher.auth_data = "transaction"
-      plaintext = { "mchid" => "wx_m1", "out_trade_no" => "ot-enc" }.to_json
-      ct = cipher.update(plaintext) + cipher.final
-      body = {
-        "resource" => {
-          "algorithm" => "AEAD_AES_256_GCM",
-          "ciphertext" => Base64.strict_encode64(ct + cipher.auth_tag),
-          "associated_data" => "transaction",
-          "nonce" => "nonce-12byte"
-        }
-      }.to_json
-
-      expect(described_class.extract_merchant_id({}, body)).to eq("wx_m1")
+    it "rejects an oversized notification body before parsing or routing it (B10)" do
+      body = { "resource" => { "ciphertext" => "A" * described_class::MAX_NOTIFICATION_BYTES } }.to_json
+      expect(Payments::MerchantAccount).not_to receive(:unscoped_by_tenant)
+      expect { described_class.extract_merchant_id({}, body) }
+        .to raise_error(Payments::Errors::SignatureInvalid, /too large/)
     end
 
     ["null", "[]", '{"resource":[]}', '{"resource":{"amount":[]}}'].each do |body|
@@ -358,7 +342,122 @@ RSpec.describe Payments::Gateways::WechatPay do
 
     it "still resolves an encrypted notification after disabling the merchant's new charges" do
       account.update!(status: "disabled")
-      expect(described_class.extract_merchant_id({}, body)).to eq(account.merchant_id)
+      expect(described_class.extract_merchant_id(signed_headers_for(body), body)).to eq(account.merchant_id)
+    end
+
+    describe "routing an encrypted notification before verification (B10)" do
+      let(:other_key) { OpenSSL::PKey::RSA.new(2048) }
+      let!(:other_account) do
+        create(:payment_merchant_account, customer: create(:customer), provider: "wechat_pay", mode: "sandbox",
+               merchant_id: "wx_other", status: "active",
+               credentials: { api_key_v3: "fedcba9876543210fedcba9876543210", private_key_pem: private_pem,
+                              platform_public_key_pem: other_key.public_key.to_pem })
+      end
+
+      def headers_signed_by(key, body, serial: "PUB_KEY_ID_TEST", ts: Time.now.to_i.to_s)
+        nonce = "route-nonce"
+        sig = Base64.strict_encode64(key.sign(OpenSSL::Digest::SHA256.new, "#{ts}\n#{nonce}\n#{body}\n"))
+        { "Wechatpay-Signature" => sig, "Wechatpay-Timestamp" => ts, "Wechatpay-Nonce" => nonce, "Wechatpay-Serial" => serial }
+      end
+
+      let(:other_body) do
+        {
+          "id" => "EV-2", "event_type" => "TRANSACTION.SUCCESS", "resource_type" => "encrypt-resource",
+          "resource" => encrypt_resource(transaction.merge("mchid" => "wx_other"), key: "fedcba9876543210fedcba9876543210")
+        }.to_json
+      end
+
+      def track_decrypting_merchants
+        [].tap do |tried|
+          allow_any_instance_of(described_class).to receive(:resource_owner_id).and_wrap_original do |original, *args|
+            tried << original.receiver.send(:account).merchant_id
+            original.call(*args)
+          end
+        end
+      end
+
+      it "routes to the signer whose APIv3 key opens the resource, never decrypting for a non-signer" do
+        account
+        tried = track_decrypting_merchants
+
+        headers = headers_signed_by(other_key, other_body)
+        expect(described_class.extract_merchant_id(headers, other_body)).to eq("wx_other")
+        expect(tried).to eq(["wx_other"])
+      end
+
+      it "routes to the owning merchant when merchants share one platform certificate" do
+        account
+        other_account.write_credentials(platform_public_key_pem: public_pem)
+        other_account.save!
+
+        headers = headers_signed_by(OpenSSL::PKey::RSA.new(private_pem), other_body)
+        expect(described_class.extract_merchant_id(headers, other_body)).to eq("wx_other")
+        expect(described_class.extract_merchant_id(headers_signed_by(OpenSSL::PKey::RSA.new(private_pem), body), body))
+          .to eq("wx_m1")
+      end
+
+      it "returns no merchant when the signer's APIv3 key cannot open the resource" do
+        account
+        headers = headers_signed_by(other_key, body)
+        expect(described_class.extract_merchant_id(headers, body)).to eq("")
+      end
+
+      it "does not route, decrypt or download for an unsigned body" do
+        account
+        expect_any_instance_of(described_class).not_to receive(:gcm_decrypt)
+        expect_any_instance_of(described_class).not_to receive(:download_platform_certs)
+
+        expect(described_class.extract_merchant_id({}, body)).to eq("")
+        forged = headers_signed_by(OpenSSL::PKey::RSA.new(2048), body)
+        expect(described_class.extract_merchant_id(forged.merge("Wechatpay-Timestamp" => "1"), body)).to eq("")
+      end
+
+      it "returns no merchant when the signature matches no candidate's platform key" do
+        account
+        allow_any_instance_of(described_class).to receive(:download_platform_certs).and_return({})
+        expect_any_instance_of(described_class).not_to receive(:gcm_decrypt)
+
+        forged = headers_signed_by(OpenSSL::PKey::RSA.new(2048), body)
+        expect(described_class.extract_merchant_id(forged, body)).to eq("")
+      end
+
+      it "only tries a bounded number of candidate accounts" do
+        account
+        stub_const("#{described_class}::MAX_ROUTING_CANDIDATES", 1)
+        allow_any_instance_of(described_class).to receive(:download_platform_certs).and_return({})
+        tried = []
+        allow_any_instance_of(described_class).to receive(:signed_by_platform?).and_wrap_original do |original, *args, **kwargs|
+          tried << original.receiver.send(:account).merchant_id
+          original.call(*args, **kwargs)
+        end
+
+        forged = headers_signed_by(OpenSSL::PKey::RSA.new(2048), body)
+        expect(described_class.extract_merchant_id(forged, body)).to eq("")
+
+        expect(tried.uniq.size).to eq(1)
+      end
+
+      it "skips unconfigured placeholder rows when choosing candidates" do
+        account
+        other_account.update!(merchant_id: "unset-wechat_pay-sandbox-#{other_account.customer_id}")
+        stub_const("#{described_class}::MAX_ROUTING_CANDIDATES", 1)
+
+        headers = headers_signed_by(OpenSSL::PKey::RSA.new(private_pem), body)
+        expect(described_class.extract_merchant_id(headers, body)).to eq("wx_m1")
+      end
+
+      it "still routes a notification signed by a newly rotated certificate" do
+        account
+        rotated = OpenSSL::PKey::RSA.new(2048)
+        allow_any_instance_of(described_class).to receive(:download_platform_certs) do |gw|
+          gw.send(:account).merchant_id == "wx_m1" ? { "ROTATED" => rotated.public_key.to_pem } : {}
+        end
+        account.write_credentials(platform_public_key_pem: OpenSSL::PKey::RSA.new(2048).public_key.to_pem)
+        account.save!
+
+        headers = headers_signed_by(rotated, body, serial: "ROTATED")
+        expect(described_class.extract_merchant_id(headers, body)).to eq("wx_m1")
+      end
     end
 
     [nil, []].each do |resource|

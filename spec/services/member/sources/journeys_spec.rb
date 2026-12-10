@@ -115,7 +115,7 @@ RSpec.describe Member::Sources::Journeys do
   end
 
   describe ".step_keys" do
-    it "collects the page steps of every member journey, draft or launched, and nothing else" do
+    it "collects the page steps of launched member journeys only, the ones Journeys::Starter starts" do
       create_journey("walk", [
         { "key" => "start", "kind" => "create", "action_key" => "walk_start" },
         { "key" => "more", "kind" => "update", "action_key" => "walk_more", "record" => "start" },
@@ -124,7 +124,7 @@ RSpec.describe Member::Sources::Journeys do
       member_journey("drafted", first: "draft_start", status: :draft)
       member_journey("staff", first: "staff_start", audiences: %w[admin])
 
-      expect(described_class.step_keys(customer)).to contain_exactly("walk_start", "walk_more", "draft_start")
+      expect(described_class.step_keys(customer)).to contain_exactly("walk_start", "walk_more")
     end
   end
 end

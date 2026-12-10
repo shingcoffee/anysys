@@ -18,7 +18,7 @@ module FormFields
     def initialize(content_text:, button_url: "#", button_variant: "primary", button_size: "md", alignment: "left", theme: {})
       super(theme: theme)
       @content_text = content_text
-      @button_url = button_url
+      @button_url = Pages::LinkUrl.sanitize(button_url)
       @button_variant = button_variant
       @button_size = button_size
       @alignment = alignment

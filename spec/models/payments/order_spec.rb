@@ -60,6 +60,15 @@ RSpec.describe Payments::Order, type: :model do
     expect(o.mark_paid!(Time.zone.now)).to be(false)
   end
 
+  describe "#internal_collection?" do
+    it "is true only for billing invoice and recurring period references" do
+      expect(described_class.new(external_ref: "billing-inv-9")).to be_internal_collection
+      expect(described_class.new(external_ref: "sub-4-2026-12-10")).to be_internal_collection
+      expect(described_class.new(external_ref: "ORD-ABC123DEF456")).not_to be_internal_collection
+      expect(described_class.new(external_ref: "sub-4-renewal")).not_to be_internal_collection
+    end
+  end
+
   describe "guarded transitions (C5: a settled order is never regressed)" do
     it "does NOT flip a paid order to failed" do
       o = described_class.create!(external_ref: "g1", amount: 1.00, subject: "s")

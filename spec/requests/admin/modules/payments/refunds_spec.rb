@@ -34,14 +34,14 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
                              out_trade_no: "otr-bill-1", amount: 5.00, status: "succeeded")
 
     post "/#{customer.id}/admin/modules/payments/transactions/#{billing_payment.id}/refunds",
-         params: { amount: "1.00", reason: "invoice" }
+         params: { request_token: SecureRandom.uuid, amount: "1.00", reason: "invoice" }
 
     expect(response).to have_http_status(:not_found)
     expect(Payments::Refund.where(payment_id: billing_payment.id)).to be_empty
   end
 
   it "maps a crafted array amount to the not-positive flash instead of 500ing" do
-    post refund_url, params: { amount: ["1.00"], reason: "ok" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: ["1.00"], reason: "ok" }
 
     expect(response).to redirect_to(transactions_url)
     expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.refund_amount_not_positive"))
@@ -49,7 +49,7 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
   end
 
   it "maps a non-finite amount to the not-positive flash instead of creating a NaN refund" do
-    post refund_url, params: { amount: "NaN", reason: "ok" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: "NaN", reason: "ok" }
 
     expect(response).to redirect_to(transactions_url)
     expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.refund_amount_not_positive"))
@@ -58,7 +58,7 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
 
   it "maps :exceeds_remainder to a translated flash with formatted amounts and never leaks the developer message" do
     # ¥6.00 requested against a ¥5.00 captured payment → over-refund.
-    post refund_url, params: { amount: 6.00, reason: "too much" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: 6.00, reason: "too much" }
 
     expect(response).to redirect_to(transactions_url)
     expected = I18n.t("comp_payments.flash.refund_exceeds_remainder",
@@ -83,7 +83,7 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
     jpy_url = "/#{customer.id}/admin/modules/payments/transactions/#{jpy_payment.id}/refunds"
 
     # ¥6000 requested against the ¥5000 captured payment.
-    post jpy_url, params: { amount: 6000.00, reason: "too much" }
+    post jpy_url, params: { request_token: SecureRandom.uuid, amount: 6000.00, reason: "too much" }
 
     expect(response).to redirect_to(transactions_url)
     amount_disp    = Billing::CurrencyResolver.format(Payments::Money.to_iso_minor_units(6000.00, "JPY"), "JPY")
@@ -101,7 +101,7 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
     allow(Payments::Gateway).to receive(:refund)
       .and_raise(Payments::Errors::ApiError.new("card_declined: do not honor", code: 402, payload: {}))
 
-    post refund_url, params: { amount: 1.00, reason: "ok" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: 1.00, reason: "ok" }
 
     expect(response).to redirect_to(transactions_url)
     expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.refund_failed"))
@@ -112,7 +112,7 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
     allow(Payments::Gateway).to receive(:refund)
       .and_raise(Payments::Errors::TransportError, "timeout")
 
-    post refund_url, params: { amount: 1.00, reason: "ok" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: 1.00, reason: "ok" }
 
     expect(response).to redirect_to(transactions_url)
     expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.refund_failed"))
@@ -123,7 +123,7 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
     allow(Payments::Gateway).to receive(:refund)
       .and_return(status: :succeeded, psp_refund_id: "PR-1", raw: {})
 
-    post refund_url, params: { amount: 2.00, reason: "ok" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: 2.00, reason: "ok" }
 
     expect(response).to redirect_to(transactions_url)
     expect(flash[:notice]).to eq(I18n.t("comp_payments.flash.refunded"))
@@ -132,11 +132,34 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
     expect(refund.psp_refund_id).to eq("PR-1")
   end
 
+  it "does not refund again when the same form submission is retried after success" do
+    allow(Payments::Gateway).to receive(:refund)
+      .and_return(status: :succeeded, psp_refund_id: "PR-1", raw: {})
+
+    2.times { post refund_url, params: { amount: 2.00, reason: "ok", request_token: "dialog-1" } }
+
+    expect(flash[:notice]).to eq(I18n.t("comp_payments.flash.refunded"))
+    expect(Payments::Refund.where(payment_id: payment.id).count).to eq(1)
+    expect(Payments::Gateway).to have_received(:refund).once
+  end
+
+  it "refuses a refund POST that carries no request token" do
+    allow(Payments::Gateway).to receive(:refund)
+
+    post refund_url, params: { amount: 2.00, reason: "ok" }
+    post refund_url, params: { amount: 2.00, reason: "ok", request_token: ["dialog-1"] }
+
+    expect(response).to redirect_to(transactions_url)
+    expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.refund_failed"))
+    expect(Payments::Refund.where(payment_id: payment.id)).to be_empty
+    expect(Payments::Gateway).not_to have_received(:refund)
+  end
+
   it "alerts when the PSP reports a failed refund instead of flashing success" do
     allow(Payments::Gateway).to receive(:refund)
       .and_return(status: :failed, raw: { "error" => "refund_declined" })
 
-    post refund_url, params: { amount: 1.00, reason: "ok" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: 1.00, reason: "ok" }
 
     expect(response).to redirect_to(transactions_url)
     expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.refund_failed"))
@@ -147,7 +170,7 @@ RSpec.describe "admin/modules/payments/refunds", type: :request do
     allow(Payments::Gateway).to receive(:refund)
       .and_return(status: :processing, psp_refund_id: "P-PENDING", raw: {})
 
-    post refund_url, params: { amount: 1.00, reason: "ok" }
+    post refund_url, params: { request_token: SecureRandom.uuid, amount: 1.00, reason: "ok" }
 
     expect(response).to redirect_to(transactions_url)
     expect(flash[:notice]).to eq(I18n.t("comp_payments.flash.refund_processing"))

@@ -398,6 +398,19 @@ RSpec.describe "Emails::Webhooks", type: :request do
       expect(response).to have_http_status(:forbidden)
     end
 
+    it "rejects an unconfigured topic with 403 without verifying a signature for any credential" do
+      create(:email_credential, provider: "ses", mode: "production", status: "disabled", password: "prod-secret",
+                                config: { "access_key_id" => "AKID", "from_email" => "noreply@example.com",
+                                          "sns_topic_arn" => "arn:aws:sns:us-east-1:1:ses-prod" })
+      expect(Aws::SNS::MessageVerifier).not_to receive(:new)
+
+      post "/email/webhooks/ses", params: sns_envelope("notificationType" => "Delivery")
+                                          .merge("TopicArn" => "arn:aws:sns:us-east-1:9:bogus").to_json,
+                                  headers: { "Content-Type" => "application/json" }
+
+      expect(response).to have_http_status(:forbidden)
+    end
+
     it "rejects a JSON array body with 403 instead of raising TypeError" do
       post "/email/webhooks/ses", params: "[]",
            headers: { "Content-Type" => "application/json" }

@@ -42,9 +42,10 @@ module Payments
         # are ABSENT from the PSP bill (money we think we captured but the PSP
         # never settled). Scoped by paid_at so unsettled/nil rows aren't counted.
         psp_refs = rows.filter_map { |r| r["out_trade_no"].presence unless r["kind"].in?(%w[refund reversal]) }
+        settlement_day = bill_date.in_time_zone(Payments::Gateways.for(provider).settlement_timezone).all_day
         reverse  = Payments::Payment
                      .where(customer_id: customer.id, provider: provider, status: "succeeded")
-                     .where(paid_at: bill_date.beginning_of_day..bill_date.end_of_day)
+                     .where(paid_at: settlement_day)
                      .where.not(out_trade_no: psp_refs)
                      .to_a.count { |local| merchant_account.nil? || local.merchant_account_id == merchant_account.id }
         reverse = 0 if bill_type == "refund"

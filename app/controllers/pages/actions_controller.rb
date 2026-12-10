@@ -19,7 +19,7 @@ module Pages
       if page
         prefill = sanitized_action_prefill
         path = audience_surface_path(page, prefill: prefill)
-        path = with_public_continuation(path, prefill) if public_continuation?
+        path = with_public_continuation(path, page, prefill) if public_continuation?
         redirect_to path, status: :see_other
         return
       end
@@ -60,8 +60,9 @@ module Pages
         )
     end
 
-    def with_public_continuation(path, prefill)
-      token = Pages::Continuation.sign(action_key: params[:action_key], prefill: prefill)
+    def with_public_continuation(path, page, prefill)
+      token = Pages::Continuation.sign(action_key: params[:action_key], prefill: prefill,
+                                       customer_id: current_customer_id, page_id: page.id)
       joiner = path.include?("?") ? "&" : "?"
       "#{path}#{joiner}#{ { continuation: token }.to_query }"
     end

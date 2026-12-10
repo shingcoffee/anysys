@@ -6,6 +6,9 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
   let!(:platform_customer) { ensure_platform_customer(name: "Platform Owner") }
   let(:platform_owner)     { find_or_create_platform_owner }
 
+  # Generator edits need a reloading autoloader; the test env disables reloading.
+  before { allow(Rails.autoloaders.main).to receive(:reloading_enabled?).and_return(true) }
+
   # A real generator slug that exists in the registry
   let(:real_slug) { "element_types/start/start_generator" }
   let(:start_body) do
@@ -123,12 +126,14 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
           end
         end
         expect(form["methods_body"]).to include("EMPTY_CONDITIONS", "config_schema do")
-        expect(File).to receive(:write).with(path, original)
+        written = StringIO.new
+        expect(File).to receive(:atomic_write).with(path.to_s).and_yield(written)
         allow(Rails.autoloaders.main).to receive(:reload)
         allow(CodeGenerators::GeneratorRegistry.instance).to receive(:reload!)
 
         patch admin_maintenance_platform_code_generator_path(platform_customer.id, slug: slug), params: form
         expect(response).to have_http_status(:redirect)
+        expect(written.string).to eq(original)
         expect(File.read(path)).to eq(original)
       end
     end
@@ -243,6 +248,42 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
              params: valid_params.merge(methods_body: "def broken(")
         expect(response).to have_http_status(:unprocessable_entity)
       end
+
+      it "refuses before writing when code reloading is disabled" do
+        allow(Rails.autoloaders.main).to receive(:reloading_enabled?).and_return(false)
+
+        post admin_maintenance_platform_code_generators_path(platform_customer.id), params: valid_params
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include(CGI.escapeHTML(I18n.t("maint_platform.flash.code_generators.reloading_disabled")))
+        expect(File).not_to exist(created_file)
+      end
+
+      it "removes the new file and re-renders :new when the generator fails to load" do
+        calls = 0
+        allow(Rails.autoloaders.main).to receive(:reload)
+        allow(::CodeGenerators::GeneratorRegistry.instance).to receive(:reload!) do
+          raise NameError, "uninitialized constant Broken" if (calls += 1) == 1
+        end
+
+        post admin_maintenance_platform_code_generators_path(platform_customer.id), params: valid_params
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include("uninitialized constant Broken")
+        expect(File).not_to exist(created_file)
+      end
+
+      it "rejects an element type the registry does not discover, before writing" do
+        post admin_maintenance_platform_code_generators_path(platform_customer.id),
+             params: valid_params.merge(kind: "element_type", file_name: "spec_custom_generator")
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include(CGI.escapeHTML(I18n.t(
+          "maint_platform.flash.code_generators.unsupported_element_type",
+          type: "spec_custom", types: CodeGenerators::GeneratorRegistry::SUPPORTED_ELEMENT_TYPES.join(", ")
+        )))
+        expect(Rails.root.join("app/services/code_generators/element_types/spec_custom")).not_to exist
+      end
     end
   end
 
@@ -266,7 +307,7 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
       end
 
       it "updates the start generator and redirects using real validation (file.write stubbed)" do
-        allow(File).to receive(:write)
+        allow(File).to receive(:atomic_write)
         allow(Rails.autoloaders.main).to receive(:reload)
         allow(::CodeGenerators::GeneratorRegistry.instance).to receive(:reload!)
 
@@ -277,11 +318,22 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
       end
 
       it "re-renders :edit with 422 when validation fails" do
-        expect(File).not_to receive(:write)
+        expect(File).not_to receive(:atomic_write)
         patch admin_maintenance_platform_code_generator_path(platform_customer.id, slug: real_slug),
               params: update_params.merge(methods_body: "def broken(")
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.body).to include('name="methods_body"', "def broken(")
+      end
+
+      it "refuses before writing when code reloading is disabled" do
+        allow(Rails.autoloaders.main).to receive(:reloading_enabled?).and_return(false)
+        expect(File).not_to receive(:atomic_write)
+
+        patch admin_maintenance_platform_code_generator_path(platform_customer.id, slug: real_slug),
+              params: update_params
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include(CGI.escapeHTML(I18n.t("maint_platform.flash.code_generators.reloading_disabled")))
       end
     end
   end
@@ -304,7 +356,7 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
         end
         allow_any_instance_of(Admin::Maintenance::Platform::CodeGeneratorsController)
           .to receive(:bump_version_in_file)
-        allow(File).to receive(:write)
+        allow(File).to receive(:atomic_write)
         allow(Rails.autoloaders.main).to receive(:reload)
         allow(::CodeGenerators::GeneratorRegistry.instance).to receive(:reload!)
 
@@ -317,7 +369,7 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
       it "redirects without bumping version when body is unchanged" do
         allow_any_instance_of(Admin::Maintenance::Platform::CodeGeneratorsController)
           .to receive(:capture_body).and_return("same_body")
-        allow(File).to receive(:write)
+        allow(File).to receive(:atomic_write)
         allow(Rails.autoloaders.main).to receive(:reload)
         allow(::CodeGenerators::GeneratorRegistry.instance).to receive(:reload!)
 
@@ -356,6 +408,16 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
 
         expect(response).to have_http_status(:redirect)
       end
+
+      it "refuses to delete when code reloading is disabled" do
+        allow(Rails.autoloaders.main).to receive(:reloading_enabled?).and_return(false)
+        expect(File).not_to receive(:delete)
+
+        delete admin_maintenance_platform_code_generator_path(platform_customer.id, slug: real_slug)
+
+        expect(response).to redirect_to(admin_maintenance_platform_code_generator_path(platform_customer.id, slug: real_slug))
+        expect(flash[:alert]).to eq(I18n.t("maint_platform.flash.code_generators.reloading_disabled"))
+      end
     end
   end
 
@@ -375,7 +437,7 @@ RSpec.describe "Admin::Maintenance::Platform::CodeGenerators", type: :request do
           allow_any_instance_of(start_gen_class).to receive(:generate_body)
             .and_raise(StandardError, "introspection error")
         end
-        allow(File).to receive(:write)
+        allow(File).to receive(:atomic_write)
         allow(Rails.autoloaders.main).to receive(:reload)
         allow(::CodeGenerators::GeneratorRegistry.instance).to receive(:reload!)
 

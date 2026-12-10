@@ -198,7 +198,14 @@ module Versionable
       customer_heads_relation
         .find_or_initialize_by(customer_id: override_cid)
         .update!(current_version_id: version.id)
+      customer_heads_relation.reset
     end
+  end
+
+  # A tenant's override save writes only that tenant's version line; the shared
+  # row's timestamp belongs to the global default (see #line_updated_at).
+  def should_record_timestamps?
+    super && !(override_customer_id && (changed_attribute_names_to_save & self.class.column_names).empty?)
   end
 
   public
@@ -219,6 +226,15 @@ module Versionable
   # which keeps its id.
   def current_line_head_revision
     resolved_current_version&.updated_at&.utc&.iso8601(6)
+  end
+
+  # Edit stamp of the line the current request targets. An override line also
+  # moves with its customer head row, which override saves stamp instead of
+  # the shared row.
+  def line_updated_at
+    line_cid = override_customer_id
+    head = line_cid && customer_head_for(line_cid)
+    [updated_at, head&.updated_at].compact.max
   end
 
   # Commit the current definition as a new immutable version and advance the

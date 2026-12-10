@@ -64,6 +64,7 @@ en:
         confirm_failed: "Could not confirm card. Please try again."
         removed: "Card removed."
         setup_failed: "We couldn't start the card setup. Please try again."
+        remove_failed: "We couldn't remove the card. Please try again."
       subscriptions:
         cancelled: "Subscription cancelled."
       profiles:

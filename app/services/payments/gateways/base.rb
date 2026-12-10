@@ -63,6 +63,9 @@ module Payments
           %w[cny]
         end
 
+        # IANA zone the PSP's settlement day (bill_date) is cut in.
+        def settlement_timezone = "UTC"
+
         # Zero-decimal (no minor unit) currencies per ISO 4217, sourced from
         # RubyMoney via Billing::CurrencyResolver rather than a hand-maintained list.
         def zero_decimal_currency?(code)
@@ -152,6 +155,8 @@ module Payments
       # card-capable gateways (e.g. Stripe).
       def vault_card(user:, return_url:);                    raise NotImplementedError; end
       def detach_token(payment_method:);                     raise NotImplementedError; end
+      def resume_setup_intent(setup_intent_id:);             nil; end
+      def cancel_setup_intent(setup_intent_id:);             nil; end
       def charge_token(order:, payment:, payment_method:);   raise NotImplementedError; end
       def fetch_payment_method(psp_pm_id);                   raise NotImplementedError; end
 
@@ -184,14 +189,16 @@ module Payments
       attr_reader :account
 
       # Canonical PSP notification (webhook) URL for this gateway. Tenants may
-      # override it per-account via notify_url_override; otherwise we build the
-      # standard route from the gateway key. Shared by every gateway whose PSP
+      # override it per-account via notify_url_override (public https only —
+      # anything else falls back); otherwise we build the standard route. Shared by every gateway whose PSP
       # pushes asynchronous callbacks (Alipay, WeChat Pay, ...).
       def notify_url
-        account.notify_url_override.presence ||
-          Rails.application.routes.url_helpers.payments_webhook_url(
-            **canonical_url_options, provider: self.class.key
-          )
+        override = account.notify_url_override
+        return override if override.present? && Payments::NotifyUrl.acceptable?(override)
+
+        Rails.application.routes.url_helpers.payments_webhook_url(
+          **canonical_url_options, provider: self.class.key
+        )
       end
 
       # Shopper-facing result URL the PSP should return to after an H5/WAP cashier.

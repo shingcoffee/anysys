@@ -7,6 +7,7 @@ module Emails
     # Unsubscribing records a tenant-scoped suppression that campaign delivery honors.
     class SendActivityUnsubscribe
       PURPOSE = "campaign_unsubscribe"
+      LIFETIME = 365.days
 
       def self.verifier
         Rails.application.message_verifier(PURPOSE)
@@ -19,7 +20,7 @@ module Emails
       def self.token_for_recipient(user_id:, email:, customer_id:)
         verifier.generate(
           { "user_id" => user_id, "email" => Emails::Suppression.normalize(email), "customer_id" => customer_id },
-          purpose: PURPOSE
+          purpose: PURPOSE, expires_in: LIFETIME
         )
       end
 

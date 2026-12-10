@@ -119,4 +119,23 @@ RSpec.describe "Payments ambiguous-write retry age" do
     expect(original.reload.status).to eq("requested")
     expect(Payments::Gateway).to have_received(:refund).once
   end
+
+  it "bounds PayPal refund replays by PayPal's 45-day request-id retention" do
+    payment = create(:payment, customer: customer, payment_order: order, provider: "paypal", flow: "card", amount: 1.00, status: "succeeded")
+    allow(Payments::Gateway).to receive(:refund).and_raise(Payments::Errors::TransportError, "lost response")
+    refund_call = -> { Payments::Activities::Refund.call(customer: customer, payment: payment, amount: 1.00) }
+    expect { refund_call.call }.to raise_error(Payments::Errors::TransportError)
+    original = payment.payment_refunds.sole
+
+    travel_to(original.created_at + 30.days) do
+      expect { refund_call.call }.to raise_error(Payments::Errors::TransportError)
+    end
+    travel_to(original.created_at + 45.days) do
+      expect { refund_call.call }.to raise_error(Payments::Errors::OrderInFlight)
+    end
+
+    expect(payment.payment_refunds.sole.id).to eq(original.id)
+    expect(original.reload.raw_notify["review_reason"]).to eq("idempotency_window_expired")
+    expect(Payments::Gateway).to have_received(:refund).twice
+  end
 end
