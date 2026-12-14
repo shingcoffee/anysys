@@ -16,8 +16,8 @@ RSpec.describe Billing::Admin::AuthorizationStepperComponent, type: :component d
     expect(step_items.map { |item| item.text.squish }).to eq(
       ["1 Select provider", "2 Authorize mandate", "3 Ready for billing"]
     )
-    expect(page).to have_css("li.ring-accent", text: "Select provider")
-    expect(page).not_to have_css("li.ring-accent", text: "Ready for billing")
+    expect(page).to have_css("[data-step-state='current']", text: "Select provider")
+    expect(page).not_to have_css("[data-step-state='current']", text: "Ready for billing")
   end
 
   it "completes provider selection while authorization is pending" do
@@ -27,13 +27,13 @@ RSpec.describe Billing::Admin::AuthorizationStepperComponent, type: :component d
     expect(items[0]).to have_text("Select provider")
     expect(items[1].text.squish).to eq("2 Authorize mandate")
     expect(items[2].text.squish).to eq("3 Ready for billing")
-    expect(items[1][:class]).to include("ring-accent")
+    expect(items[1]["data-step-state"]).to eq("current")
   end
 
   it "marks every step complete for an active payment method" do
     render_steps(double(status: "active"))
     expect(page).to have_css("nav li svg", count: 3)
-    expect(page).to have_css("li.ring-accent", text: "Ready for billing")
+    expect(page).to have_css("[data-step-state='complete']", text: "Ready for billing")
     expect(page).not_to have_text("1")
   end
 

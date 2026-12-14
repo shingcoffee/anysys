@@ -393,7 +393,9 @@ RSpec.describe "Payments::Checkouts", type: :request do
       post form["action"], params: { ref: form.at_css('input[name="ref"]')["value"], provider: "stripe", save_card: "1" }
 
       expect(response).to have_http_status(:ok)
-      expect(Payments::Gateway).to have_received(:charge).with(hash_including(save_card: true, user: member_user))
+      expect(Payments::Gateway).to have_received(:charge).with(
+        hash_including(save_card: true, user: member_user)
+      )
       expect(Nokogiri::HTML(response.body).css('input[name="save_card"]')).to be_empty
       expect(Payments::Payment.last.attempt_context["save_card"]).to be(true)
     end

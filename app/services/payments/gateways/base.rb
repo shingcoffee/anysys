@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "csv"
 require "json"
 require "openssl"
 
@@ -65,6 +66,23 @@ module Payments
 
         # IANA zone the PSP's settlement day (bill_date) is cut in.
         def settlement_timezone = "UTC"
+
+        # How long a committed financial write's idempotency key remains
+        # replayable at the PSP. Nil means the gateway does not retain keys.
+        def idempotency_window = nil
+
+        # How long a committed refund's idempotency key remains replayable.
+        def refund_replay_window = nil
+
+        def parse_bill(csv)
+          CSV.parse(csv.to_s, headers: true).map(&:to_h)
+        end
+
+        # What a PSP payload (query result or notification) says was captured:
+        # { amount:, currency:, settled_at: }. Pure parsing; needs no credentials.
+        def reported_capture(payload)
+          new(account: nil).reported_capture(payload.is_a?(Hash) ? payload : {})
+        end
 
         # Zero-decimal (no minor unit) currencies per ISO 4217, sourced from
         # RubyMoney via Billing::CurrencyResolver rather than a hand-maintained list.
@@ -137,11 +155,11 @@ module Payments
         @account = account
       end
 
-      # Subclasses that support card-vaulting (e.g. Stripe) may declare
-      # `save_card:` in their own override. The Base implementation absorbs
-      # any extra keyword arguments via **kwargs so non-card gateways do not
-      # need to declare parameters they will never use.
-      def charge(order:, payment:, flow:, openid: nil, **kwargs); raise NotImplementedError; end
+      # Every gateway receives the same keywords; declare the ones you use and
+      # absorb the rest with `**`.
+      def charge(order:, payment:, flow:, openid: nil, save_card: false, user: nil, client_ip: nil)
+        raise NotImplementedError
+      end
       def query(payment:);                              raise NotImplementedError; end
       def refund(payment:, refund:);                    raise NotImplementedError; end
       def close(payment:);                              raise NotImplementedError; end
@@ -159,6 +177,22 @@ module Payments
       def cancel_setup_intent(setup_intent_id:);             nil; end
       def charge_token(order:, payment:, payment_method:);   raise NotImplementedError; end
       def fetch_payment_method(psp_pm_id);                   raise NotImplementedError; end
+
+      def reported_capture(_payload)
+        { amount: nil, currency: nil, settled_at: nil }
+      end
+
+      # Turns a verified notification into the plain-hash events that
+      # Payments::Activities::HandleWebhook applies; unknown events return []:
+      #   { kind: :payment, out_trade_no:, state: (:succeeded | :closed | nil), psp_transaction_id:,
+      #     amount:, currency:, settled_at:, notify:, card_setup: (optional :card_setup event) }
+      #   { kind: :refund, success:, out_refund_no:, psp_refund_id:, settled_at:, notify:,
+      #     assertion: { out_trade_no:, psp_transaction_id:, amount:, currency: } }
+      #   { kind: :dispute, psp_dispute_id:, psp_transaction_id:, reason:, status:, raw:,
+      #     amount: (major units) or amount_minor: (minor units of the payment's currency) }
+      #   { kind: :card_setup, setup_intent_id:, psp_customer_id:, psp_payment_method_id:, raw: }
+      # A nil amount/currency means "not asserted"; state nil is non-terminal.
+      def parse_webhook(_payload); raise NotImplementedError; end
 
       # Lightweight connectivity check for the admin "Test connection" button.
       # Returns { ok: Boolean, message: String, verified_at: Time }.
@@ -344,6 +378,35 @@ module Payments
         JSON.parse(str.to_s)
       rescue JSON::ParserError
         { "raw" => str.to_s }
+      end
+
+      # Webhook settlement time. Lenient by design: a malformed time on a
+      # verified notification must not drive the PSP into a retry storm, so it
+      # falls back to now. `zone:` serves PSPs whose strings carry no offset.
+      def notified_time(value, zone: Time.zone)
+        return Time.zone.now if value.blank?
+
+        zone.parse(value.to_s) || Time.zone.now
+      rescue ArgumentError
+        Time.zone.now
+      end
+
+      def notified_unix_time(value)
+        value.present? ? Time.zone.at(value.to_i) : Time.zone.now
+      end
+
+      # Strict refund amount: minor units must be an Integer, major units a
+      # decimal string/number. Anything else is "not asserted" (nil).
+      def notified_refund_amount(value, currency, minor_units:)
+        return nil unless currency.is_a?(String) && currency.present?
+
+        if minor_units
+          Payments::Money.from_smallest_unit(value, currency)&.amount if value.is_a?(Integer)
+        elsif value.is_a?(String) || value.is_a?(Numeric)
+          Payments::Money.from_major(value, currency)&.amount
+        end
+      rescue ArgumentError
+        nil
       end
     end
   end

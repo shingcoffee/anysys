@@ -62,7 +62,7 @@ RSpec.describe "Billing committed collection and rejection safety" do
     expect(invoice.collection_attempts.sole.id).to eq(attempt.id)
     expect(Payments::Payment.where(payment_order_id: payment.payment_order_id).count).to eq(1)
 
-    allow(Payments::Gateway).to receive(:billing_query).with(customer: aggregate.fetch(:platform), payment: payment,
+    allow(Payments::Gateway).to receive(:query).with(customer: aggregate.fetch(:platform), payment: payment,
       merchant_account: aggregate.fetch(:account)).and_return(captured_outcome(payment))
     expect(Billing::Activities::CollectInvoice.call(invoice: invoice, trigger: :reconcile).status).to eq(:succeeded)
     expect(invoice.reload.payment_id).to eq(payment.id)
@@ -87,7 +87,7 @@ RSpec.describe "Billing committed collection and rejection safety" do
       captured_keys << payment.out_trade_no
       { status: :succeeded, psp_transaction_id: "pi_#{payment.id}" }
     end
-    allow(Payments::Gateway).to receive(:billing_query) { |payment:, **| captured_outcome(payment) }
+    allow(Payments::Gateway).to receive(:query) { |payment:, **| captured_outcome(payment) }
 
     expect(Billing::Activities::CollectInvoice.call(invoice: invoice).status).to eq(:retry_scheduled)
     first = invoice.collection_attempts.sole
@@ -126,7 +126,7 @@ RSpec.describe "Billing committed collection and rejection safety" do
       expect(ApplicationRecord.connection.open_transactions).to eq(0)
       { status: :succeeded, psp_transaction_id: "pi_#{payment.id}" }
     end
-    allow(Payments::Gateway).to receive(:billing_query) { |payment:, **| captured_outcome(payment) }
+    allow(Payments::Gateway).to receive(:query) { |payment:, **| captured_outcome(payment) }
   end
 
   def collection_jobs(invoice)

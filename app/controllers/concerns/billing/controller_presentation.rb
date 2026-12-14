@@ -52,10 +52,6 @@ module Billing
       ::Billing::PresentationFacts.invoice_summary(invoices: invoices)
     end
 
-    def billing_tab_counts(customer)
-      ::Billing::PresentationFacts.tab_counts(customer: customer)
-    end
-
     def assign_invoice_collection(platform: false)
       billing_filters(statuses: ::Billing::Invoice::STATUSES, platform: platform)
       @collection = billing_invoice_collection(@invoice, platform: platform).merge(@submitted_collection || {})

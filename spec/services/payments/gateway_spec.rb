@@ -135,7 +135,7 @@ RSpec.describe Payments::Gateway do
     end
   end
 
-  describe "#charge save_card forwarding (reflection branch)" do
+  describe "#charge option forwarding" do
     let(:stripe_acc) do
       create(:payment_merchant_account, provider: "stripe", mode: acc.mode,
              merchant_id: "acct_strp", status: "active",
@@ -149,18 +149,19 @@ RSpec.describe Payments::Gateway do
 
     before { Payments::PlatformGateway.for_provider("stripe").update!(available: true) }
 
-    it "forwards save_card to gateways whose #charge accepts it (Stripe)" do
+    it "forwards save_card to Stripe" do
       stripe_acc
       captured = nil
       stub_request(:post, "https://api.stripe.com/v1/payment_intents")
         .with { |req| captured = req; true }
         .to_return(status: 200, body: { id: "pi", client_secret: "cs" }.to_json)
 
-      described_class.charge(customer: customer, order: order, payment: stripe_payment, flow: :card, save_card: true)
+      described_class.charge(customer: customer, order: order, payment: stripe_payment, flow: :card,
+                             save_card: true)
       expect(captured.body).to include("setup_future_usage=off_session")
     end
 
-    it "does not forward user: to Alipay whose #charge does not declare it" do
+    it "passes the same keywords to every gateway" do
       acc
       fake = instance_double(Payments::Gateways::Alipay)
       allow(fake).to receive(:charge).and_return(prepay_payload: { qr_code: "Q" })
@@ -171,7 +172,7 @@ RSpec.describe Payments::Gateway do
                              flow: :qr, user: member)
 
       expect(fake).to have_received(:charge).with(
-        order: order, payment: payment, flow: :qr, openid: nil
+        order: order, payment: payment, flow: :qr, openid: nil, save_card: false, user: member, client_ip: nil
       )
     end
   end
@@ -260,8 +261,27 @@ RSpec.describe Payments::Gateway do
         end
         .to_return(status: 200, body: { h5_url: "https://wx.tenpay.com/cashier" }.to_json)
 
-      expect(described_class.charge(customer: customer, order: order, payment: h5, flow: :h5, request: request))
+      expect(described_class.charge(customer: customer, order: order, payment: h5, flow: :h5))
         .to include(prepay_payload: { h5_url: "https://wx.tenpay.com/cashier" })
+    end
+
+    it "refuses billing agreements on a gateway without :billing_agreements" do
+      platform = Customer.find_or_create_by!(id: Authentication::User::PLATFORM_CUSTOMER_ID) do |row|
+        row.name = "Platform"
+        row.industry = :technology
+        row.tier = :basic
+      end
+      stripe_acc = Payments::MerchantAccount.find_by(customer_id: platform.id, provider: "stripe", mode: acc.mode) ||
+                   create(:payment_merchant_account, provider: "stripe", customer: platform,
+                          mode: acc.mode, merchant_id: "acct_bill_cap", status: "active",
+                          credentials: { secret_key: "sk_test", publishable_key: "pk_test",
+                                         webhook_signing_secret: "whsec" })
+      subscription = instance_double(Payments::Subscription, customer_id: platform.id, provider: "stripe",
+                                     billing_owned?: true, metadata: {})
+      expect {
+        described_class.billing_agreement(customer: platform, subscription: subscription,
+                                          merchant_account: stripe_acc, return_url: "https://example.test")
+      }.to raise_error(Payments::Errors::CredentialsMissing)
     end
 
     it "retains pinned historical reads after account disablement and environment mode changes" do

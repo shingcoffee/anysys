@@ -400,7 +400,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
       expect(order.customer_id).to eq(Billing::Collector::PLATFORM_OWNER_CUSTOMER_ID)
       expect(invoice.collection_attempts.sole.payment.attempt_context["save_card"]).to eq(false)
       expect(Payments::Gateway).to have_received(:charge) do |**kwargs|
-        expect(kwargs[:save_card]).to eq(false)
+        expect(kwargs[:save_card]).to be_falsey
       end
     end
 

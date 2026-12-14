@@ -81,13 +81,12 @@ module Payments
         case result[:status]
         when :succeeded
           raw = result[:raw].is_a?(Hash) ? result[:raw] : {}
-          currency = result[:currency] || raw["currency"].presence
-          amount = result[:amount]
-          amount ||= HandleWebhook.stripe_amount(raw, currency || order.currency) if payment.provider == "stripe"
-          captured = HandleWebhook.finalize_success!(
-            payment, psp_id: result[:psp_transaction_id],
-            at: result[:settled_at] || result[:paid_at] || HandleWebhook.stripe_capture_time(raw), notify: raw,
-            notified_amount: amount, notified_currency: currency
+          capture = Payments::Gateways.for(payment.provider).reported_capture(raw)
+          captured = RecordCapture.call(
+            payment: payment, amount: result[:amount] || capture[:amount],
+            currency: result[:currency] || capture[:currency],
+            psp_transaction_id: result[:psp_transaction_id],
+            at: result[:settled_at] || result[:paid_at] || capture[:settled_at] || Time.zone.now, notify: raw
           )
           raise Payments::Errors::PaymentRequiresAction, "card capture does not match the recorded payment" unless captured
         when :requires_action
@@ -96,12 +95,8 @@ module Payments
           # stash the PaymentIntent client_secret on the (non-terminal) payment,
           # then raise so the caller pauses the subscription instead of granting a
           # free period. The paused-sub recovery UI reads back this client_secret.
-          payment.with_lock do
-            if payment.psp_transaction_id.blank? && result[:psp_transaction_id].present?
-              payment.update!(psp_transaction_id: result[:psp_transaction_id])
-            end
-          end
-          payment.mark_pending!(
+          payment.mark_submitted!(
+            result[:psp_transaction_id],
             "client_secret"         => result[:client_secret],
             "requires_action"       => true,
             "psp_payment_intent_id" => result[:psp_transaction_id]

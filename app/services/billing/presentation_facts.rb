@@ -293,17 +293,6 @@ module Billing
         last_paid: invoices.where(status: "paid").where.not(paid_at: nil).order(paid_at: :desc, id: :desc).first }
     end
 
-    def tab_counts(customer:)
-      return { payment_methods: 0, invoices: 0 } unless customer
-
-      {
-        payment_methods: ::Billing::PaymentMethod.unscoped_by_tenant
-                           .where(customer_id: customer.id, status: %w[pending failed]).count,
-        invoices: ::Billing::Invoice.unscoped_by_tenant
-                    .where(customer_id: customer.id, status: %w[open uncollectible]).count
-      }
-    end
-
     def invoice_policy(invoice)
       # An incomplete or contradictory issued policy is surfaced, never filled
       # from today's settings or an unrelated default method's currency.

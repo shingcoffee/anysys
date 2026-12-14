@@ -249,7 +249,8 @@ RSpec.describe Billing::Admin::InvoiceTableComponent, type: :component do
 
     it "emphasizes unpaid invoices and links each number to its detail page" do
       render_table([cny_invoice, usd_invoice], customer_settings: true)
-      expect(page).to have_css("table a.btn-primary", text: "View", count: 1)
+      expect(page).to have_css("table a.btn-ghost", text: "View", count: 2)
+      expect(page).not_to have_css("table a.btn-primary", text: "View")
       expect(page).to have_css("table th[scope=row] a", text: "INV-12345678-002")
     end
 

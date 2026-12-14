@@ -1,6 +1,7 @@
 <%= render Billing::Admin::CustomerBillingPageComponent.new(
-  customer_id: current_customer_id, active: :invoices, description: t("settings_billing.invoices.description"),
-  tab_counts: current_billing_tab_counts
+  customer_id: current_customer_id,
+  title: t("settings_navigation.items.invoices"),
+  description: t("settings_billing.invoices.description")
 ) do %>
   <%= render Billing::Admin::CustomerInvoiceSummaryComponent.new(summary: @invoice_summary, customer_id: current_customer_id) %>
   <%= render Billing::Admin::InvoiceTableComponent.new(

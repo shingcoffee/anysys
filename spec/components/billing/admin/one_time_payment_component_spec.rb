@@ -98,6 +98,13 @@ RSpec.describe Billing::Admin::OneTimePaymentComponent, type: :component do
     expect(page.native.to_html).not_to include("api.qrserver.com")
   end
 
+  it "renders a scalable QR svg so it fills its fixed-size box" do
+    svg = described_class.new(invoice: invoice, customer_id: 12345678, providers: providers,
+                              payment_action: { kind: :qr, provider: "alipay", code_url: "https://qr.alipay.com/abc" }).qr_svg
+    expect(svg).to match(/<svg[^>]*\sviewBox="0 0 \d+ \d+"/)
+    expect(svg).not_to match(/<svg[^>]*\swidth="/)
+  end
+
   it "mounts an H5 redirect with a tap-to-continue fallback" do
     render_checkout(payment_action: { kind: :h5, provider: "alipay", url: "https://m.alipay.com/pay" })
     expect(page).to have_css('[data-controller="payments--h5-redirect"][data-payments--h5-redirect-url-value="https://m.alipay.com/pay"]')
@@ -126,7 +133,7 @@ RSpec.describe Billing::Admin::OneTimePaymentComponent, type: :component do
   it "keeps a provider switcher under an in-flight payment" do
     render_checkout(payment_action: { kind: :stripe_card, provider: "stripe", publishable_key: "pk", client_secret: "pi" })
     expect(page).to have_text("Pay with a different provider")
-    expect(page).to have_css(".border-accent.ring-accent", text: "Credit / Debit Card (Stripe)")
+    expect(page).to have_css(".border-border-strong.ring-border-strong", text: "Credit / Debit Card (Stripe)")
     expect(page).to have_css('input[name="one_time_payment[provider]"][value="paypal"]', visible: :all)
     expect(page).to have_text("Complete payment with your selected provider")
   end

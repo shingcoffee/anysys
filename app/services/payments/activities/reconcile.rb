@@ -126,39 +126,11 @@ module Payments
       # values and a second summary table; only its transaction table is data.
       def self.normalized_rows(result, provider)
         return result[:rows].map { |row| row.to_h.stringify_keys } if result[:rows].is_a?(Array)
+
         csv = result[:csv].to_s.delete_prefix("\uFEFF")
-        return CSV.parse(csv, headers: true).map(&:to_h) unless provider == "wechat_pay"
-
-        table = CSV.parse(csv)
-        headers = table.shift.to_a.map { |value| bill_value(value) }
-        return [] if headers.empty?
-        unless headers.intersect?(%w[out_trade_no 商户订单号]) &&
-               headers.intersect?(["amount", "total_amount", "订单金额（元）", "订单金额(元)", "总金额"])
-          raise Payments::Errors::TransportError, "unsupported WeChat bill headers"
-        end
-
-        rows = table.take_while do |values|
-          first = bill_value(values.first)
-          first.present? && !%w[总交易单数 总交易笔数].include?(first)
-        end
-        rows.filter_map do |values|
-          row = headers.zip(values.map { |value| bill_value(value) }).to_h
-          status = row["交易状态"]
-          next if status.present? && !%w[SUCCESS REFUND].include?(status)
-          {
-            "out_trade_no" => row["out_trade_no"] || row["商户订单号"],
-            "amount" => row["amount"] || row["total_amount"] || row["订单金额（元）"] ||
-                        row["订单金额(元)"] || row["总金额"],
-            "currency" => row["货币种类"]
-          }
-        end
+        Payments::Gateways.for(provider).parse_bill(csv)
       end
       private_class_method :normalized_rows
-
-      def self.bill_value(value)
-        value.to_s.strip.delete_prefix("`").strip
-      end
-      private_class_method :bill_value
     end
   end
 end

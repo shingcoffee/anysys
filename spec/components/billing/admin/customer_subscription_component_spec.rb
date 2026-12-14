@@ -160,7 +160,8 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     within("[aria-labelledby='billing-recovery-heading']") do
       expect(page).to have_text(I18n.t("settings_billing.subscription.states.past_due"))
       expect(page).to have_text("October 28, 2026")
-      expect(page).to have_link("Invoice INV-12345678-00019", href: "/12345678/admin/settings/billing/invoices/19")
+      expect(page).to have_link("Invoices", href: "/12345678/admin/settings/billing/invoices")
+      expect(page).not_to have_link("Invoice INV-12345678-00019")
     end
     expect(page).not_to have_button("Keep subscription")
   end
@@ -219,7 +220,7 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
       currency: "USD", customer_id: 12345678,
       entitlements: { source: :free, limits: { page: 10, entity: 4, member: Billing::PlanLimit::UNLIMITED } },
       usage: { page: 12, entity: 1, member: 3 })
-    within("[aria-labelledby='billing-usage-heading']") do
+    within("#billing-usage") do
       expect(page).to have_css("dd.text-danger", text: "12 / 10")
       expect(page).to have_css(".bg-danger[style='width: 100%']")
       expect(page).to have_css(".bg-accent[style='width: 25%']")
@@ -231,7 +232,7 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
   it "highlights the current plan card and anchors plan reviews to the review panel" do
     subscription.status = "active"
     render_plan
-    expect(page).to have_css("li[data-plan-code='monthly'].ring-accent", text: "Current")
+    expect(page).to have_css("li[data-plan-code='monthly'].border-border-strong", text: "Current")
     expect(page).to have_button("Current Plan", disabled: true)
     expect(page).to have_link("Review plan change", href: /plan_code=annual.*#plan-review\z/)
   end
@@ -297,7 +298,8 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     expect(page).to have_css("button[data-action='modal-dialog#open'][aria-controls='one-time-payment-dialog']", text: "Make one-time payment", count: 1)
     within("[aria-labelledby='billing-recovery-heading']") do
       expect(page).to have_css("button.btn-primary", text: "Make one-time payment")
-      expect(page).to have_link("Invoice INV-12345678-00019", class: "btn-secondary")
+      expect(page).to have_link("Invoices", href: "/12345678/admin/settings/billing/invoices")
+      expect(page).not_to have_link("Invoice INV-12345678-00019")
     end
     within("#current-subscription") do
       expect(page).not_to have_css("button", text: "Make one-time payment")
@@ -336,7 +338,7 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     render_plan(subscription_actions: { can_cancel: true, can_resume: false })
     expect(page).not_to have_css('[data-controller="billing-disclosure"]')
     expect(page).to have_css("#compare-plans li[data-plan-code='annual']")
-    within("[aria-labelledby='subscription-settings-heading']") do
+    within("#subscription-settings") do
       expect(page).to have_css("#subscription-coupon", text: "Coupon")
       expect(page).to have_field("coupon_redemption[coupon_code]")
       expect(page).to have_css("#manage-subscription", text: "Cancel subscription")
@@ -373,7 +375,7 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
       currency: "USD", customer_id: 12345678,
       entitlements: { source: :platform, limits: { page: Billing::PlanLimit::UNLIMITED, entity: Billing::PlanLimit::UNLIMITED, member: Billing::PlanLimit::UNLIMITED } },
       usage: { page: 12, entity: 2, member: 1 })
-    within("[aria-labelledby='billing-usage-heading']") do
+    within("#billing-usage") do
       expect(page).not_to have_text("Unrestricted")
       expect(page).to have_text("The platform account has unrestricted quota access.")
     end

@@ -21,8 +21,8 @@ module Billing
 
       def marker_class(state)
         case state
-        when :complete then "bg-success-subtle text-success"
-        when :current then "bg-accent-subtle text-accent-text ring-2 ring-accent"
+        when :complete then "bg-surface-active text-text-primary"
+        when :current then "bg-text-primary text-surface"
         else "bg-surface-active text-text-muted"
         end
       end

@@ -57,7 +57,7 @@ module Billing
           return :payment_mismatch unless payment && payment.status == "succeeded" && payment.paid_at.present? &&
             payment.customer_id == Collector::PLATFORM_OWNER_CUSTOMER_ID &&
             payment.payment_order.customer_id == Collector::PLATFORM_OWNER_CUSTOMER_ID &&
-            payment.payment_order.external_ref == "billing-inv-#{invoice.id}" &&
+            payment.payment_order.external_ref == Payments::Order.billing_invoice_ref(invoice.id) &&
             Payments::Money.new(payment.amount, invoice.currency).smallest_unit == invoice.total_cents &&
             payment.payment_order.currency == invoice.currency
           attempt = invoice.collection_attempts.find_by(payment_id: payment.id)

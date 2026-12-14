@@ -6,36 +6,27 @@ module Payments
   # require active, configured and platform-available credentials.
   class Gateway
     class << self
-      def charge(customer:, order:, payment:, flow:, openid: nil, save_card: false, request: nil, user: nil)
+      # The client IP comes from the committed attempt, never the current request:
+      # a retry from another network must not change the PSP operation's parameters.
+      def charge(customer:, order:, payment:, flow:, openid: nil, save_card: false, user: nil)
         validate_payment_order!(customer, order, payment)
-        gw = gateway_for_payment(customer, payment, historical: false)
-        # Only forward optional kwargs the concrete #charge declares so Alipay
-        # / WeChat keep their original signatures.
-        kwargs = {}
-        kwargs[:save_card] = save_card if save_card_accepted?(gw)
-        kwargs[:user] = user if user_accepted?(gw)
-        if client_ip_accepted?(gw)
-          # The request can be a retry from another device/network. Its IP must
-          # not change the parameters behind the committed PSP operation key.
-          ip = payment.attempt_context["client_ip"].to_s.presence
-          kwargs[:client_ip] = ip if ip
-        end
-        gw.charge(order: order, payment: payment, flow: flow, openid: openid, **kwargs)
+        gateway_for_payment(customer, payment, historical: false).charge(
+          order: order, payment: payment, flow: flow, openid: openid, save_card: save_card, user: user,
+          client_ip: payment.attempt_context["client_ip"].presence
+        )
       end
 
       def query(customer:, payment:, merchant_account: nil)
-        gateway = gateway_for_payment(customer, payment, merchant_account: merchant_account)
-        billing_alipay?(payment) ? gateway.billing_query(payment: payment) : gateway.query(payment: payment)
+        billing_account!(customer, payment.provider, merchant_account) if payment.billing_collection?
+        gateway_for_payment(customer, payment, merchant_account: merchant_account).query(payment: payment)
       end
 
       def refund(customer:, payment:, refund:, merchant_account: nil)
-        gateway = gateway_for_payment(customer, payment, merchant_account: merchant_account)
-        billing_alipay?(payment) ? gateway.billing_refund(payment: payment, refund: refund) : gateway.refund(payment: payment, refund: refund)
+        gateway_for_payment(customer, payment, merchant_account: merchant_account).refund(payment: payment, refund: refund)
       end
 
       def close(customer:, payment:, merchant_account: nil)
-        gateway = gateway_for_payment(customer, payment, merchant_account: merchant_account)
-        billing_alipay?(payment) ? gateway.billing_close(payment: payment) : gateway.close(payment: payment)
+        gateway_for_payment(customer, payment, merchant_account: merchant_account).close(payment: payment)
       end
 
       def subscribe(customer:, subscription:)
@@ -92,25 +83,25 @@ module Payments
       def billing_vault_card(customer:, payment_method:, return_url:, merchant_account:)
         billing_method_account!(customer, payment_method, merchant_account)
         validate_billing_authorization_context!(payment_method.payments_subscription, merchant_account)
-        gateway_for(customer, "stripe", merchant_account: merchant_account).billing_vault_card(
+        gateway_for(customer, payment_method.provider, merchant_account: merchant_account).billing_vault_card(
           payment_method: payment_method, return_url: return_url)
       end
 
       def billing_setup_intent(customer:, payment_method:, merchant_account:)
         billing_method_account!(customer, payment_method, merchant_account)
-        gateway_for(customer, "stripe", merchant_account: merchant_account, historical: true)
+        gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: true)
           .billing_setup_intent(authorization_reference: payment_method.authorization_reference)
       end
 
       def billing_cancel_setup_intent(customer:, payment_method:, merchant_account:)
         billing_method_account!(customer, payment_method, merchant_account)
-        gateway_for(customer, "stripe", merchant_account: merchant_account, historical: true)
+        gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: true)
           .billing_cancel_setup_intent(authorization_reference: payment_method.authorization_reference)
       end
 
       def billing_find_setup_intent(customer:, payment_method:, merchant_account:)
         billing_method_account!(customer, payment_method, merchant_account)
-        gateway_for(customer, "stripe", merchant_account: merchant_account, historical: true)
+        gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: true)
           .billing_find_setup_intent(billing_payment_method_id: payment_method.id)
       end
 
@@ -122,12 +113,6 @@ module Payments
         gateway = gateway_for(customer, subscription.provider, merchant_account: merchant_account, historical: return_url.nil?)
         return gateway.billing_authorization(subscription: subscription, return_url: return_url) if return_url
         gateway.query_agreement(subscription: subscription)
-      end
-
-      def billing_query(customer:, payment:, merchant_account:)
-        billing_account!(customer, payment.provider, merchant_account)
-        gateway = gateway_for_payment(customer, payment, merchant_account: merchant_account)
-        payment.provider == "stripe" || billing_alipay?(payment) ? gateway.billing_query(payment: payment) : gateway.query(payment: payment)
       end
 
       def fetch_payment_method(customer:, provider:, psp_pm_id:, merchant_account: nil, historical: false)
@@ -166,21 +151,6 @@ module Payments
           .public_send(operation, setup_intent_id: setup_intent_id)
       end
 
-      # True when the concrete gateway instance's #charge method declares a
-      # :save_card keyword parameter. Uses Ruby reflection to avoid coupling
-      # the facade to any specific gateway implementation.
-      def save_card_accepted?(gateway_instance)
-        gateway_instance.method(:charge).parameters.any? { |type, name| name == :save_card }
-      end
-
-      def user_accepted?(gateway_instance)
-        gateway_instance.method(:charge).parameters.any? { |type, name| name == :user }
-      end
-
-      def client_ip_accepted?(gateway_instance)
-        gateway_instance.method(:charge).parameters.any? { |type, name| name == :client_ip }
-      end
-
       def gateway_for_payment(customer, payment, merchant_account: nil, historical: true)
         acc = CredentialResolver.for_payment(customer: customer, payment: payment, historical: historical)
         if merchant_account && merchant_account.id != acc.id
@@ -211,10 +181,6 @@ module Payments
         end
       end
 
-      def billing_alipay?(payment)
-        payment.provider == "alipay" && payment.attempt_context["operation"] == "billing_collection"
-      end
-
       def billing_account!(customer, provider, account)
         raise Payments::Errors::CredentialsMissing, "billing operation requires its pinned merchant account" unless account
         unless customer.id == Billing::Collector::PLATFORM_OWNER_CUSTOMER_ID && account.customer_id == customer.id && account.provider == provider.to_s
@@ -224,7 +190,7 @@ module Payments
 
       def billing_method_account!(customer, payment_method, account)
         billing_account!(customer, payment_method.provider, account)
-        unless payment_method.provider == "stripe" && payment_method.merchant_account_id == account.id
+        unless payment_method.merchant_account_id == account.id
           raise Payments::Errors::TenantMismatch, "billing setup merchant mismatch"
         end
       end

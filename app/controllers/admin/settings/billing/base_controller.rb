@@ -22,13 +22,7 @@ module Admin
 
         dashboard_menu_item :settings
 
-        helper_method :current_billing_tab_counts
-
         private
-
-        def current_billing_tab_counts
-          @billing_tab_counts ||= billing_tab_counts(current_customer)
-        end
 
         # Stored live status is a uniqueness/worker predicate, not authority for
         # a logically ended enrollment. This read never performs expiration.

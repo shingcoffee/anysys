@@ -494,7 +494,7 @@ RSpec.describe Payments::Activities::HandleWebhook do
 
       # A payment for tenant A (the outer `customer`) whose order external_ref
       # happens to encode tenant B's subscription id.
-      cross_order = create(:payment_order, customer: customer, external_ref: "sub-#{b_sub.id}-x",
+      cross_order = create(:payment_order, customer: customer, external_ref: "sub-#{b_sub.id}-#{Date.today}",
                                             amount: 30.00, subject: "gold")
       cross_payment = create(:payment, customer: customer, payment_order: cross_order, provider: "stripe", flow: "card",
                                 out_trade_no: "ct-cross-1", amount: 30.00, status: "pending",
@@ -1121,34 +1121,6 @@ RSpec.describe Payments::Activities::HandleWebhook do
 
       expect(paypal_payment.reload.status).to eq("pending")
       expect(paypal_order.reload.status).to eq("pending")
-    end
-
-    describe ".paypal_amount" do
-      it "reads the capture-webhook amount.value" do
-        expect(described_class.paypal_amount(capture_payload["resource"])).to eq(BigDecimal("10.00"))
-      end
-
-      it "reads a nested Order capture amount used by Query" do
-        order = {
-          "purchase_units" => [{
-            "amount" => { "currency_code" => "USD", "value" => "10.00" },
-            "payments" => {
-              "captures" => [{ "amount" => { "currency_code" => "USD", "value" => "0.01" } }]
-            }
-          }]
-        }
-        expect(described_class.paypal_amount(order)).to eq(BigDecimal("0.01"))
-      end
-
-      it "does not treat the purchase-unit amount as a capture amount" do
-        order = {
-          "purchase_units" => [{
-            "amount" => { "currency_code" => "USD", "value" => "10.00" },
-            "payments" => { "captures" => [{ "id" => "CAP-bare" }] }
-          }]
-        }
-        expect(described_class.paypal_amount(order)).to be_nil
-      end
     end
 
     it "drops the webhook when signing_merchant_id does not match the payment's merchant account" do

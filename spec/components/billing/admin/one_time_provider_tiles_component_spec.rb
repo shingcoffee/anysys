@@ -47,7 +47,7 @@ RSpec.describe Billing::Admin::OneTimeProviderTilesComponent, type: :component d
 
   it "highlights the active provider without a submit control" do
     render_tiles(selected_key: "stripe", providers: [{ key: "stripe" }, { key: "paypal" }])
-    expect(page).to have_css(".border-accent.ring-accent", text: "Credit / Debit Card (Stripe)")
+    expect(page).to have_css(".border-border-strong.ring-border-strong", text: "Credit / Debit Card (Stripe)")
     expect(page).to have_text("One-time")
     expect(page).not_to have_css('input[name="one_time_payment[provider]"][value="stripe"]', visible: :all)
     expect(page).to have_css('input[name="one_time_payment[provider]"][value="paypal"]', visible: :all)

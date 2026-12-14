@@ -109,7 +109,7 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
         outstanding = document.at_css("[data-summary='outstanding']").text
         expect(outstanding).to include(Billing::CurrencyResolver.format(9900, "CNY"), "1 unpaid invoice")
         expect(outstanding).not_to include("USD")
-        expect(document.at_css("[data-billing-tabs] a[aria-current='page']")["href"]).to eq(admin_settings_billing_invoices_path(tenant_a.id))
+        expect(document.at_css("[data-billing-tabs]")).to be_nil
       end
 
       it "renders status pills without a search toolbar, and a 2-column summary" do
@@ -145,12 +145,11 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
       end
     end
 
-    it "keeps billing tabs on invoice show and omits them from the printable download" do
+    it "folds collection into the invoice header and omits in-page tabs from show and download" do
       get admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
       expect(response).to have_http_status(:ok)
       show_document = Nokogiri::HTML(response.body)
-      expect(show_document.at_css("[data-billing-tabs] a[aria-current='page']")["href"])
-        .to eq(admin_settings_billing_invoices_path(tenant_a.id))
+      expect(show_document.at_css("[data-billing-tabs]")).to be_nil
 
       banner = show_document.at_css("[aria-labelledby='invoice-collection-heading']")
       expect(banner).to be_present

@@ -1,6 +1,7 @@
 <%= render Billing::Admin::CustomerBillingPageComponent.new(
-  customer_id: current_customer_id, active: :plan, description: t("settings_billing.subscription.description"),
-  tab_counts: current_billing_tab_counts
+  customer_id: current_customer_id,
+  title: t("settings_navigation.items.plan_subscription"),
+  description: t("settings_billing.subscription.description")
 ) do %>
   <%= render Billing::Admin::PlanComparisonComponent.new(
     plans:                @plans,

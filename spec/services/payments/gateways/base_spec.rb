@@ -58,6 +58,17 @@ RSpec.describe Payments::Gateways::Base do
       expect(concrete_class.zero_decimal_currency?("jpy")).to be(true)
       expect(concrete_class.zero_decimal_currency?("usd")).to be(false)
     end
+
+    it "defaults idempotency and refund replay windows to nil" do
+      expect(concrete_class.idempotency_window).to be_nil
+      expect(concrete_class.refund_replay_window).to be_nil
+    end
+
+    it "parses a generic CSV settlement bill" do
+      rows = concrete_class.parse_bill("out_trade_no,amount\nOT-1,1.00\n")
+      expect(rows.first["out_trade_no"]).to eq("OT-1")
+      expect(rows.first["amount"]).to eq("1.00")
+    end
   end
 
   describe "instance abstract methods" do
@@ -107,6 +118,10 @@ RSpec.describe Payments::Gateways::Base do
       expect { base.vault_card(user: nil, return_url: "x") }.to raise_error(NotImplementedError)
       expect { base.charge_token(order: nil, payment: nil, payment_method: nil) }.to raise_error(NotImplementedError)
       expect { base.detach_token(payment_method: nil) }.to raise_error(NotImplementedError)
+    end
+
+    it "returns empty capture evidence by default" do
+      expect(concrete_class.reported_capture(nil)).to eq(amount: nil, currency: nil, settled_at: nil)
     end
   end
 

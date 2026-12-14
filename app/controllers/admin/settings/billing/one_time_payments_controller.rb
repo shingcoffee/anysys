@@ -36,65 +36,10 @@ module Admin
         end
 
         def create
-          result = ::Billing::Activities::StartOneTimePayment.call(
-            invoice: @invoice,
-            provider: one_time_payment_params[:provider],
-            openid: one_time_payment_params[:openid],
-            request: request
-          )
-          assign_billing_result(result)
-          case result.status
-          when :succeeded
-            respond_to do |format|
-              format.html do
-                redirect_to admin_settings_billing_invoice_path(current_customer_id, @invoice),
-                            status: :see_other,
-                            notice: t("admin_settings.flash.billing.collection.succeeded")
-              end
-              format.json do
-                render json: { invoice_id: @invoice.id, status: "succeeded",
-                               invoice_url: admin_settings_billing_invoice_url(current_customer_id, @invoice) },
-                       status: :ok
-              end
-            end
-          when :action_required
-            respond_to do |format|
-              format.html do
-                redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice),
-                            status: :see_other
-              end
-              format.json do
-                render json: { invoice_id: @invoice.id, status: "action_required", action: result.action,
-                               checkout_url: admin_settings_billing_invoice_one_time_payment_url(current_customer_id, @invoice) },
-                       status: :ok
-              end
-            end
-          when :pending
-            respond_to do |format|
-              format.html do
-                redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice),
-                            status: :see_other,
-                            notice: t("admin_settings.flash.billing.collection.pending")
-              end
-              format.json do
-                render json: { invoice_id: @invoice.id, status: "pending",
-                               checkout_url: admin_settings_billing_invoice_one_time_payment_url(current_customer_id, @invoice) },
-                       status: :accepted
-              end
-            end
-          else
-            assign_one_time_failure(result)
-            respond_to do |format|
-              format.html do
-                flash.now[:alert] = @one_time_error
-                render :show, status: billing_failure_status(result)
-              end
-              format.json do
-                render json: { status: result.status, reason: result.reason, error: @one_time_error },
-                       status: billing_failure_status(result)
-              end
-            end
-          end
+          respond_with_payment(::Billing::Activities::StartOneTimePayment.call(
+            invoice: @invoice, provider: one_time_payment_params[:provider],
+            openid: one_time_payment_params[:openid], request: request
+          ))
         end
 
         # GET JSON poll for QR / PayPal. Server-verified; browser hints unused.
@@ -111,46 +56,7 @@ module Admin
 
         # POST — server-verified confirmation. Browser payment hints are ignored.
         def confirm
-          result = ::Billing::Activities::ConfirmOneTimePayment.call(invoice: @invoice)
-          assign_billing_result(result)
-          case result.status
-          when :succeeded
-            respond_to do |format|
-              format.html do
-                redirect_to admin_settings_billing_invoice_path(current_customer_id, @invoice),
-                            status: :see_other,
-                            notice: t("admin_settings.flash.billing.collection.succeeded")
-              end
-              format.json do
-                render json: { invoice_id: @invoice.id, status: "succeeded",
-                               invoice_url: admin_settings_billing_invoice_url(current_customer_id, @invoice) },
-                       status: :ok
-              end
-            end
-          when :pending
-            respond_to do |format|
-              format.html do
-                redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice),
-                            status: :see_other,
-                            notice: t("admin_settings.flash.billing.collection.pending")
-              end
-              format.json do
-                render json: { invoice_id: @invoice.id, status: "pending" }, status: :accepted
-              end
-            end
-          else
-            assign_one_time_failure(result)
-            respond_to do |format|
-              format.html do
-                flash.now[:alert] = @one_time_error
-                render :show, status: billing_failure_status(result)
-              end
-              format.json do
-                render json: { status: result.status, reason: result.reason, error: @one_time_error },
-                       status: billing_failure_status(result)
-              end
-            end
-          end
+          respond_with_payment(::Billing::Activities::ConfirmOneTimePayment.call(invoice: @invoice))
         end
 
         private
@@ -175,12 +81,50 @@ module Admin
           end
         end
 
-        def assign_one_time_failure(result)
+        def respond_with_payment(result)
+          assign_billing_result(result)
+          checkout_path = admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice)
+          checkout_url = admin_settings_billing_invoice_one_time_payment_url(current_customer_id, @invoice)
+          case result.status
+          when :succeeded
+            respond_with_redirect(admin_settings_billing_invoice_path(current_customer_id, @invoice),
+                                  notice: t("admin_settings.flash.billing.collection.succeeded"),
+                                  json: { status: "succeeded",
+                                          invoice_url: admin_settings_billing_invoice_url(current_customer_id, @invoice) })
+          when :action_required
+            respond_with_redirect(checkout_path, json: { status: "action_required", action: result.action,
+                                                         checkout_url: checkout_url })
+          when :pending
+            respond_with_redirect(checkout_path, notice: t("admin_settings.flash.billing.collection.pending"),
+                                  json: { status: "pending", checkout_url: checkout_url }, json_status: :accepted)
+          else
+            respond_with_failure(result)
+          end
+        end
+
+        def respond_with_redirect(path, json:, notice: nil, json_status: :ok)
+          respond_to do |format|
+            format.html { redirect_to path, status: :see_other, notice: notice }
+            format.json { render json: { invoice_id: @invoice.id, **json }, status: json_status }
+          end
+        end
+
+        def respond_with_failure(result)
           @invoice.reload
           @collection = billing_invoice_collection(@invoice)
           @providers = billing_one_time_provider_options(@invoice.currency)
           @payment_action = ::Billing::OneTimePaymentAction.for(invoice: @invoice)
           @one_time_error = billing_failure_message(result)
+          respond_to do |format|
+            format.html do
+              flash.now[:alert] = @one_time_error
+              render :show, status: billing_failure_status(result)
+            end
+            format.json do
+              render json: { status: result.status, reason: result.reason, error: @one_time_error },
+                     status: billing_failure_status(result)
+            end
+          end
         end
       end
     end

@@ -54,26 +54,32 @@ module Payments
       end
     end
 
+    # Records the PSP's answer to a submitted charge: its transaction id (the
+    # first one wins) and the payload the payer needs to finish.
+    def mark_submitted!(psp_transaction_id, prepay_payload)
+      with_lock do
+        update!(psp_transaction_id: psp_transaction_id) if psp_transaction_id.present? && self.psp_transaction_id.blank?
+      end
+      mark_pending!(prepay_payload)
+    end
+
     # Local, committed identity for the remote operation. Never sent to the PSP.
     def attempt_context
       prepay_payload.is_a?(Hash) ? prepay_payload.fetch(ATTEMPT_CONTEXT_KEY, {}) : {}
     end
-
-    BILLING_ORDER_REF_PREFIX = "billing-inv-"
 
     # Invoice collection is stored on the platform customer so the PSP merchant
     # account can charge it. The Payments module must not list or refund those
     # rows; Billing owns that ledger.
     scope :commerce, -> {
       billing_order_ids = Payments::Order.unscoped_by_tenant
-                                         .where("external_ref LIKE ?", "#{BILLING_ORDER_REF_PREFIX}%")
+                                         .where("external_ref LIKE ?", "#{Payments::Order::BILLING_INVOICE_REF_PREFIX}%")
                                          .select(:id)
       where.not(payment_order_id: billing_order_ids)
     }
 
     def billing_collection?
-      attempt_context["operation"] == "billing_collection" ||
-        payment_order&.external_ref.to_s.start_with?(BILLING_ORDER_REF_PREFIX)
+      attempt_context["operation"] == "billing_collection" || payment_order&.billing_invoice? || false
     end
 
     def merchant_account_id = attempt_context["merchant_account_id"]

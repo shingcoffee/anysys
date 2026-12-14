@@ -38,7 +38,7 @@ module Billing
       end
 
       def platform_payments(invoice)
-        orders = Payments::Order.unscoped_by_tenant.where(customer_id: PLATFORM_OWNER_CUSTOMER_ID, external_ref: "billing-inv-#{invoice.id}")
+        orders = Payments::Order.unscoped_by_tenant.where(customer_id: PLATFORM_OWNER_CUSTOMER_ID, external_ref: Payments::Order.billing_invoice_ref(invoice.id))
         Payments::Payment.unscoped_by_tenant.where(customer_id: PLATFORM_OWNER_CUSTOMER_ID, payment_order_id: orders.select(:id))
       end
 
@@ -200,7 +200,7 @@ module Billing
           ordinal = invoice.collection_attempts.maximum(:ordinal).to_i + 1
           key = "billing-invoice-#{invoice.id}-#{ordinal}"
           amount = BigDecimal(invoice.total_cents.to_s) / 100
-          order = Payments::Order.unscoped_by_tenant.find_or_create_by!(customer_id: PLATFORM_OWNER_CUSTOMER_ID, external_ref: "billing-inv-#{invoice.id}") do |row|
+          order = Payments::Order.unscoped_by_tenant.find_or_create_by!(customer_id: PLATFORM_OWNER_CUSTOMER_ID, external_ref: Payments::Order.billing_invoice_ref(invoice.id)) do |row|
             row.amount = amount
             row.currency = invoice.currency
             row.subject = invoice.terms_snapshot.fetch("name")

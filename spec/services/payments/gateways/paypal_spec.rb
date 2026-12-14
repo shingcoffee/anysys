@@ -262,7 +262,8 @@ RSpec.describe Payments::Gateways::Paypal do
         .to_return(status: 201, body: { id: "ORDER-SC", status: "CREATED" }.to_json)
 
       expect {
-        gw.charge(order: order, payment: payment, flow: :card, save_card: true)
+        gw.charge(order: order, payment: payment, flow: :card,
+                  save_card: true)
       }.not_to raise_error
     end
   end
@@ -662,6 +663,58 @@ RSpec.describe Payments::Gateways::Paypal do
       res = prod_gw.ping
       expect(res[:ok]).to be(true)
       expect(a_request(:post, "https://api-m.paypal.com/v1/oauth2/token")).to have_been_made
+    end
+  end
+
+  describe "vendor policy" do
+    it "retains refund request ids for 44 days" do
+      expect(described_class.refund_replay_window).to eq(44.days)
+      expect(described_class.idempotency_window).to be_nil
+    end
+
+    it "requires a capture amount and reads nested Order JSON" do
+      capture = described_class.reported_capture(
+        "purchase_units" => [{
+          "payments" => {
+            "captures" => [{
+              "amount" => { "currency_code" => "USD", "value" => "10.00" },
+              "create_time" => "2026-07-13T12:00:00Z"
+            }]
+          }
+        }]
+      )
+      expect(capture[:amount]).to eq(BigDecimal("10.00"))
+      expect(capture[:currency]).to eq("USD")
+      expect(capture[:amount_required]).to be(true)
+    end
+
+    it "does not treat a purchase-unit amount as the capture amount" do
+      capture = described_class.reported_capture(
+        "purchase_units" => [{
+          "amount" => { "currency_code" => "USD", "value" => "10.00" },
+          "payments" => { "captures" => [{ "id" => "CAP-bare" }] }
+        }]
+      )
+      expect(capture[:amount]).to be_nil
+      expect(capture[:amount_required]).to be(true)
+    end
+  end
+
+  describe "#parse_webhook" do
+    it "reads a completed capture's root amount and echoed trade number" do
+      event = gw.parse_webhook(
+        "event_type" => "PAYMENT.CAPTURE.COMPLETED",
+        "resource" => { "id" => "CAP-1", "invoice_id" => "pp-1", "create_time" => "2026-07-13T12:00:00Z",
+                        "amount" => { "currency_code" => "EUR", "value" => "10.00" } }
+      ).sole
+
+      expect(event).to include(kind: :payment, out_trade_no: "pp-1", state: :succeeded, psp_transaction_id: "CAP-1",
+                               amount: BigDecimal("10.00"), currency: "EUR")
+      expect(event[:settled_at]).to eq(Time.zone.parse("2026-07-13T12:00:00Z"))
+    end
+
+    it "ignores events it does not handle" do
+      expect(gw.parse_webhook("event_type" => "BILLING.SUBSCRIPTION.CREATED")).to eq([])
     end
   end
 end

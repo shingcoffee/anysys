@@ -37,10 +37,6 @@ module Billing
         I18n.t(fact(descriptor, :label_key).presence || "settings_billing.payment_methods.providers.#{key}", default: fallback)
       end
 
-      def provider_tile_class(key)
-        PaymentMethodComponent::PROVIDER_TILE_CLASSES.fetch(key.to_s, "bg-surface-active text-text-secondary")
-      end
-
       def disabled_reason(option)
         I18n.t(fact(option, :reason_key).presence || "settings_billing.payment_methods.currency_incompatible", currency: currency)
       end

@@ -50,10 +50,11 @@ RSpec.describe Billing::Admin::CustomerInvoiceTableComponent, type: :component d
       customer_id: "12345678", customer: nil)
   end
 
-  it "keeps View primary on an unpaid invoice that cannot take a one-time payment" do
+  it "keeps View as a ghost action on an unpaid invoice that cannot take a one-time payment" do
     open_invoice = invoice_row(id: 2, status: "open")
     render_table(invoices: [open_invoice])
-    expect(page).to have_css("table a.btn-primary", text: "View")
+    expect(page).to have_css("table a.btn-ghost", text: "View")
+    expect(page).not_to have_css("table a.btn-primary", text: "View")
     expect(page).not_to have_link("Pay now")
   end
 
@@ -63,8 +64,8 @@ RSpec.describe Billing::Admin::CustomerInvoiceTableComponent, type: :component d
     render_table(invoices: [paid_invoice, open_invoice], collection_by_invoice_id: { 2 => { can_pay_one_time: true } })
     expect(page).to have_link("Pay now", href: "/12345678/admin/settings/billing/invoices/2/one_time_payment", count: 2)
     expect(page).to have_css("table a.btn-primary", text: "Pay now")
-    expect(page).to have_css("table a.btn-secondary", text: "View", count: 1)
-    expect(page).to have_css("table a.btn-ghost", text: "View", count: 1)
+    expect(page).to have_css("table a.btn-ghost", text: "View", count: 2)
+    expect(page).not_to have_css("table a.btn-secondary", text: "View")
     expect(page).to have_css("ul.lg\\:hidden a.btn-primary", text: "Pay now")
     expect(page).not_to have_css("form", text: "Pay now")
     expect(page).to have_link(href: "/12345678/admin/settings/billing/invoices/2/download", title: "Download", count: 2)
@@ -81,7 +82,7 @@ RSpec.describe Billing::Admin::CustomerInvoiceTableComponent, type: :component d
     expect(page).to have_link("Pay now", href: "/12345678/admin/settings/billing/invoices/4/one_time_payment", count: 2)
     expect(page).not_to have_link("Pay now", href: "/12345678/admin/settings/billing/invoices/5/one_time_payment")
     expect(page).not_to have_link("Pay now", href: "/12345678/admin/settings/billing/invoices/6/one_time_payment")
-    expect(page).to have_css("table a.btn-ghost", text: "View", count: 2)
+    expect(page).to have_css("table a.btn-ghost", text: "View", count: 3)
   end
 
   it "shows collection notes only on unpaid rows" do

@@ -29,7 +29,7 @@ RSpec.describe Payments::Activities::Charge do
     expect(result[:payment].status).to eq("pending")
     expect(result[:flow]).to eq(:qr)
     expect(result[:prepay_payload]).to eq("code_url" => "URL1")
-    expect(Payments::Gateway).to have_received(:charge).with(hash_including(request: request))
+    expect(Payments::Gateway).to have_received(:charge).with(hash_including(flow: :qr))
   end
 
   it "persists the gateway psp_transaction_id when charge returns one" do
@@ -88,7 +88,9 @@ RSpec.describe Payments::Activities::Charge do
     allow(Payments::Gateway).to receive(:charge).and_return(prepay_payload: { client_secret: "same" })
     charge(provider: "stripe", save_card: false, user: nil)
 
-    expect(Payments::Gateway).to have_received(:charge).with(hash_including(save_card: true, user: user)).twice
+    expect(Payments::Gateway).to have_received(:charge).with(
+      hash_including(save_card: true, user: user)
+    ).twice
   end
 
   it "refuses changed order contents while the original operation remains uncertain" do
@@ -188,7 +190,7 @@ RSpec.describe Payments::Activities::Charge do
 
   it "refuses a second provider when a sibling is still pending after the pre-lock close window" do
     charge
-    allow(described_class).to receive(:close_other_provider_attempts!)
+    allow_any_instance_of(described_class).to receive(:close_other_provider_attempts!)
 
     expect { charge(provider: "wechat_pay") }.to raise_error(Payments::Errors::OrderInFlight)
     expect(Payments::Gateway).to have_received(:charge).once

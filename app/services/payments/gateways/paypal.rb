@@ -44,6 +44,8 @@ module Payments
           %i[one_time refunds webhooks]
         end
 
+        def refund_replay_window = 44.days
+
         def supported_currencies
           %w[usd eur gbp cad aud jpy chf hkd sgd nzd sek dkk nok pln]
         end
@@ -153,9 +155,7 @@ module Payments
       # The browser completes approval via Smart Buttons; capture is triggered by
       # the public status/result query after approval.
       #
-      # **_ absorbs save_card: and other card-flow kwargs we do not support —
-      # no vaulting in scope for this integration.
-      def charge(order:, payment:, flow:, openid: nil, **_)
+      def charge(order:, payment:, flow:, **)
         res = api_post("/v2/checkout/orders", {
           intent: "CAPTURE",
           purchase_units: [
@@ -233,6 +233,22 @@ module Payments
         }
       end
 
+      # PayPal Order JSON without a capture amount must not settle: older code
+      # treated it as "not asserted" and let underpayments through.
+      def reported_capture(payload)
+        fields = capture_amount_fields(payload)
+        currency = fields && reported_currency(fields["currency_code"].presence || "USD")
+        value = fields && (fields["value"].is_a?(String) || fields["value"].is_a?(Numeric)) ? fields["value"] : nil
+        capture = payload.dig("purchase_units", 0, "payments", "captures", 0)
+        capture = payload unless capture.is_a?(Hash)
+        {
+          amount: reported_amount(value, currency: currency),
+          currency: currency,
+          settled_at: reported_time(capture.is_a?(Hash) ? capture["create_time"] : nil),
+          amount_required: true
+        }
+      end
+
       # CAPTURE-intent orders have no pre-capture void in this integration.
       # Returning a local :closed would let Charge mark the sibling dead and
       # start another PSP while the PayPal order stays capturable.
@@ -284,6 +300,29 @@ module Payments
         payload
       end
 
+      DISPUTE_EVENTS = %w[CUSTOMER.DISPUTE.CREATED CUSTOMER.DISPUTE.UPDATED CUSTOMER.DISPUTE.RESOLVED].freeze
+
+      # PAYMENT.CAPTURE.COMPLETED is the async safety net for captures; the
+      # status query (which captures APPROVED orders) is the primary path.
+      # Captures echo our out_trade_no as resource.invoice_id.
+      def parse_webhook(payload)
+        resource = payload["resource"].is_a?(Hash) ? payload["resource"] : {}
+        case payload["event_type"]
+        when *DISPUTE_EVENTS then [dispute_event(payload, resource)]
+        when "PAYMENT.CAPTURE.REFUNDED" then [refund_event(payload, resource)]
+        when "PAYMENT.CAPTURE.COMPLETED"
+          return [] if resource["invoice_id"].blank?
+
+          fields = capture_amount_fields(resource)
+          value = fields && (fields["value"].is_a?(String) || fields["value"].is_a?(Numeric)) ? fields["value"] : nil
+          currency = fields && (fields["currency_code"].presence || "USD")
+          [{ kind: :payment, out_trade_no: resource["invoice_id"], state: :succeeded, psp_transaction_id: resource["id"],
+             amount: Payments::Money.from_major(value, currency)&.amount, currency: currency,
+             settled_at: notified_time(resource["create_time"]), notify: payload }]
+        else []
+        end
+      end
+
       # Lightweight connectivity check via an OAuth token fetch.
       # Returns { ok: Boolean, message: String, verified_at: Time }.
       def ping
@@ -293,6 +332,49 @@ module Payments
       register!
 
       private
+
+      # Capture webhooks nest the amount at the resource root; Order GET/capture
+      # responses nest it under purchase_units[0] on the capture.
+      def capture_amount_fields(payload)
+        fields = payload.dig("purchase_units", 0, "payments", "captures", 0, "amount")
+        fields = payload["amount"] unless fields.is_a?(Hash)
+        fields.is_a?(Hash) ? fields : nil
+      end
+
+      # A Refund names its parent Capture (our psp_transaction_id) via the rel=up
+      # link or supplementary_data.related_ids.capture_id.
+      def refund_event(payload, resource)
+        related = resource.dig("supplementary_data", "related_ids")
+        capture_id = (related["capture_id"] if related.is_a?(Hash)).presence || self.class.capture_link_id(resource)
+        amount = resource["amount"].is_a?(Hash) ? resource["amount"] : {}
+        currency = amount["currency_code"]
+        { kind: :refund, success: true, out_refund_no: resource["invoice_id"], psp_refund_id: resource["id"],
+          settled_at: notified_time(resource["update_time"] || resource["create_time"]), notify: payload,
+          assertion: { psp_transaction_id: capture_id, currency: currency,
+                       amount: notified_refund_amount(amount["value"], currency, minor_units: false) } }
+      end
+
+      # disputed_transactions[].seller_transaction_id is the capture id the
+      # payment stored as psp_transaction_id.
+      def dispute_event(payload, resource)
+        { kind: :dispute, psp_dispute_id: resource["dispute_id"],
+          psp_transaction_id: resource.dig("disputed_transactions", 0, "seller_transaction_id"),
+          reason: resource["reason"], status: dispute_status(resource), raw: payload,
+          amount: Payments::Money.from_major(resource.dig("dispute_amount", "value"), "USD")&.amount || 0 }
+      end
+
+      def dispute_status(resource)
+        case resource["status"]
+        when "UNDER_REVIEW" then "under_review"
+        when "RESOLVED"
+          case resource.dig("dispute_outcome", "outcome_code")
+          when "RESOLVED_SELLER_FAVOUR", "RESOLVED_SELLER_FAVOR" then "won"
+          when "RESOLVED_BUYER_FAVOUR", "RESOLVED_BUYER_FAVOR"   then "lost"
+          else "closed"
+          end
+        else "open"
+        end
+      end
 
       def definitive_api_rejection?(status:, payload:)
         return false unless payload.is_a?(Hash)

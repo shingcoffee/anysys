@@ -10,9 +10,9 @@ module Payments
   # customers pick per-tenant — so this registry is built with `defaults: false`.
   #
   # Usage:
-  #   Payments::Gateways.for("alipay")    #=> Payments::Gateways::Alipay
-  #   Payments::Gateways.keys             #=> [:wechat_pay, :alipay]
-  #   Payments::Gateways.all              #=> [Payments::Gateways::WechatPay, ...]
+  #   Payments::Gateways.for(key)  #=> the registered gateway class
+  #   Payments::Gateways.keys      #=> registered vendor keys
+  #   Payments::Gateways.all       #=> registered gateway classes
   module Gateways
     extend PluginRegistry.build(label: "payment gateway", dir: "app/services/payments/gateways", defaults: false)
   end

@@ -54,6 +54,12 @@ RSpec.describe Payments::QrCodeComponent, type: :component do
     expect(html).to include("<svg")
   end
 
+  it "renders a scalable svg so the QR fills its fixed-size box" do
+    svg = described_class.new(payment: payment).qr_svg
+    expect(svg).to match(/<svg[^>]*\sviewBox="0 0 \d+ \d+"/)
+    expect(svg).not_to match(/<svg[^>]*\swidth="/)
+  end
+
   it "falls back to qr_code when code_url is not provided" do
     fallback_payment = instance_double(Payments::Payment, id: 100, out_trade_no: "ots-fallback",
                                                 provider: "alipay",

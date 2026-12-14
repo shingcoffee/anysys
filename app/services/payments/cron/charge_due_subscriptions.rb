@@ -180,7 +180,7 @@ module Payments
         # Time.zone.today would mint a brand-new order ref after midnight, hiding
         # the stalled 'created' payment from the recovery lookup below and causing
         # a duplicate charge for one period (H-critical double-charge bug).
-        ref = "sub-#{sub.id}-#{sub.next_charge_at.to_date}"
+        ref = Payments::Order.subscription_period_ref(sub.id, sub.next_charge_at)
         Payments::Order.for_current_customer.find_or_create_by!(external_ref: ref) do |o|
           o.amount = sub.amount
           o.currency     = sub.currency.to_s.upcase

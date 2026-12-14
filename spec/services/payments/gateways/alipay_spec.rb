@@ -181,7 +181,8 @@ RSpec.describe Payments::Gateways::Alipay do
         .to_return(status: 200,
                    body: '{"alipay_trade_create_response":{"code":"10000","msg":"Success","trade_no":"T-JSAPI-1"}}',
                    headers: { "Content-Type" => "application/json" })
-      res = gateway.charge(order: order, payment: payment, flow: :jsapi, openid: "user_openid")
+      res = gateway.charge(order: order, payment: payment, flow: :jsapi,
+                           openid: "user_openid")
       expect(res[:prepay_payload]).to have_key(:trade_no)
       expect(res[:prepay_payload][:trade_no]).to eq("T-JSAPI-1")
     end
@@ -507,6 +508,62 @@ RSpec.describe Payments::Gateways::Alipay do
       account.write_credentials(platform_public_key_pem: "private-secret-invalid")
       expect { gateway.verify_notification(headers: {}, body: "sign=x") }
         .to raise_error(Payments::Errors::CredentialsMissing) { |error| expect(error.message).not_to include("private-secret-invalid") }
+    end
+  end
+
+  describe "billing-collection routing" do
+    def pin_billing_collection!(mode:)
+      payment.update!(prepay_payload: payment.prepay_payload.merge(
+        Payments::Payment::ATTEMPT_CONTEXT_KEY => {
+          "operation" => "billing_collection", "mode" => mode,
+          "provider" => "alipay", "merchant_account_id" => account.id,
+          "merchant_id" => account.merchant_id
+        }
+      ))
+    end
+
+    it "queries the attempt-context mode endpoint for a billing-collection payment" do
+      pin_billing_collection!(mode: "production")
+      stub_request(:post, described_class::GATEWAY)
+        .to_return(status: 200,
+                   body: '{"alipay_trade_query_response":{"code":"10000","trade_status":"WAIT_BUYER_PAY","trade_no":"T-BILL"}}',
+                   headers: { "Content-Type" => "application/json" })
+
+      expect(gateway.query(payment: payment)[:psp_transaction_id]).to eq("T-BILL")
+      expect(a_request(:post, sandbox_endpoint)).not_to have_been_made
+    end
+
+    it "refunds a billing-collection payment at the attempt-context mode endpoint" do
+      pin_billing_collection!(mode: "production")
+      stub_request(:post, described_class::GATEWAY)
+        .to_return(status: 200,
+                   body: File.read("spec/fixtures/payments/alipay/refund_success.json"),
+                   headers: { "Content-Type" => "application/json" })
+      refund = double("refund", out_refund_no: "rf-bill", amount: 0.50, reason: "test")
+
+      expect(gateway.refund(payment: payment, refund: refund)[:status]).to eq(:succeeded)
+      expect(a_request(:post, sandbox_endpoint)).not_to have_been_made
+    end
+
+    it "closes a billing-collection payment at the attempt-context mode endpoint" do
+      pin_billing_collection!(mode: "production")
+      stub_request(:post, described_class::GATEWAY)
+        .to_return(status: 200,
+                   body: '{"alipay_trade_close_response":{"code":"10000","msg":"Success"}}',
+                   headers: { "Content-Type" => "application/json" })
+
+      expect(gateway.close(payment: payment)[:status]).to eq(:closed)
+      expect(a_request(:post, sandbox_endpoint)).not_to have_been_made
+    end
+  end
+
+  describe "#reported_capture" do
+    it "reads total_amount and send_pay_date in Beijing time" do
+      settled = Time.find_zone("Asia/Shanghai").parse("2026-07-13 08:00:00")
+      capture = described_class.reported_capture(
+        "total_amount" => "2.00", "trans_currency" => "CNY", "send_pay_date" => "2026-07-13 08:00:00"
+      )
+      expect(capture).to include(amount: BigDecimal("2.00"), currency: "CNY", settled_at: settled)
     end
   end
 end

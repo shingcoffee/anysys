@@ -1,14 +1,11 @@
 <%= render Billing::Admin::CustomerBillingPageComponent.new(
   customer_id: current_customer_id,
-  active: :payment_methods,
   title: t("settings_billing.payment_methods.authorization"),
   description: t("settings_billing.payment_methods.description"),
   breadcrumbs: [
-    { label: t("settings_navigation.items.billing_payment_methods"), path: admin_settings_billing_payment_methods_path(current_customer_id) },
-    { label: t("settings_billing.payment_methods.authorization") }
+    { label: t("settings_navigation.items.billing_payment_methods"), path: admin_settings_billing_payment_methods_path(current_customer_id) }
   ],
-  actions: [{ label: t("settings_billing.payment_methods.back_to_methods"), path: admin_settings_billing_payment_methods_path(current_customer_id) }],
-  tab_counts: current_billing_tab_counts
+  actions: [{ label: t("settings_billing.payment_methods.back_to_methods"), path: admin_settings_billing_payment_methods_path(current_customer_id) }]
 ) do %>
   <%= render Billing::Admin::AuthorizationStepperComponent.new(
     payment_method: @payment_method,

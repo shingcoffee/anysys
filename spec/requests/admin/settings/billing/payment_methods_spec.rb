@@ -166,8 +166,8 @@ RSpec.describe "admin/settings/billing/payment_methods", type: :request do
       expect(response.body).to include(method.request_key, "seti_exact_secret")
       expect(response.headers["Cache-Control"]).to include("no-store")
       document = Nokogiri::HTML(response.body)
-      expect(document.at_css("[data-billing-tabs] a[aria-current='page']")["href"])
-        .to eq(admin_settings_billing_payment_methods_path(customer.id))
+      expect(document.at_css("[data-billing-tabs]")).to be_nil
+      expect(document.at_css("a[href='#{admin_settings_billing_payment_methods_path(customer.id)}']")).to be_present
     end
 
     it "returns the exact Stripe setup envelope without model/account secrets" do

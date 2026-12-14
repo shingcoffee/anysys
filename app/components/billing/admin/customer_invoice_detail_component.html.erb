@@ -1,28 +1,16 @@
 <div data-controller="billing-invoice" class="min-w-0 flex flex-col gap-6 text-body print:overflow-visible">
-  <% unless download %>
-    <%= render Billing::Admin::PaymentCollectionBannerComponent.new(
-      invoice: invoice,
-      collection: collection,
-      payment_action: payment_action,
-      customer_id: customer_id,
-      collection_state: collection_state,
-      collection_tone: collection_tone,
-      stripe_recovery: stripe_recovery?,
-      recovery_data: recovery_data,
-      show_retry: show_retry?,
-      retry_path: (show_retry? ? retry_path : nil),
-      result_path: result_path,
-      show_one_time_payment: show_one_time_payment?,
-      one_time_payment_path: (show_one_time_payment? ? one_time_payment_path : nil)
-    ) %>
-  <% end %>
-
-  <div class="card min-w-0 overflow-hidden print:overflow-visible print:border-0 print:shadow-none <%= 'mx-auto w-full max-w-4xl' if download %>">
-    <div class="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
-      <div class="min-w-0 flex flex-col gap-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="break-all text-heading"><%= t("comp_billing.invoice_detail.invoice_number", number: invoice.number.presence || t("comp_billing.invoice_detail.draft")) %></h2>
-          <%= render BadgeComponent.new(variant: status_variant, size: :md) do %><%= status_label %><% end %>
+  <section class="card min-w-0 overflow-hidden print:overflow-visible print:border-0 print:shadow-none <%= 'mx-auto w-full max-w-4xl' if download %>">
+    <header class="flex flex-col gap-4 border-b border-border-subtle px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+      <div class="min-w-0 flex flex-col gap-1.5">
+        <% if download %>
+          <h2 class="section-header break-all"><%= t("comp_billing.invoice_detail.invoice_number", number: invoice.number.presence || t("comp_billing.invoice_detail.draft")) %></h2>
+        <% end %>
+        <div class="flex flex-wrap items-center gap-2" <% if show_collection_row? %>aria-labelledby="invoice-collection-heading"<% end %>>
+          <% if show_collection_row? %><h3 id="invoice-collection-heading" class="<%= visually_hidden_class %>"><%= t("comp_billing.collection.heading") %></h3><% end %>
+          <%= render BadgeComponent.new(variant: status_variant, size: :sm) do %><%= status_label %><% end %>
+          <% if show_collection_row? %>
+            <p role="status" class="text-caption"><%= t("comp_billing.collection.states.#{collection_state}") %></p>
+          <% end %>
         </div>
         <p class="text-body-sm text-text-secondary"><%= t("comp_billing.invoice_detail.issued", date: date_label(invoice.issued_at)) %></p>
       </div>
@@ -33,19 +21,35 @@
         </div>
         <div class="flex flex-wrap gap-2 print:hidden">
           <% unless download %>
-            <%= link_to download_path, class: "btn btn-secondary btn-sm" do %>
+            <% if show_retry? %><%= button_to t("comp_billing.invoice_detail.pay_invoice"), retry_path, method: :post, class: "btn btn-primary btn-sm" %><% end %>
+            <% if show_one_time_payment? %><%= link_to t("settings_billing.one_time_payment.action"), one_time_payment_path, class: "btn #{show_retry? ? 'btn-secondary' : 'btn-primary'} btn-sm" %><% end %>
+            <% if show_collection_row? %>
+              <%= link_to t("settings_navigation.items.billing_payment_methods"), helpers.admin_settings_billing_payment_methods_path(customer_id), class: "btn btn-ghost btn-sm" %>
+            <% end %>
+            <%= link_to download_path, class: "btn btn-ghost btn-sm" do %>
               <%= render Billing::Admin::IconComponent.new(name: :download, class_name: "size-4") %><%= t("common.actions.download") %>
             <% end %>
           <% end %>
-          <button type="button" data-action="billing-invoice#print" class="btn btn-secondary btn-sm">
+          <button type="button" data-action="billing-invoice#print" class="btn btn-ghost btn-sm">
             <%= render Billing::Admin::IconComponent.new(name: :printer, class_name: "size-4") %><%= t("comp_billing.invoice_detail.print") %>
           </button>
         </div>
       </div>
-    </div>
-    <dl class="grid grid-cols-1 divide-y divide-border-subtle border-t border-border-subtle bg-canvas-elevated sm:grid-cols-3 sm:divide-x sm:divide-y-0 print:bg-transparent">
-      <div class="min-w-0 px-5 py-3 sm:px-6">
-        <dt class="text-body-sm text-text-secondary"><%= t("comp_billing.invoice_detail.billing_period") %></dt>
+    </header>
+
+    <% if show_collection_row? %>
+      <%= render Billing::Admin::PaymentCollectionBannerComponent.new(
+        invoice: invoice,
+        collection: collection,
+        collection_state: collection_state,
+        stripe_recovery: stripe_recovery?,
+        recovery_data: recovery_data
+      ) %>
+    <% end %>
+
+    <dl class="grid grid-cols-1 divide-y divide-border-subtle border-b border-border-subtle bg-canvas-elevated sm:grid-cols-3 sm:divide-x sm:divide-y-0 print:bg-transparent">
+      <div class="min-w-0 px-4 py-3 sm:px-6">
+        <dt class="text-caption"><%= t("comp_billing.invoice_detail.billing_period") %></dt>
         <dd class="mt-1 text-body-sm font-medium text-text-primary tabular-nums">
           <% if invoice.period_start && invoice.period_end %>
             <%= l(invoice.period_start.to_date, format: :long) %> – <%= l(invoice.period_end.to_date, format: :long) %>
@@ -54,21 +58,21 @@
           <% end %>
         </dd>
       </div>
-      <div class="min-w-0 px-5 py-3 sm:px-6">
-        <dt class="text-body-sm text-text-secondary"><%= t("comp_billing.invoice_detail.due_date") %></dt>
+      <div class="min-w-0 px-4 py-3 sm:px-6">
+        <dt class="text-caption"><%= t("comp_billing.invoice_detail.due_date") %></dt>
         <dd class="mt-1 text-body-sm font-medium text-text-primary tabular-nums"><%= date_label(invoice.due_at) %></dd>
       </div>
-      <div class="min-w-0 px-5 py-3 sm:px-6">
-        <dt class="text-body-sm text-text-secondary"><%= t("comp_billing.invoice_detail.paid_at") %></dt>
+      <div class="min-w-0 px-4 py-3 sm:px-6">
+        <dt class="text-caption"><%= t("comp_billing.invoice_detail.paid_at") %></dt>
         <dd class="mt-1 text-body-sm font-medium text-text-primary tabular-nums"><%= invoice.paid_at.present? ? l(invoice.paid_at, format: :short) : t("common.labels.em_dash") %></dd>
       </div>
     </dl>
 
-    <div class="border-t border-border-subtle">
-      <div class="card-header">
+    <div>
+      <div class="border-b border-border-subtle px-4 py-4 sm:px-6">
         <h3 class="section-header"><%= t("comp_billing.invoice_detail.line_items") %></h3>
       </div>
-      <ul class="divide-y divide-border-subtle px-5 lg:hidden print:hidden" role="list">
+      <ul class="divide-y divide-border-subtle px-4 lg:hidden print:hidden sm:px-6" role="list">
         <% if invoice.line_items.empty? %><li class="py-6 text-center text-body-sm text-text-secondary"><%= t("comp_billing.invoice_detail.no_line_items") %></li><% end %>
         <% invoice.line_items.each do |item| %>
           <li class="break-inside-avoid py-4">
@@ -91,26 +95,26 @@
           <caption class="<%= visually_hidden_class %>"><%= t("comp_billing.invoice_detail.line_items") %></caption>
           <thead class="table-header">
             <tr>
-              <th scope="col" class="px-6 py-3 text-left print:w-2/5"><%= t("common.labels.description") %></th>
+              <th scope="col" class="px-4 py-3 text-left sm:px-6 print:w-2/5"><%= t("common.labels.description") %></th>
               <th scope="col" class="px-4 py-3 text-left"><%= t("comp_billing.invoice_detail.kind") %></th>
               <th scope="col" class="px-4 py-3 text-right"><%= t("comp_billing.invoice_detail.qty") %></th>
               <th scope="col" class="px-4 py-3 text-right"><%= t("comp_billing.invoice_detail.unit_price") %></th>
-              <th scope="col" class="px-6 py-3 text-right"><%= t("comp_billing.invoice_detail.amount") %></th>
+              <th scope="col" class="px-4 py-3 text-right sm:px-6"><%= t("comp_billing.invoice_detail.amount") %></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border-subtle">
             <% if invoice.line_items.empty? %>
               <tr>
-                <td colspan="5" class="px-6 py-8 text-center text-body-sm text-text-secondary"><%= t("comp_billing.invoice_detail.no_line_items") %></td>
+                <td colspan="5" class="px-4 py-8 text-center text-body-sm text-text-secondary sm:px-6"><%= t("comp_billing.invoice_detail.no_line_items") %></td>
               </tr>
             <% end %>
             <% invoice.line_items.each do |item| %>
               <tr class="break-inside-avoid">
-                <td class="px-6 py-3 text-text-primary break-words"><%= item.description %></td>
+                <td class="px-4 py-3 text-text-primary break-words sm:px-6"><%= item.description %></td>
                 <td class="px-4 py-3 text-body-sm text-text-secondary"><%= kind_label(item.kind) %></td>
                 <td class="px-4 py-3 text-right text-body-sm text-text-secondary tabular-nums"><%= item.quantity %></td>
                 <td class="px-4 py-3 text-right text-body-sm text-text-secondary tabular-nums"><%= format_amount(item.unit_amount_cents) %></td>
-                <td class="px-6 py-3 text-right font-medium tabular-nums <%= item.amount_cents.negative? ? 'text-success' : 'text-text-primary' %>"><%= format_amount(item.amount_cents) %></td>
+                <td class="px-4 py-3 text-right font-medium tabular-nums sm:px-6 <%= item.amount_cents.negative? ? 'text-success' : 'text-text-primary' %>"><%= format_amount(item.amount_cents) %></td>
               </tr>
             <% end %>
           </tbody>
@@ -118,7 +122,7 @@
       </div>
     </div>
 
-    <div class="flex break-inside-avoid justify-end border-t border-border-subtle bg-canvas-elevated px-5 py-4 sm:px-6 print:bg-transparent">
+    <footer class="flex break-inside-avoid justify-end border-t border-border-subtle bg-canvas-elevated px-4 py-4 sm:px-6 print:bg-transparent">
       <dl class="w-full flex flex-col gap-2 text-body-sm sm:w-72">
         <div class="flex justify-between gap-4">
           <dt class="text-text-secondary"><%= t("comp_billing.invoice_detail.subtotal") %></dt>
@@ -141,6 +145,6 @@
           <dd class="text-body font-semibold tabular-nums text-text-primary"><%= format_amount(invoice.total_cents) %></dd>
         </div>
       </dl>
-    </div>
-  </div>
+    </footer>
+  </section>
 </div>

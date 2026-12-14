@@ -144,7 +144,8 @@ module Billing
           shape_rendering: "crispEdges",
           module_size: 5,
           standalone: true,
-          use_path: true
+          use_path: true,
+          viewbox: true
         ).html_safe
       end
 

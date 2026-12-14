@@ -33,6 +33,9 @@ module Payments
           %i[one_time recurring tokenized_cards refunds webhooks]
         end
 
+        def idempotency_window = 23.hours
+        def refund_replay_window = 23.hours
+
         def supported_currencies
           %w[usd eur gbp cad aud sgd hkd jpy cny]
         end
@@ -136,7 +139,7 @@ module Payments
       # alongside the one-time charge. The resulting PaymentMethod id is returned
       # via the payment_intent.payment_method field and backfilled to
       # Payments::PaymentMethod by the payment_intent.succeeded webhook handler.
-      def charge(order:, payment:, flow:, openid: nil, save_card: false, user: nil)
+      def charge(order:, payment:, flow:, save_card: false, user: nil, **)
         # Reopening an existing intent must not create another Customer or change
         # the original opt-in/parameters under its idempotency key.
         if payment.psp_transaction_id.present?
@@ -171,14 +174,9 @@ module Payments
 
       # Query a PaymentIntent by psp_transaction_id (falling back to out_trade_no).
       def query(payment:)
-        id = payment.psp_transaction_id.presence ||
-             payment.prepay_payload["psp_payment_intent_id"].presence || payment.out_trade_no
-        res = stripe_call { as_hash(client.v1.payment_intents.retrieve(id)) }
-        currency = reported_currency(res["currency"])
-        { status: map_status(res["status"]), psp_transaction_id: res["id"], raw: res,
-          currency: currency,
-          amount: reported_amount(res["amount_received"] || res["amount"], currency: currency, minor_units: true),
-          settled_at: settlement_time(res) }
+        return search_lost_intent(payment) if recover_lost_intent?(payment)
+
+        retrieve_intent(payment)
       end
 
       # Issue a refund against a captured PaymentIntent.
@@ -203,6 +201,8 @@ module Payments
 
       # Cancel a PaymentIntent.
       def close(payment:)
+        return { status: :closed } if payment.psp_transaction_id.blank?
+
         stripe_call(financial_write: true) { client.v1.payment_intents.cancel(payment.psp_transaction_id) }
         { status: :closed }
       end
@@ -260,17 +260,13 @@ module Payments
         matches.one? ? matches.first : nil
       end
 
-      # A lost create response cannot be queried by our merchant trade number.
-      # Search retrieves the exact metadata correlation without creating a new
-      # charge; an empty eventually-consistent search is NOT proof of absence.
-      def billing_query(payment:)
-        if payment.psp_transaction_id.blank?
-          response = stripe_call { as_hash(client.v1.payment_intents.search({ query: "metadata['out_trade_no']:'#{payment.out_trade_no}'", limit: 2 })) }
-          matches = response.fetch("data")
-          return { status: :unknown } unless matches.length == 1
-          payment.update!(psp_transaction_id: matches.first.fetch("id"))
-        end
-        query(payment: payment)
+      def reported_capture(payload)
+        currency = reported_currency(payload["currency"])
+        {
+          amount: reported_amount(payload["amount_received"] || payload["amount"], currency: currency, minor_units: true),
+          currency: currency,
+          settled_at: capture_timestamp(payload)
+        }
       end
 
       # Off-session charge against a vaulted PaymentMethod token.
@@ -416,9 +412,107 @@ module Payments
         raise Payments::Errors::SignatureInvalid, reason
       end
 
+      DISPUTE_STATUSES = {
+        "won" => "won", "lost" => "lost", "warning_closed" => "closed", "charge_refunded" => "closed",
+        "under_review" => "under_review", "warning_under_review" => "under_review"
+      }.freeze
+
+      def parse_webhook(payload)
+        object = payload.dig("data", "object") || {}
+        case payload["type"]
+        when "setup_intent.succeeded" then [card_setup_event(object)]
+        when "payment_intent.succeeded" then [payment_intent_event(object, event_time: payload["created"])].compact
+        when "refund.updated", "charge.refund.updated" then [refund_event(object)].compact
+        when "charge.dispute.created", "charge.dispute.updated", "charge.dispute.closed"
+          # A Dispute (dp_…) names the disputed payment_intent, our psp_transaction_id.
+          [{ kind: :dispute, psp_dispute_id: object["id"], psp_transaction_id: object["payment_intent"],
+             reason: object["reason"], status: DISPUTE_STATUSES.fetch(object["status"], "open"), raw: object,
+             amount_minor: object["amount"] }]
+        else []
+        end
+      end
+
       register!
 
       private
+
+      # A lost create response cannot be retrieved by our trade number. Search
+      # finds the metadata correlation without creating a charge; an empty,
+      # eventually-consistent search is NOT proof of absence.
+      def recover_lost_intent?(payment)
+        payment.psp_transaction_id.blank? &&
+          (payment.attempt_context["operation"] == "billing_collection" ||
+           payment.prepay_payload["psp_payment_intent_id"].blank?)
+      end
+
+      def search_lost_intent(payment)
+        response = stripe_call { as_hash(client.v1.payment_intents.search({ query: "metadata['out_trade_no']:'#{payment.out_trade_no}'", limit: 2 })) }
+        matches = response.fetch("data")
+        return { status: :unknown } unless matches.length == 1
+
+        payment.update!(psp_transaction_id: matches.first.fetch("id"))
+        retrieve_intent(payment)
+      end
+
+      def retrieve_intent(payment)
+        id = payment.psp_transaction_id.presence ||
+             payment.prepay_payload["psp_payment_intent_id"].presence || payment.out_trade_no
+        res = stripe_call { as_hash(client.v1.payment_intents.retrieve(id)) }
+        currency = reported_currency(res["currency"])
+        { status: map_status(res["status"]), psp_transaction_id: res["id"], raw: res,
+          currency: currency,
+          amount: reported_amount(res["amount_received"] || res["amount"], currency: currency, minor_units: true),
+          settled_at: settlement_time(res) }
+      end
+
+      def capture_timestamp(payload)
+        created = charge_created(payload)
+        return nil if created.blank?
+
+        Time.zone.at(Integer(created))
+      rescue ArgumentError, TypeError
+        raise Payments::Errors::TransportError, "invalid Stripe capture timestamp"
+      end
+
+      # Capture time lives on the settled Charge (expanded latest_charge, or the
+      # legacy charges.data list). The intent's own `created` can predate an
+      # SCA-recovered capture by days and is never a settlement time.
+      def charge_created(intent)
+        latest = intent["latest_charge"]
+        (latest["created"] if latest.is_a?(Hash)) || intent.dig("charges", "data", 0, "created")
+      end
+
+      # Keyed on metadata.out_trade_no. Checkout save-card placeholders are keyed
+      # pending:<pi_id>, so the card details are backfilled after the capture.
+      def payment_intent_event(object, event_time:)
+        out_trade_no = object.dig("metadata", "out_trade_no")
+        return if out_trade_no.blank?
+
+        { kind: :payment, out_trade_no: out_trade_no, state: :succeeded, psp_transaction_id: object["id"],
+          amount_minor: object["amount_received"] || object["amount"], currency: object["currency"],
+          settled_at: notified_unix_time(charge_created(object) || event_time), notify: object,
+          card_setup: card_setup_event(object) }
+      end
+
+      def card_setup_event(object)
+        { kind: :card_setup, setup_intent_id: object["id"], psp_customer_id: object["customer"],
+          psp_payment_method_id: object["payment_method"], raw: object }
+      end
+
+      # A Refund (re_…) carries metadata.out_refund_no (sent on refunds.create)
+      # so it matches before psp_refund_id is persisted.
+      def refund_event(object)
+        return if object["id"].blank?
+
+        success = object["status"] == "succeeded"
+        return unless success || %w[failed canceled].include?(object["status"])
+
+        currency = object["currency"]
+        { kind: :refund, success: success, out_refund_no: object.dig("metadata", "out_refund_no"),
+          psp_refund_id: object["id"], settled_at: notified_unix_time(object["created"]), notify: object,
+          assertion: { psp_transaction_id: object["payment_intent"], currency: currency,
+                       amount: notified_refund_amount(object["amount"], currency, minor_units: true) } }
+      end
 
       def charge_result(res, customer_id:, save_card:)
         customer_id = res["customer"].is_a?(Hash) ? res["customer"]["id"] : res["customer"].presence || customer_id

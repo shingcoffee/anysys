@@ -1,6 +1,7 @@
 <%= render Billing::Admin::CustomerBillingPageComponent.new(
-  customer_id: current_customer_id, active: :payment_methods, description: t("settings_billing.payment_methods.description"),
-  tab_counts: current_billing_tab_counts
+  customer_id: current_customer_id,
+  title: t("settings_navigation.items.billing_payment_methods"),
+  description: t("settings_billing.payment_methods.description")
 ) do %>
   <%= render Billing::Admin::PaymentMethodComponent.new(
     payment_methods:     @payment_methods,

@@ -1,14 +1,11 @@
 <%= render Billing::Admin::CustomerBillingPageComponent.new(
   customer_id: current_customer_id,
-  active: :invoices,
   title: t("settings_billing.one_time_payment.title"),
   description: t("settings_billing.one_time_payment.description"),
   breadcrumbs: [
     { label: t("settings_navigation.items.invoices"), path: admin_settings_billing_invoices_path(current_customer_id) },
-    { label: @invoice.number.presence || t("admin_settings.breadcrumbs.draft"), path: admin_settings_billing_invoice_path(current_customer_id, @invoice) },
-    { label: t("settings_billing.one_time_payment.title") }
-  ],
-  tab_counts: current_billing_tab_counts
+    { label: @invoice.number.presence || t("admin_settings.breadcrumbs.draft"), path: admin_settings_billing_invoice_path(current_customer_id, @invoice) }
+  ]
 ) do %>
   <%= render Billing::Admin::OneTimePaymentComponent.new(
     invoice: @invoice,

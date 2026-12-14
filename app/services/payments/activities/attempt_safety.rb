@@ -3,20 +3,14 @@
 module Payments
   module Activities
     class AttemptSafety
-      # Stripe retains keys for at least 24 hours. Leave an hour for transport
-      # and worker scheduling; never reset this clock when retrying an attempt.
-      STRIPE_REPLAY_WINDOW = 23.hours
-      # PayPal retains a refund's PayPal-Request-Id for 45 days; keep a day spare.
-      PAYPAL_REFUND_REPLAY_WINDOW = 44.days
-      REFUND_REPLAY_WINDOWS = { "stripe" => STRIPE_REPLAY_WINDOW, "paypal" => PAYPAL_REFUND_REPLAY_WINDOW }.freeze
-
       def self.definitive_rejection?(error)
         return false if error.respond_to?(:uncertain?) && error.uncertain?
         error.respond_to?(:definitive?) && error.definitive?
       end
 
       def self.expired?(record, provider:)
-        provider == "stripe" && record.created_at <= STRIPE_REPLAY_WINDOW.ago
+        window = Payments::Gateways.for(provider).idempotency_window
+        window.present? && record.created_at <= window.ago
       end
 
       # The query can recover a lost remote identity or a capture, but neither
@@ -42,7 +36,7 @@ module Payments
       end
 
       def self.refund_expired?(refund)
-        window = REFUND_REPLAY_WINDOWS[refund.payment.provider]
+        window = Payments::Gateways.for(refund.payment.provider).refund_replay_window
         window.present? && refund.created_at <= window.ago
       end
 

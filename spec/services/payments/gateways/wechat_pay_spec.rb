@@ -486,7 +486,8 @@ RSpec.describe Payments::Gateways::WechatPay do
         .to_return(status: 200,
                    body: '{"h5_url":"https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx123"}',
                    headers: { "Content-Type" => "application/json" })
-      result = gateway.charge(order: order, payment: payment, flow: :h5, client_ip: "203.0.113.10")
+      result = gateway.charge(order: order, payment: payment, flow: :h5,
+                              client_ip: "203.0.113.10")
       expect(result[:prepay_payload]).to have_key(:h5_url)
       expect(result[:prepay_payload][:h5_url]).to include("prepay_id")
     end
@@ -496,7 +497,8 @@ RSpec.describe Payments::Gateways::WechatPay do
         .to_return(status: 200,
                    body: '{"prepay_id":"wx20241101abc"}',
                    headers: { "Content-Type" => "application/json" })
-      result = gateway.charge(order: order, payment: payment, flow: :jsapi, openid: "oUser123")
+      result = gateway.charge(order: order, payment: payment, flow: :jsapi,
+                              openid: "oUser123")
       payload = result[:prepay_payload]
       expect(payload).to have_key(:appId)
       expect(payload).to have_key(:paySign)
@@ -510,7 +512,8 @@ RSpec.describe Payments::Gateways::WechatPay do
         .with { |req| captured = req; true }
         .to_return(status: 200, body: '{"prepay_id":"wx_jsapi"}',
                    headers: { "Content-Type" => "application/json" })
-      gateway.charge(order: order, payment: payment, flow: :jsapi, openid: "oOpenId99")
+      gateway.charge(order: order, payment: payment, flow: :jsapi,
+                     openid: "oOpenId99")
       body_json = JSON.parse(captured.body)
       expect(body_json.dig("payer", "openid")).to eq("oOpenId99")
     end
@@ -771,6 +774,26 @@ RSpec.describe Payments::Gateways::WechatPay do
                    headers: { "Content-Type" => "application/json" })
       res = gateway.query(payment: payment)
       expect(res[:status]).to eq(:failed)
+    end
+  end
+
+  describe ".parse_bill" do
+    it "normalizes localized headers, backticks and the summary footer" do
+      csv = "\uFEFF交易时间,商户订单号,交易状态,订单金额（元）,货币种类\r\n" \
+            "`2026-10-11 00:01:00,`OT-1,`SUCCESS,`1.00,`CNY\r\n" \
+            "总交易单数,订单总金额,退款总金额\r\n`1,`1.00,`0.00\r\n"
+      rows = described_class.parse_bill(csv)
+      expect(rows).to eq([{ "out_trade_no" => "OT-1", "amount" => "1.00", "currency" => "CNY" }])
+    end
+  end
+
+  describe "#reported_capture" do
+    it "reads fen totals from the query or notification amount node" do
+      capture = described_class.reported_capture("amount" => { "total" => 100, "currency" => "CNY" },
+                                                 "success_time" => "2026-07-13T12:00:00+08:00")
+      expect(capture[:amount]).to eq(BigDecimal("1.00"))
+      expect(capture[:currency]).to eq("CNY")
+      expect(capture[:settled_at]).to eq(Time.zone.parse("2026-07-13T12:00:00+08:00"))
     end
   end
 end

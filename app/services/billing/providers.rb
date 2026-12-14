@@ -103,14 +103,15 @@ module Billing
             payment.attempt_context["merchant_account_id"] == account.id && payment.attempt_context["provider"] == account.provider
           raise Payments::Errors::TenantMismatch, "billing attempt merchant account binding changed"
         end
-        outcome = Payments::Gateway.billing_query(customer: platform, payment: payment, merchant_account: account)
-        if outcome[:status] == :unknown && payment.provider == "stripe" && payment.psp_transaction_id.blank? &&
-            attempt.submitted_at && attempt.submitted_at > 23.hours.ago && Time.current < attempt.invoice.collection_deadline &&
+        outcome = Payments::Gateway.query(customer: platform, payment: payment, merchant_account: account)
+        window = Payments::Gateways.for(payment.provider).idempotency_window
+        if outcome[:status] == :unknown && payment.psp_transaction_id.blank? && window &&
+            attempt.submitted_at && attempt.submitted_at > window.ago && Time.current < attempt.invoice.collection_deadline &&
             !attempt.invoice.paid? && !attempt.invoice.void? &&
             payment.attempt_context["merchant_id"] == account.merchant_id && payment.attempt_context["mode"] == account.mode &&
             attempt.payment_method.present? &&
             readiness_reason(payment_method: attempt.payment_method.reload, invoice: attempt.invoice).nil?
-          # Replay within Stripe's documented 24h idempotency retention only.
+          # Replay only within the gateway's idempotency retention window.
           # The same committed payment/key/amount is reused, never a new attempt.
           charge(attempt: attempt)
         else

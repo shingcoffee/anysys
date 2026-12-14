@@ -21,14 +21,8 @@ module Billing
 
       def show_collection_note?(invoice) = unpaid?(invoice)
 
-      def view_button_class(invoice)
-        if can_pay_one_time?(invoice)
-          "btn btn-secondary btn-sm"
-        elsif unpaid?(invoice)
-          "btn btn-primary btn-sm"
-        else
-          "btn btn-ghost btn-sm"
-        end
+      def overdue?(invoice)
+        unpaid?(invoice) && invoice.due_at.present? && invoice.due_at.to_date < Date.current
       end
 
       def period_label(invoice)

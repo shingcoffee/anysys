@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "csv"
 require "openssl"
 require "base64"
 require "securerandom"
@@ -45,6 +46,40 @@ module Payments
         def capabilities = %i[one_time refunds reconciliation webhooks]
 
         def settlement_timezone = "Asia/Shanghai"
+
+        # WeChat bills carry localized headers, backtick-prefixed values and a
+        # summary table after the transactions; only the transaction table is data.
+        def parse_bill(csv)
+          table = CSV.parse(csv.to_s)
+          headers = table.shift.to_a.map { |value| bill_value(value) }
+          return [] if headers.empty?
+          unless headers.intersect?(%w[out_trade_no 商户订单号]) &&
+                 headers.intersect?(["amount", "total_amount", "订单金额（元）", "订单金额(元)", "总金额"])
+            raise Payments::Errors::TransportError, "unsupported WeChat bill headers"
+          end
+
+          rows = table.take_while do |values|
+            first = bill_value(values.first)
+            first.present? && !%w[总交易单数 总交易笔数].include?(first)
+          end
+          rows.filter_map do |values|
+            row = headers.zip(values.map { |value| bill_value(value) }).to_h
+            status = row["交易状态"]
+            next if status.present? && !%w[SUCCESS REFUND].include?(status)
+
+            {
+              "out_trade_no" => row["out_trade_no"] || row["商户订单号"],
+              "amount" => row["amount"] || row["total_amount"] || row["订单金额（元）"] ||
+                          row["订单金额(元)"] || row["总金额"],
+              "currency" => row["货币种类"]
+            }
+          end
+        end
+
+        def bill_value(value)
+          value.to_s.strip.delete_prefix("`").strip
+        end
+        private :bill_value
 
         def jsapi_user_agent_pattern = /MicroMessenger/i
 
@@ -115,7 +150,7 @@ module Payments
         def event_type(payload) = payload["event_type"].presence
       end
 
-      def charge(order:, payment:, flow:, openid: nil, client_ip: nil)
+      def charge(order:, payment:, flow:, openid: nil, client_ip: nil, **)
         path, body = build_charge(order, payment, flow, openid, client_ip)
         json = post_json(HOST + path, body: body, headers: auth_headers("POST", path, body.to_json))
         prepay =
@@ -193,6 +228,17 @@ module Payments
           raw_summary: json.merge("bill_summary" => parsed.summary) }
       end
 
+      def reported_capture(payload)
+        total = payload.dig("resource", "amount", "total") || payload.dig("amount", "total")
+        currency_code = payload.dig("amount", "currency") || payload.dig("resource", "amount", "currency")
+        currency = reported_currency(currency_code.presence || (total.nil? ? nil : "CNY"))
+        {
+          amount: reported_amount(total, currency: currency || "CNY", minor_units: true),
+          currency: currency,
+          settled_at: reported_time(payload["success_time"] || payload.dig("resource", "success_time"))
+        }
+      end
+
       # WeChat docs require notifications to be rejected if older than ~5
       # minutes; without freshness, an attacker who once captured a
       # validly-signed body can replay it indefinitely.
@@ -202,6 +248,27 @@ module Payments
         payload = self.class.notification_payload(body)
         verify_platform_signature!(headers, body)
         decrypt_resource(payload)
+      end
+
+      # Refund results arrive as their own event_type carrying
+      # resource.out_refund_no, never as a payment trade_state of "REFUND".
+      REFUND_EVENTS = %w[REFUND.SUCCESS REFUND.ABNORMAL REFUND.CLOSED].freeze
+      TRADE_STATES = { "SUCCESS" => :succeeded, "CLOSED" => :closed, "REVOKED" => :closed }.freeze
+
+      def parse_webhook(payload)
+        return [refund_event(payload)].compact if REFUND_EVENTS.include?(payload["event_type"])
+
+        out_trade_no = payload["out_trade_no"] || payload.dig("resource", "out_trade_no")
+        return [] unless out_trade_no
+
+        state = TRADE_STATES[payload["trade_state"] || payload.dig("resource", "trade_state")]
+        total = payload.dig("resource", "amount", "total") || payload.dig("amount", "total")
+        [{ kind: :payment, out_trade_no: out_trade_no, state: state,
+           psp_transaction_id: payload["transaction_id"] || payload.dig("resource", "transaction_id"),
+           amount: (Payments::Money.from_smallest_unit(total, "CNY")&.amount if state == :succeeded),
+           currency: nil,
+           settled_at: notified_time(payload.dig("resource", "success_time") || payload["success_time"]),
+           notify: payload }]
       end
 
       # Routing probe: public-key work only. network: false reads cached
@@ -228,6 +295,21 @@ module Payments
 
       def definitive_api_rejection?(status:, payload:)
         [400, 401, 403, 404].include?(status) && payload.is_a?(Hash) && NONEXECUTION_CODES.include?(payload["code"])
+      end
+
+      # Domestic refund notifications carry amount.refund in fen and omit the
+      # currency, which is always CNY.
+      def refund_event(payload)
+        res = payload["resource"] || {}
+        status = res["refund_status"]
+        return if res["out_refund_no"].blank? || !%w[SUCCESS ABNORMAL CLOSED].include?(status)
+
+        amount = res["amount"].is_a?(Hash) ? res["amount"] : {}
+        currency = amount["currency"].presence || "CNY"
+        { kind: :refund, success: status == "SUCCESS", out_refund_no: res["out_refund_no"],
+          psp_refund_id: res["refund_id"], settled_at: notified_time(res["success_time"]), notify: payload,
+          assertion: { out_trade_no: res["out_trade_no"], psp_transaction_id: res["transaction_id"], currency: currency,
+                       amount: notified_refund_amount(amount["refund"], currency, minor_units: true) } }
       end
 
       def verify_platform_signature!(headers, body, network: true)

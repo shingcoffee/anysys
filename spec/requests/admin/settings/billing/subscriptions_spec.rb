@@ -233,11 +233,12 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
     it "returns the workspace at the billing settings root" do
       get admin_settings_billing_path(customer.id)
       expect(response).to have_http_status(:ok)
-      expect(Nokogiri::HTML(response.body).at_css("[data-billing-tabs] a[aria-current='page']")["href"])
-        .to eq(admin_settings_billing_subscription_path(customer.id))
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("[data-billing-tabs]")).to be_nil
+      expect(document.at_css("a[href='#{admin_settings_billing_subscription_path(customer.id)}']")).to be_present
     end
 
-    it "isolates tab badges to the signed-in customer's open invoices and pending methods" do
+    it "renders the signed-in customer's billing workspace without in-page billing tabs" do
       other = create(:customer)
       foreign_subscription = create(:billing_subscription, customer: other)
       2.times { create(:billing_invoice, :open, customer: other, subscription: foreign_subscription) }
@@ -248,8 +249,8 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
       get admin_settings_billing_path(customer.id)
       expect(response).to have_http_status(:ok)
       document = Nokogiri::HTML(response.body)
-      expect(document.at_css('[data-tab-count="invoices"]').text).to eq("1")
-      expect(document.at_css('[data-tab-count="payment_methods"]').text).to eq("1")
+      expect(document.at_css("[data-billing-tabs]")).to be_nil
+      expect(document.at_css("[data-tab-count]")).to be_nil
     end
 
     it "blocks a tenant admin from another customer's billing settings root" do
@@ -280,7 +281,7 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
         document = Nokogiri::HTML(response.body)
         expect(document.at_css('[data-controller="billing-disclosure"]')).to be_nil
         expect(document.at_css("#compare-plans [data-plan-code]")).to be_present
-        settings = document.at_css("[aria-labelledby='subscription-settings-heading']")
+        settings = document.at_css("#subscription-settings")
         expect(settings.at_css('#subscription-coupon input[name="coupon_redemption[coupon_code]"]')).to be_present
         expect(settings.at_css("#manage-subscription").text).to include(I18n.t("comp_billing.plan_comparison.cancel_subscription"))
       end
@@ -316,7 +317,7 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
       sign_in owner
       get admin_settings_billing_path(owner.customer.id)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("data-billing-tabs")
+      expect(response.body).not_to include("data-billing-tabs")
     end
 
     it "lets the platform owner read another tenant's billing settings workspace" do
@@ -324,7 +325,7 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
       sign_in owner
       get admin_settings_billing_path(customer.id)
       expect(response).to have_http_status(:ok)
-      expect(Nokogiri::HTML(response.body).at_css("[data-billing-tabs]")).to be_present
+      expect(Nokogiri::HTML(response.body).at_css("[data-billing-tabs]")).to be_nil
     end
   end
 end

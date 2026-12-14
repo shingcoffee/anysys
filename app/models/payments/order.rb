@@ -19,7 +19,11 @@ module Payments
     # Billing invoices ("billing-inv-<id>") and recurring periods
     # ("sub-<id>-<date>") are collected server-side. Their references are
     # predictable, so no shopper-facing surface may open them.
-    SUBSCRIPTION_PERIOD_REF = /\Asub-\d+-\d{4}-\d{2}-\d{2}\z/
+    BILLING_INVOICE_REF_PREFIX = "billing-inv-"
+    SUBSCRIPTION_PERIOD_REF = /\Asub-(\d+)-\d{4}-\d{2}-\d{2}\z/
+
+    def self.billing_invoice_ref(invoice_id) = "#{BILLING_INVOICE_REF_PREFIX}#{invoice_id}"
+    def self.subscription_period_ref(subscription_id, date) = "sub-#{subscription_id}-#{date.to_date.iso8601}"
 
     has_many :payments, dependent: :destroy,
                         class_name: "Payments::Payment",
@@ -36,10 +40,13 @@ module Payments
     validates :status,       inclusion: { in: STATUSES }
     validates :customer_id,  presence: true
 
-    def internal_collection?
-      ref = external_ref.to_s
-      ref.start_with?(Payments::Payment::BILLING_ORDER_REF_PREFIX) || ref.match?(SUBSCRIPTION_PERIOD_REF)
-    end
+    def billing_invoice? = external_ref.to_s.start_with?(BILLING_INVOICE_REF_PREFIX)
+
+    def billing_invoice_id = (external_ref.delete_prefix(BILLING_INVOICE_REF_PREFIX) if billing_invoice?)
+
+    def subscription_id = external_ref.to_s[SUBSCRIPTION_PERIOD_REF, 1]&.to_i
+
+    def internal_collection? = billing_invoice? || subscription_id.present?
 
     # Idempotent + guarded transitions. A settled order (paid/…refund) is never
     # regressed by a later attempt: mark_paid! is a no-op once already settled,

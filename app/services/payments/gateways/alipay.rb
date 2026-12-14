@@ -52,7 +52,7 @@ module Payments
         def event_type(payload) = payload["trade_status"].presence || "notify"
       end
 
-      def charge(order:, payment:, flow:, openid: nil)
+      def charge(order:, payment:, flow:, openid: nil, **)
         method = flow_method(flow)
         biz = {
           out_trade_no: payment.out_trade_no,
@@ -73,26 +73,26 @@ module Payments
         { prepay_payload: prepay }
       end
 
-      def query(payment:, gateway: endpoint)
-        data = call_api("alipay.trade.query", { out_trade_no: payment.out_trade_no }, gateway: gateway)
+      def query(payment:)
+        data = call_api("alipay.trade.query", { out_trade_no: payment.out_trade_no }, gateway: collection_gateway(payment))
         currency = reported_currency(data["trans_currency"].presence || "CNY")
         { status: map_status(data["trade_status"]), psp_transaction_id: data["trade_no"], raw: data,
           currency: currency, amount: reported_amount(data["total_amount"], currency: currency),
           settled_at: reported_time(data["send_pay_date"], zone: Time.find_zone(TIMEZONE)) }
       end
 
-      def refund(payment:, refund:, gateway: endpoint)
+      def refund(payment:, refund:)
         data = call_api("alipay.trade.refund", {
           out_trade_no: payment.out_trade_no,
           out_request_no: refund.out_refund_no,
           refund_amount: Payments::Money.new(refund.amount, "cny").decimal_string,
           refund_reason: refund.reason
-        }, gateway: gateway)
+        }, gateway: collection_gateway(payment))
         { psp_refund_id: data["trade_no"], status: :succeeded, raw: data }
       end
 
-      def close(payment:, gateway: endpoint)
-        call_api("alipay.trade.close", { out_trade_no: payment.out_trade_no }, gateway: gateway)
+      def close(payment:)
+        call_api("alipay.trade.close", { out_trade_no: payment.out_trade_no }, gateway: collection_gateway(payment))
         { status: :closed }
       end
 
@@ -141,16 +141,14 @@ module Payments
         call_api("alipay.user.agreement.query", biz, gateway: endpoint(mode: mode))
       end
 
-      def billing_query(payment:)
-        query(payment: payment, gateway: endpoint(mode: payment.attempt_context.fetch("mode")))
-      end
-
-      def billing_refund(payment:, refund:)
-        refund(payment: payment, refund: refund, gateway: endpoint(mode: payment.attempt_context.fetch("mode")))
-      end
-
-      def billing_close(payment:)
-        close(payment: payment, gateway: endpoint(mode: payment.attempt_context.fetch("mode")))
+      def reported_capture(payload)
+        currency = reported_currency(payload["trans_currency"].presence || (payload.key?("total_amount") ? "CNY" : nil))
+        {
+          amount: reported_amount(payload["total_amount"], currency: currency),
+          currency: currency,
+          settled_at: reported_time(payload["send_pay_date"] || payload["gmt_payment"],
+                                    zone: Time.find_zone(TIMEZONE))
+        }
       end
 
       def charge_subscription(subscription:, payment:)
@@ -194,9 +192,32 @@ module Payments
         params
       end
 
+      TRADE_STATES = { "TRADE_SUCCESS" => :succeeded, "TRADE_FINISHED" => :succeeded, "TRADE_CLOSED" => :closed }.freeze
+
+      # Times are Beijing wall-clock strings without an offset; parsing them in
+      # the app zone would shift paid_at by eight hours.
+      def parse_webhook(payload)
+        return [] unless payload["out_trade_no"]
+
+        state = TRADE_STATES[payload["trade_status"]]
+        [{ kind: :payment, out_trade_no: payload["out_trade_no"], state: state, psp_transaction_id: payload["trade_no"],
+           amount: (Payments::Money.from_major(payload["total_amount"], "CNY")&.amount if state == :succeeded),
+           currency: nil,
+           settled_at: notified_time(payload["gmt_payment"] || payload["notify_time"], zone: Time.find_zone(TIMEZONE)),
+           notify: payload }]
+      end
+
       register!
 
       private
+
+      # Billing collections run on the platform account in the mode pinned at
+      # commit time, not the account's current mode.
+      def collection_gateway(payment)
+        return endpoint unless payment.attempt_context["operation"] == "billing_collection"
+
+        endpoint(mode: payment.attempt_context.fetch("mode"))
+      end
 
       # Enforced only when notify_time is present & parseable (real Alipay
       # notifications always carry it); absent/garbage times fall through so the

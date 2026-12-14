@@ -275,7 +275,8 @@ RSpec.describe Payments::Gateways::Stripe do
         .with { |req| captured = req; true }
         .to_return(status: 200, body: { id: "pi_1", client_secret: "secret", status: "requires_payment_method" }.to_json)
 
-      gw.charge(order: order, payment: payment, flow: :card, save_card: true)
+      gw.charge(order: order, payment: payment, flow: :card,
+                save_card: true)
       expect(captured.body).to include("setup_future_usage=off_session")
     end
 
@@ -289,7 +290,8 @@ RSpec.describe Payments::Gateways::Stripe do
         .with { |req| captured = req; true }
         .to_return(status: 200, body: { id: "pi_save", client_secret: "secret", status: "requires_payment_method" }.to_json)
 
-      res = gw.charge(order: order, payment: payment, flow: :card, save_card: true, user: user)
+      res = gw.charge(order: order, payment: payment, flow: :card,
+                      save_card: true, user: user)
       expect(res[:psp_customer_id]).to eq("cus_save")
       expect(captured.body).to include("customer=cus_save")
       expect(captured.body).to include("setup_future_usage=off_session")
@@ -318,9 +320,11 @@ RSpec.describe Payments::Gateways::Stripe do
         .with { |request| intents << request.body; true }
         .to_return(status: 200, body: { id: "pi_stable", client_secret: "secret", customer: "cus_stable" }.to_json)
 
-      first = gw.charge(order: order, payment: payment, flow: :card, save_card: true, user: user)
+      first = gw.charge(order: order, payment: payment, flow: :card,
+                        save_card: true, user: user)
       allow(user).to receive(:email).and_return("after@example.com")
-      second = described_class.new(account: account).charge(order: order, payment: payment, flow: :card, save_card: true, user: user)
+      second = described_class.new(account: account).charge(order: order, payment: payment, flow: :card,
+                        save_card: true, user: user)
 
       expect(customers.size).to eq(2)
       expect(customers.uniq.size).to eq(1)
@@ -338,7 +342,8 @@ RSpec.describe Payments::Gateways::Stripe do
         id: "pi_existing", client_secret: "existing_secret", customer: "cus_existing", setup_future_usage: "off_session"
       }.to_json)
 
-      result = gw.charge(order: order, payment: payment, flow: :card, save_card: false)
+      result = gw.charge(order: order, payment: payment, flow: :card,
+                        save_card: false)
 
       expect(result[:prepay_payload]).to include(client_secret: "existing_secret", psp_customer_id: "cus_existing", save_card: true)
       expect(a_request(:post, "https://api.stripe.com/v1/customers")).not_to have_been_made
@@ -351,7 +356,8 @@ RSpec.describe Payments::Gateways::Stripe do
         .with { |request| request.body.include?("customer=cus_persisted") && request.body.include?("setup_future_usage=off_session") }
         .to_return(status: 200, body: { id: "pi_retry", client_secret: "secret" }.to_json)
 
-      gw.charge(order: order, payment: payment, flow: :card, save_card: false)
+      gw.charge(order: order, payment: payment, flow: :card,
+                save_card: false)
 
       expect(a_request(:post, "https://api.stripe.com/v1/customers")).not_to have_been_made
     end
@@ -593,13 +599,24 @@ RSpec.describe Payments::Gateways::Stripe do
       expect(res[:status]).to eq(:failed)
     end
 
-    it "falls back to out_trade_no when psp_transaction_id is absent" do
-      pmt = instance_double(Payments::Payment, psp_transaction_id: nil, out_trade_no: "ch-fallback", prepay_payload: {})
-      stub_request(:get, "https://api.stripe.com/v1/payment_intents/ch-fallback")
-        .to_return(status: 200, body: { id: "pi_fb", status: "succeeded" }.to_json)
+    it "searches by out_trade_no metadata when both remote ids are absent" do
+      pmt = instance_double(Payments::Payment, psp_transaction_id: nil, out_trade_no: "ch-fallback",
+                            prepay_payload: {}, attempt_context: {})
+      stub_request(:get, %r{\Ahttps://api\.stripe\.com/v1/payment_intents/search\?})
+        .to_return(status: 200, body: { object: "search_result", data: [], has_more: false }.to_json)
 
-      res = gw.query(payment: pmt)
-      expect(res[:psp_transaction_id]).to eq("pi_fb")
+      expect(gw.query(payment: pmt)).to eq(status: :unknown)
+    end
+
+    it "searches a billing-collection payment even when a setup intent id is persisted" do
+      pmt = instance_double(Payments::Payment, psp_transaction_id: nil, out_trade_no: "ch-billing",
+                            prepay_payload: { "psp_payment_intent_id" => "pi_setup" },
+                            attempt_context: { "operation" => "billing_collection" })
+      stub_request(:get, %r{\Ahttps://api\.stripe\.com/v1/payment_intents/search\?})
+        .to_return(status: 200, body: { object: "search_result", data: [], has_more: false }.to_json)
+
+      expect(gw.query(payment: pmt)).to eq(status: :unknown)
+      expect(a_request(:get, "https://api.stripe.com/v1/payment_intents/pi_setup")).not_to have_been_made
     end
 
     it "returns the asserted JPY amount and the actual expanded Charge time, never intent creation time" do
@@ -632,7 +649,8 @@ RSpec.describe Payments::Gateways::Stripe do
 
     it "can query an SCA recovery intent whose id is only in the persisted payload" do
       pmt = instance_double(Payments::Payment, psp_transaction_id: nil, out_trade_no: "ct-sca",
-                            prepay_payload: { "psp_payment_intent_id" => "pi_recovery" })
+                            prepay_payload: { "psp_payment_intent_id" => "pi_recovery" },
+                            attempt_context: {})
       stub_request(:get, "https://api.stripe.com/v1/payment_intents/pi_recovery")
         .to_return(status: 200, body: { id: "pi_recovery", status: "requires_action" }.to_json)
       expect(gw.query(payment: pmt)[:status]).to eq(:requires_action)
@@ -761,6 +779,12 @@ RSpec.describe Payments::Gateways::Stripe do
       res = gw.close(payment: payment)
       expect(res).to eq({ status: :closed })
     end
+
+    it "is a no-op when the payment has no remote id" do
+      pmt = instance_double(Payments::Payment, psp_transaction_id: nil)
+      expect(gw.close(payment: pmt)).to eq({ status: :closed })
+      expect(a_request(:post, %r{/v1/payment_intents/.+/cancel})).not_to have_been_made
+    end
   end
 
   describe "#subscribe and #cancel_subscription" do
@@ -852,6 +876,22 @@ RSpec.describe Payments::Gateways::Stripe do
       signature = OpenSSL::HMAC.hexdigest("SHA256", "", "#{ts}.#{body}")
       expect { gw.verify_notification(headers: { "Stripe-Signature" => "t=#{ts},v1=#{signature}" }, body: body) }
         .to raise_error(Payments::Errors::CredentialsMissing)
+    end
+  end
+
+  describe "vendor policy" do
+    it "retains charge and refund idempotency keys for 23 hours" do
+      expect(described_class.idempotency_window).to eq(23.hours)
+      expect(described_class.refund_replay_window).to eq(23.hours)
+    end
+
+    it "extracts capture amount, currency and charge time from a PaymentIntent payload" do
+      settled = Time.utc(2026, 10, 10, 15, 30)
+      capture = described_class.reported_capture(
+        "amount_received" => 500, "currency" => "usd",
+        "latest_charge" => { "created" => settled.to_i }
+      )
+      expect(capture).to include(amount: BigDecimal("5.00"), currency: "USD", settled_at: settled)
     end
   end
 end

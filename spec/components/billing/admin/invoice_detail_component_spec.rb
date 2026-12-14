@@ -263,15 +263,15 @@ RSpec.describe Billing::Admin::InvoiceDetailComponent, type: :component do
       expect(page).not_to have_text("Tax")
     end
 
-    it "leads the customer document with the invoice total and a toned collection state" do
+    it "leads the customer document with the invoice total and a compact collection state" do
       allow(invoice).to receive(:status).and_return("open")
       render_detail(customer_settings: true, collection: { state: "requires_action", effective_mode: "gateway" })
       expect(page).to have_css("p.text-title", text: "¥94.44")
+      expect(page).not_to have_css("h2", text: "Invoice INV-12345678-001")
       within("[aria-labelledby='invoice-collection-heading']") do
-        expect(page).to have_css(".bg-warning-subtle svg")
         expect(page).to have_css("[role='status']", text: "Payment authentication required")
-        expect(page).to have_link("Payment methods", href: "/12345678/admin/settings/billing/payment_methods")
       end
+      expect(page).to have_link("Payment methods", href: "/12345678/admin/settings/billing/payment_methods")
     end
 
     it "localizes the customer document" do

@@ -66,86 +66,42 @@ module Payments
     def create
       provider = @resolved_provider = params[:provider].presence || default_provider
 
-      # No provider chosen and none eligible → render the empty-state checkout
-      # rather than charging with a nil provider (which would 500 downstream).
-      if provider.blank?
-        return render(Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
-                                                      default_provider: default_provider),
-                      status: :unprocessable_entity)
-      end
+      # No provider chosen and none eligible: render the empty-state checkout
+      # rather than charging with a nil provider.
+      return render_checkout if provider.blank?
 
       contract = Payments::Contracts::Charge.new(OpenStruct.new)
-      attrs = {
-        external_ref: @order.external_ref,
-        amount: @order.amount,
-        currency:     @order.currency,
-        subject:      @order.subject,
-        provider:     provider,
-        openid:       params[:openid]
-      }
-      valid = contract.validate(attrs)
+      valid = contract.validate(external_ref: @order.external_ref, amount: @order.amount, currency: @order.currency,
+                                subject: @order.subject, provider: provider, openid: params[:openid])
       provider_eligible = eligible_gateways.any? { |gateway| gateway.key.to_s == provider.to_s }
       contract.errors.add(:provider, :inclusion) unless provider_eligible
-
-      unless valid && provider_eligible
-        return render(Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
-                                                      default_provider: default_provider, errors: contract.errors),
-                      status: :unprocessable_entity)
-      end
-
-      if @order.status.in?(Payments::Order::SETTLED_STATUSES)
-        contract.errors.add(:base, I18n.t("comp_payments.flash.already_settled"))
-        return render(Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
-                                                      default_provider: default_provider, errors: contract.errors),
-                      status: :unprocessable_entity)
-      end
+      return render_checkout(errors: contract.errors) unless valid && provider_eligible
+      return render_checkout_error(contract, "comp_payments.flash.already_settled") if @order.status.in?(Payments::Order::SETTLED_STATUSES)
 
       begin
         result = Payments::Activities::Charge.call(
-          customer:      @customer,
-          order:         @order,
-          provider:      provider,
-          request:       request,
-          openid:        params[:openid],
-          save_card:     save_card_requested?,
-          user:          current_tenant_user,
-          handoff_token: handoff_token_for_charge
+          customer: @customer, order: @order, provider: provider, request: request, openid: params[:openid],
+          save_card: save_card_requested?, user: current_tenant_user, handoff_token: handoff_token_for_charge
         )
       rescue Payments::Errors::OrderSettled
-        contract.errors.add(:base, I18n.t("comp_payments.flash.already_settled"))
-        return render(Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
-                                                      default_provider: default_provider, errors: contract.errors),
-                      status: :unprocessable_entity)
+        return render_checkout_error(contract, "comp_payments.flash.already_settled")
       rescue Payments::Errors::OrderExpired
-        contract.errors.add(:base, I18n.t("comp_payments.flash.already_expired"))
-        return render(Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
-                                                      default_provider: default_provider, errors: contract.errors),
-                      status: :unprocessable_entity)
+        return render_checkout_error(contract, "comp_payments.flash.already_expired")
       rescue Payments::Errors::OrderInFlight
-        contract.errors.add(:base, I18n.t("comp_payments.flash.provider_switch_blocked"))
-        return render(Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
-                                                      default_provider: default_provider, errors: contract.errors),
-                      status: :unprocessable_entity)
+        return render_checkout_error(contract, "comp_payments.flash.provider_switch_blocked")
       rescue Payments::Errors::Error
-        contract.errors.add(:base, I18n.t("comp_payments.flash.charge_failed"))
-        return render(Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
-                                                      default_provider: default_provider, errors: contract.errors),
-                      status: :unprocessable_entity)
+        return render_checkout_error(contract, "comp_payments.flash.charge_failed")
       end
 
-      flow = result[:flow]
-
-      if flow == :card
+      payment = result[:payment]
+      if result[:flow] == :card
         render Payments::WidgetCheckoutComponent.new(
-          order:           @order,
-          payment:         result[:payment],
-          gateway:         Payments::Gateways.for(provider),
-          result_url:      payment_result_url(@customer.id, payment_id: result[:payment].out_trade_no),
-          status_url:      payment_status_url(@customer.id, id: result[:payment].out_trade_no)
+          order: @order, payment: payment, gateway: Payments::Gateways.for(provider),
+          result_url: payment_result_url(@customer.id, payment_id: payment.out_trade_no),
+          status_url: payment_status_url(@customer.id, id: payment.out_trade_no)
         )
       else
-        component_class = FLOW_COMPONENTS.fetch(flow)
-        render component_class.new(payment: result[:payment])
+        render FLOW_COMPONENTS.fetch(result[:flow]).new(payment: payment)
       end
     end
 
@@ -172,6 +128,17 @@ module Payments
     end
 
     private
+
+    def render_checkout(errors: nil)
+      render Payments::CheckoutComponent.new(order: @order, gateways: eligible_gateways,
+                                             default_provider: default_provider, errors: errors),
+             status: :unprocessable_entity
+    end
+
+    def render_checkout_error(contract, message_key)
+      contract.errors.add(:base, t(message_key))
+      render_checkout(errors: contract.errors)
+    end
 
     # The active payment handoff's per-invocation token, stamped onto the
     # Payment at charge time so completion can be bound to this exact invocation.
