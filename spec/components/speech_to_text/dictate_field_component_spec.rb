@@ -23,13 +23,11 @@ RSpec.describe SpeechToText::DictateFieldComponent, type: :component do
     allow(FeatureModules::Module).to receive(:enabled?)
       .with(key: "ai_assistant", customer_id: customer.id)
       .and_return(true)
-    transcribe_row = transcribe ? Object.new : nil
-    generation_row = generation ? Object.new : nil
     stub_const("AiAssistant::ProviderSettings", Class.new do
-      define_singleton_method(:active_for) do |job|
+      define_singleton_method(:configured_for?) do |job|
         case job.to_sym
-        when :transcribe then transcribe_row
-        when :generation then generation_row
+        when :transcribe then transcribe
+        when :generation then generation
         end
       end
     end)
@@ -63,23 +61,23 @@ RSpec.describe SpeechToText::DictateFieldComponent, type: :component do
       expect(component.render?).to be(false)
     end
 
-    it "is false when ProviderSettings does not respond to active_for" do
+    it "is false when ProviderSettings does not respond to configured_for?" do
       allow(component).to receive(:helpers).and_return(stub_view_helpers(current_user: user))
       allow(FeatureModules::Module).to receive(:enabled?).and_return(true)
       stub_const("AiAssistant::ProviderSettings", Class.new)
       expect(component.render?).to be(false)
     end
 
-    it "is false when ProviderSettings.active_for(:transcribe) is blank" do
+    it "is false when no transcribe provider is configured" do
       allow(component).to receive(:helpers).and_return(stub_view_helpers(current_user: user))
       allow(FeatureModules::Module).to receive(:enabled?).and_return(true)
       stub_const("AiAssistant::ProviderSettings", Class.new do
-        def self.active_for(_job) = nil
+        def self.configured_for?(_job) = false
       end)
       expect(component.render?).to be(false)
     end
 
-    it "is true when active_for(:transcribe) is present" do
+    it "is true when a transcribe provider is configured" do
       allow(component).to receive(:helpers).and_return(stub_view_helpers(current_user: user))
       enable_widget!(transcribe: true, generation: false)
       expect(component.render?).to be(true)

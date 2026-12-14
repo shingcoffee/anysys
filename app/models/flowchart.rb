@@ -46,7 +46,7 @@ class Flowchart < ApplicationRecord
   # Populate the virtual configuration from the current head content.
   def reload_definition_from_head!
     clear_pending_definition_hydration!
-    payload = resolved_current_version&.content&.payload
+    payload = resolved_current_payload
     if payload.present?
       self.configuration = payload
       remove_instance_variable(:@configuration_json) if instance_variable_defined?(:@configuration_json)

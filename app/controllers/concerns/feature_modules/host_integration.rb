@@ -37,8 +37,8 @@ module FeatureModules
     def run_feature_module_before_request
       return if current_customer_id.blank?
 
-      FeatureModules::Module.enabled_for_customer(current_customer_id).each do |fm|
-        fm.registration_class.before_request(self)
+      FeatureModules::Enablement.for(current_customer_id).enabled_keys.each do |key|
+        FeatureModules::Module.registration_class_for(key).before_request(self)
         return if performed?
       end
     end

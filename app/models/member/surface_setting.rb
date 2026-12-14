@@ -12,10 +12,12 @@ module Member
     self.table_name = "member_surface_settings"
 
     include JsonSerializable
+    include AppCacheExpiry
 
     belongs_to :customer
     json_attribute :config, default: {}
 
+    CACHE_KEY = "member_surface_settings"
     OMITTED = Object.new.freeze
     VISIBILITY_KEYS = %i[visible_column_keys visible_detail_row_keys visible_section_keys].freeze
 
@@ -30,6 +32,17 @@ module Member
     def self.for_customer_surface(customer_id:, surface_key:)
       scope = where(customer_id: customer_id, surface_key: surface_key.to_s)
       scope.first || scope.new
+    end
+
+    # Read-only overlay rows for +customer_id+, cached as raw column values.
+    # Writers load their row through for_customer_surface instead.
+    def self.cached_for_customer(customer_id)
+      rows = AppCache.customer(customer_id).fetch(CACHE_KEY) { where(customer_id: customer_id).map(&:attributes_before_type_cast) }
+      rows.map { |attributes| instantiate(attributes).tap(&:readonly!) }
+    end
+
+    def self.expire_customer(customer_id)
+      AppCache.customer(customer_id).expire(CACHE_KEY) if customer_id.present?
     end
 
     # ---- Overlay accessors. *_or returns the override or the supplied default
@@ -109,6 +122,10 @@ module Member
         end
       end
       self.config_json = next_config
+    end
+
+    def expire_app_cache
+      self.class.expire_customer(customer_id)
     end
 
     private

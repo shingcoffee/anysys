@@ -18,7 +18,7 @@ RSpec.describe PageShortcuts::Hosts do
     invalid = [nil, 1, "", "https://example.com", "example.com:443", "example.com:", "example.com/path",
                "*.example.com", "user@example.com", "example.com?x=1", "example.com#fragment",
                "bad_name.example", "example..com", "-bad.example", "example.com..", "exa%6dple.com"]
-    expect(Customer).not_to receive(:domain_owner_id)
+    expect(Customer).not_to receive(:routing_domain_owner_id)
     invalid.each do |host|
       expect(described_class.normalize(host)).to be_nil
       expect(described_class.customer_id(host)).to eq(81721200)
@@ -73,8 +73,38 @@ RSpec.describe PageShortcuts::Hosts do
     end
   end
 
+  it "routes from one cached domain map refreshed by every customer save", :app_cache do
+    customer.update!(domain: nil)
+    other_customer.update!(domain: nil)
+    allow(CustomDomains::CnameVerifier).to receive(:call).and_return(:verified)
+    customer.update!(domain: "example.com")
+
+    expect(described_class.customer_id("example.com")).to eq(customer.id)
+    expect(count_queries { [described_class.customer_id("example.com"), described_class.dedicated?("unmapped.example")] }).to eq(0)
+
+    customer.update!(domain: nil)
+    other_customer.update!(domain: "example.com")
+    expect(described_class.customer_id("example.com")).to eq(other_customer.id)
+
+    other_customer.soft_delete
+    expect(described_class.dedicated?("example.com")).to be(true)
+
+    other_customer.update_columns(domain: nil)
+    Customer.expire_domain_owners
+    expect(described_class.dedicated?("example.com")).to be(false)
+  end
+
+  it "keeps the uniqueness validation on the uncached lookup", :app_cache do
+    allow(CustomDomains::CnameVerifier).to receive(:call).and_return(:verified)
+    customer.update!(domain: "example.com")
+    described_class.customer_id("example.com")
+    customer.update_columns(domain: nil)
+
+    expect(other_customer.update(domain: "example.com")).to be(true)
+  end
+
   it "never rescues database failures into another tenant" do
-    allow(Customer).to receive(:domain_owner_id).and_raise(ActiveRecord::StatementInvalid)
+    allow(Customer).to receive(:routing_domain_owner_id).and_raise(ActiveRecord::StatementInvalid)
     expect { described_class.customer_id("example.com") }.to raise_error(ActiveRecord::StatementInvalid)
     expect { described_class.dedicated?("example.com") }.to raise_error(ActiveRecord::StatementInvalid)
   end
@@ -145,7 +175,7 @@ RSpec.describe PageShortcuts::Hosts do
   end
 
   it "does not access the table when drawing routes" do
-    expect(Customer).not_to receive(:domain_owner_id)
+    expect(Customer).not_to receive(:routing_domain_owner_id)
     Rails.application.reload_routes!
   end
 end

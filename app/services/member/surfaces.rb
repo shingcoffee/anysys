@@ -21,7 +21,7 @@ module Member
           klass.new(customer: customer).surfaces.map { |d| [klass.key.to_sym, d] }
         }
 
-        settings_by_key = SurfaceSetting.where(customer_id: customer.id)
+        settings_by_key = SurfaceSetting.cached_for_customer(customer.id)
                                         .index_by { |s| s.surface_key.to_sym }
 
         descriptors_with_source.map { |source_key, descriptor|

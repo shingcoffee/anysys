@@ -748,7 +748,8 @@ module PageSkeletons
     # Inserts missing keys only; concurrent syncs and owner edits are left
     # alone by the unique key index (ON CONFLICT DO NOTHING).
     def self.sync!
-      PageSkeleton.insert_all(ENTRIES.map(&:to_h), unique_by: :key)
+      inserted = PageSkeleton.insert_all(ENTRIES.map(&:to_h), unique_by: :key)
+      PageSkeleton.expire_styles if inserted.rows.any?
     end
   end
 end

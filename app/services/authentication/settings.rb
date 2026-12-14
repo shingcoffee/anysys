@@ -63,19 +63,14 @@ module Authentication
     end
 
     def config
-      @config ||= assignment&.configuration_json || {}
+      @config ||= assignment&.configuration || {}
     end
 
     def assignment
       return @assignment if defined?(@assignment)
       return @assignment = nil if @customer_id.blank?
 
-      fm = FeatureModules::Module.find_by(key: "authentication")
-      return @assignment = nil unless fm
-
-      @assignment = FeatureModules::CustomerAssignment.find_by(
-        customer_id: @customer_id, feature_module_id: fm.id
-      )
+      @assignment = FeatureModules::Enablement.for(@customer_id).assignment("authentication")
     end
 
     def bool(value, default:)

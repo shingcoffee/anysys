@@ -84,7 +84,7 @@ module CaptchaProtectable
 
   def captcha_required_for_request?(action)
     if PLATFORM_AUTH_ACTIONS.include?(action.to_sym) && current_customer_id.blank?
-      return Captcha::ProviderSettings.active.present?
+      return Captcha::ProviderSettings.active?
     end
 
     return false unless FeatureModules::Module.enabled?(key: "captcha", customer_id: current_customer_id)

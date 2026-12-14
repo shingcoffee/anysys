@@ -54,7 +54,7 @@ class MenuRegistry
     return [] if user.nil?
 
     available = if customer && user.admin_or_owner?
-      FeatureModules::Module.available_for_customer(customer.id).pluck(:key)
+      FeatureModules::Enablement.for(customer.id).available_keys
     else
       []
     end

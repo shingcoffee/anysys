@@ -181,6 +181,7 @@ RSpec.describe "Admin::Maintenance::Platform::Customers", type: :request do
 
     it "rejects another URL CID before hostname reads despite a forged platform query CID" do
       expect(Customer).not_to receive(:domain_owner_id)
+      expect(Customer).not_to receive(:routing_domain_owner_id)
       expect(ModuleEntriesResolver).not_to receive(:call)
 
       get admin_maintenance_platform_customers_path(acme.id),
@@ -211,6 +212,7 @@ RSpec.describe "Admin::Maintenance::Platform::Customers", type: :request do
 
     it "GET index returns JSON" do
       expect(Customer).not_to receive(:domain_owner_id)
+      expect(Customer).not_to receive(:routing_domain_owner_id)
       get admin_maintenance_platform_customers_path(platform_cid), as: :json
 
       expect(response).to have_http_status(:ok)

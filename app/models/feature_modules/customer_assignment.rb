@@ -6,6 +6,7 @@ module FeatureModules
 
     include TenantScoped
     include JsonSerializable
+    include AppCacheExpiry
 
     json_attribute :configuration, default: {}
 
@@ -33,6 +34,10 @@ module FeatureModules
         config = configuration_json || {}
         update!(configuration: config.merge(updates.stringify_keys).to_json)
       end
+    end
+
+    def expire_app_cache
+      FeatureModules::Enablement.expire_customer(customer_id)
     end
   end
 end

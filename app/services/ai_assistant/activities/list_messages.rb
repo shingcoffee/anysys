@@ -27,7 +27,7 @@ module AiAssistant
 
       def call
         return fail_result(403, [ I18n.t("ai_assistant.errors.module_disabled") ]) unless module_enabled?
-        return fail_result(403, [ I18n.t("ai_assistant.errors.unconfigured") ]) unless AiAssistant::ProviderSettings.active_for(:generation)
+        return fail_result(403, [ I18n.t("ai_assistant.errors.unconfigured") ]) unless AiAssistant::ProviderSettings.configured_for?(:generation)
 
         conversation = resolved_conversation
         messages = conversation ? recent_messages(conversation) : []

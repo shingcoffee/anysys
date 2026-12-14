@@ -144,8 +144,7 @@ module SpeechToText
     end
 
     def provider_configured?
-      AiAssistant::ProviderSettings.respond_to?(:active_for) &&
-        AiAssistant::ProviderSettings.active_for(:transcribe).present?
+      AiAssistant::ProviderSettings.configured_for?(:transcribe)
     rescue NameError
       false
     end

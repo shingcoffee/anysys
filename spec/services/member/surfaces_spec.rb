@@ -100,6 +100,23 @@ RSpec.describe Member::Surfaces do
       expect(eff.label).to eq("Renamed")
       expect(eff.position).to eq(7)
     end
+
+    it "serves cached read-only overrides per customer and refreshes them on save", :app_cache do
+      other = create(:customer)
+      setting = Member::SurfaceSetting.create!(customer: customer, surface_key: "test_widget", source_key: "test_src", position: 7)
+      label = ->(tenant) { described_class.fetch(:test_widget, customer: tenant).label }
+
+      expect([label.call(customer), label.call(other)]).to eq(%w[Widgets Widgets])
+      expect(count_queries { label.call(customer) }).to eq(0)
+      expect(Member::SurfaceSetting.cached_for_customer(customer.id)).to all(be_readonly)
+
+      setting.write_overlay(label: "Renamed")
+      setting.save!
+      expect([label.call(customer), label.call(other)]).to eq(%w[Renamed Widgets])
+
+      setting.destroy!
+      expect(label.call(customer)).to eq("Widgets")
+    end
   end
 
   describe ".fetch" do

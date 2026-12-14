@@ -44,7 +44,7 @@ module Admin
 
     def assistant_available?
       FeatureModules::Module.enabled?(key: "ai_assistant", customer_id: current_customer.id) &&
-        AiAssistant::ProviderSettings.active_for(:generation).present?
+        AiAssistant::ProviderSettings.configured_for?(:generation)
     end
   end
 end

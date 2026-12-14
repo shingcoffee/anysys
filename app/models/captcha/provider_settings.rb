@@ -12,10 +12,12 @@ module Captcha
   # of registering a Captcha::Providers::* subclass — no schema change.
   class ProviderSettings < ApplicationRecord
     include JsonSerializable
+    include AppCacheExpiry
 
     self.table_name = "captcha_provider_settings"
 
     FAIL_POLICIES = %w[open closed].freeze
+    ACTIVE_CACHE_KEY = "captcha_active"
 
     encrypts :access_key_secret
     json_attribute :config, default: {}
@@ -33,6 +35,12 @@ module Captcha
     def self.active
       row = where(enabled: true).first
       row if row&.configured?
+    end
+
+    # Whether .active would return a row, cached for the per-request gates that
+    # need only the yes/no. The row itself holds credentials and is not cached.
+    def self.active?
+      AppCache.platform.fetch(ACTIVE_CACHE_KEY) { active.present? }
     end
 
     # Fetch (or lazily create) the row for an explicit provider key. Used by the
@@ -97,6 +105,10 @@ module Captcha
 
     def write_config(hash)
       self.config_json = config_json.merge(hash.transform_keys(&:to_s))
+    end
+
+    def expire_app_cache
+      AppCache.platform.expire(ACTIVE_CACHE_KEY)
     end
   end
 end

@@ -3,6 +3,9 @@
 # Platform-wide visual style for public/member form pages. Archived rather
 # than destroyed so a domain or page that still names a key can fall through.
 class PageSkeleton < ApplicationRecord
+  include AppCacheExpiry
+
+  STYLES_CACHE_KEY = "page_skeleton_styles"
   KEY_FORMAT = /\A[a-z0-9]+(?:_[a-z0-9]+)*\z/
   CATEGORIES = %w[general landing mobile].freeze
   RESERVED_KEYS = %w[none domain auto].freeze
@@ -18,6 +21,17 @@ class PageSkeleton < ApplicationRecord
   scope :active, -> { where(archived: false).order(:position, :id) }
   scope :ordered, -> { order(:position, :id) }
 
+  # Style of the active skeleton named +key+, read from one cached map of
+  # every active skeleton so a missing or archived key costs no query.
+  def self.active_style(key)
+    styles = AppCache.platform.fetch(STYLES_CACHE_KEY) { active.to_h { |record| [record.key, record.style.to_h] } }
+    PageSkeletons::Style.new(**styles[key.to_s]) if styles.key?(key.to_s)
+  end
+
+  def self.expire_styles
+    AppCache.platform.expire(STYLES_CACHE_KEY)
+  end
+
   def display_name
     translated_copy("name", name)
   end
@@ -32,6 +46,10 @@ class PageSkeleton < ApplicationRecord
 
   def frame_key
     frame.presence || PageSkeletons::AUTO
+  end
+
+  def expire_app_cache
+    self.class.expire_styles
   end
 
   private

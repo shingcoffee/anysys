@@ -3,6 +3,9 @@
 class Customer < ApplicationRecord
   include SoftDeletable
   include RandomIdGeneratable
+  include AppCacheExpiry
+
+  DOMAIN_OWNERS_CACHE_KEY = "customer_domains"
 
   # ==========================================================================
   # Configuration
@@ -152,6 +155,23 @@ class Customer < ApplicationRecord
     return if normalized.blank?
 
     uncached { unscoped.where(domain: normalized).pick(:id) }
+  end
+
+  # Owner of a normalized custom +hostname+ when routing a request by its Host.
+  # Reads one cached map of every custom domain, so visitor-supplied hosts
+  # never add cache entries; validation keeps the uncached domain_owner_id.
+  def self.routing_domain_owner_id(hostname)
+    AppCache.platform.fetch(DOMAIN_OWNERS_CACHE_KEY) do
+      uncached { unscoped.where.not(domain: nil).pluck(:domain, :id).to_h }
+    end[hostname]
+  end
+
+  def self.expire_domain_owners
+    AppCache.platform.expire(DOMAIN_OWNERS_CACHE_KEY)
+  end
+
+  def expire_app_cache
+    self.class.expire_domain_owners
   end
 
   private

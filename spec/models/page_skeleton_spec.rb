@@ -50,4 +50,36 @@ RSpec.describe PageSkeleton, type: :model do
     expect(described_class.active).to eq([live])
     expect(described_class.ordered.map(&:key)).to eq(%w[old_style live_style])
   end
+
+  describe ".active_style", :app_cache do
+    it "serves active styles from one cached map, refreshed when a row is saved" do
+      live = create(:page_skeleton, key: "live_style", name: "Live", frame: "canvas", tokens: { "accent" => "rose" })
+      create(:page_skeleton, key: "old_style", archived: true)
+
+      expect(described_class.active_style("live_style")).to eq(live.style)
+      expect(count_queries { [described_class.active_style(:live_style), described_class.active_style("old_style"), described_class.active_style("missing")] })
+        .to eq(0)
+      expect(described_class.active_style("old_style")).to be_nil
+
+      live.update!(name: "Renamed")
+      expect(described_class.active_style("live_style").name).to eq("Renamed")
+
+      live.update!(archived: true)
+      expect(described_class.active_style("live_style")).to be_nil
+
+      create(:page_skeleton, key: "missing")
+      expect(described_class.active_style("missing")).to be_present
+    end
+
+    it "is refreshed by a seed sync that inserts styles, and left alone by one that does not" do
+      expect(described_class.active_style("glassmorphism")).to be_nil
+
+      PageSkeletons::Seeds.sync!
+      expect(described_class.active_style("glassmorphism")).to be_present
+
+      allow(described_class).to receive(:expire_styles).and_call_original
+      PageSkeletons::Seeds.sync!
+      expect(described_class).not_to have_received(:expire_styles)
+    end
+  end
 end

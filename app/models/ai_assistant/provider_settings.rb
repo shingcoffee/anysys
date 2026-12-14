@@ -12,10 +12,12 @@ module AiAssistant
   # AiAssistant::Providers::* subclass — no schema change.
   class ProviderSettings < ApplicationRecord
     include JsonSerializable
+    include AppCacheExpiry
 
     self.table_name = "ai_assistant_provider_settings"
 
     JOBS = [ :transcribe, :generation ].freeze
+    PROVIDER_CACHE_KEY = "ai_assistant_provider"
 
     encrypts :api_key
     json_attribute :config, default: {}
@@ -30,6 +32,19 @@ module AiAssistant
       column = job_column(job)
       row = where(column => true).first
       row if row&.configured?
+    end
+
+    # The provider key of .active_for(job), cached for the per-request checks
+    # that need only which vendor holds the job. The row itself holds the API
+    # key and is not cached. A key cached before its vendor was unregistered
+    # reads as unconfigured, as .active_for would.
+    def self.active_provider_for(job)
+      provider = AppCache.platform.fetch(PROVIDER_CACHE_KEY, job_column(job)) { active_for(job)&.provider }
+      provider if provider && AiAssistant::Providers.keys.include?(provider.to_sym)
+    end
+
+    def self.configured_for?(job)
+      active_provider_for(job).present?
     end
 
     # Fetch (or lazily create) the row for an explicit provider key. Used by the
@@ -92,6 +107,10 @@ module AiAssistant
 
     def write_config(hash)
       self.config_json = config_json.merge(hash.transform_keys(&:to_s))
+    end
+
+    def expire_app_cache
+      JOBS.each { |job| AppCache.platform.expire(PROVIDER_CACHE_KEY, self.class.job_column(job)) }
     end
   end
 end

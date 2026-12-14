@@ -26,6 +26,28 @@ RSpec.describe Captcha::ProviderSettings do
     end
   end
 
+  describe ".active?", :app_cache do
+    it "caches whether a provider is active and refreshes on activate and deactivate" do
+      settings = create(:captcha_provider_settings, enabled: false)
+      expect(described_class.active?).to be(false)
+      expect(count_queries { described_class.active? }).to eq(0)
+
+      settings.activate!
+      expect(described_class.active?).to be(true)
+
+      settings.deactivate!
+      expect(described_class.active?).to be(false)
+    end
+
+    it "refreshes when the active row loses its credentials" do
+      settings = create(:captcha_provider_settings, enabled: true)
+      expect(described_class.active?).to be(true)
+
+      settings.update!(access_key_secret: nil)
+      expect(described_class.active?).to be(false)
+    end
+  end
+
   describe ".for_provider" do
     it "creates the row on first access" do
       expect { described_class.for_provider("aliyun") }.to change(described_class, :count).from(0).to(1)

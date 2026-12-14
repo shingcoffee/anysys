@@ -77,6 +77,13 @@ module Customers
       if files.any?
         ActiveRecord.after_all_transactions_commit { PurgeFilesJob.perform_later(files) }
       end
+      ActiveRecord.after_all_transactions_commit do
+        @customer_ids.each do |customer_id|
+          FeatureModules::Enablement.expire_customer(customer_id)
+          Member::SurfaceSetting.expire_customer(customer_id)
+        end
+        Customer.expire_domain_owners
+      end
       Result.new(ok: true, customer_ids: @customer_ids, counts: counts, dependencies: report)
     rescue DependencyError, ActiveRecord::ActiveRecordError => error
       code = error.is_a?(DependencyError) ? :foreign_dependency : :purge_failed

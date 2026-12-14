@@ -15,8 +15,8 @@ module AiAssistant
       def accept = IMAGE_TYPES.join(",")
 
       def supported?
-        klass = AiAssistant::ProviderSettings.active_for(:generation)&.provider_class
-        klass.nil? || klass.supports_images?
+        provider = AiAssistant::ProviderSettings.active_provider_for(:generation)
+        provider.nil? || AiAssistant::Providers.for(provider).supports_images?
       end
 
       def present?(files)

@@ -11,6 +11,41 @@ RSpec.describe AiAssistant::ProviderSettings do
     end
   end
 
+  describe ".active_provider_for", :app_cache do
+    it "caches each job's provider key and refreshes on activation changes" do
+      settings = create(:ai_assistant_provider_settings, transcribe_active: false, generation_active: true)
+      expect(described_class.active_provider_for(:generation)).to eq("openai_whisper")
+      expect(described_class.configured_for?(:transcribe)).to be(false)
+      expect(count_queries { [described_class.active_provider_for(:generation), described_class.configured_for?(:transcribe)] }).to eq(0)
+
+      settings.activate_for!(:transcribe)
+      expect(described_class.configured_for?(:transcribe)).to be(true)
+
+      settings.deactivate_for!(:generation)
+      expect(described_class.active_provider_for(:generation)).to be_nil
+    end
+
+    it "refreshes when the active row loses its API key" do
+      settings = create(:ai_assistant_provider_settings)
+      expect(described_class.configured_for?(:generation)).to be(true)
+
+      settings.update!(api_key: nil)
+      expect(described_class.configured_for?(:generation)).to be(false)
+    end
+
+    it "reads a cached key whose vendor is no longer registered as unconfigured" do
+      AppCache.platform.fetch(described_class::PROVIDER_CACHE_KEY, described_class.job_column(:generation)) { "retired_vendor" }
+
+      expect(described_class.active_provider_for(:generation)).to be_nil
+      expect(described_class.configured_for?(:generation)).to be(false)
+      expect(AiAssistant::Assistant::Attachments.supported?).to be(true)
+    end
+
+    it "rejects an unknown job" do
+      expect { described_class.active_provider_for(:translate) }.to raise_error(ArgumentError, /unknown AI Assistant job/)
+    end
+  end
+
   describe ".active_for" do
     it "returns nil when no provider row exists" do
       expect(described_class.active_for(:transcribe)).to be_nil

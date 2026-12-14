@@ -34,6 +34,21 @@ RSpec.describe "Authentication::Registrations", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Create your account")
     end
+
+    it "reads the module switches from the cache once warm and sees a toggle at once", :app_cache do
+      set_signup(true)
+      get "/#{customer.id}/auth/sign_up"
+
+      module_queries = []
+      callback = ->(*, payload) { module_queries << payload[:sql] if payload[:sql].include?("feature_modules") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "/#{customer.id}/auth/sign_up" }
+      expect(response.body).to include("Create your account")
+      expect(module_queries).to be_empty
+
+      set_signup(false)
+      get "/#{customer.id}/auth/sign_up"
+      expect(response.body).to include("Sign-up is currently disabled")
+    end
   end
 
   describe "POST /:cid/auth" do

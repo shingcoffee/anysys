@@ -60,16 +60,15 @@ module PageSkeletons
     def resolve_style(presentation)
       return if presentation.page_skeleton == "none"
 
-      record = active_skeleton(presentation.page_skeleton) if presentation.page_skeleton.present?
-      record ||= active_skeleton(domain_skeleton_key)
-      record&.style
+      style = active_style(presentation.page_skeleton) if presentation.page_skeleton.present?
+      style || active_style(domain_skeleton_key)
     end
 
-    def active_skeleton(key)
+    def active_style(key)
       token = key.to_s
       return if token.blank? || token == "none" || token == "domain"
 
-      PageSkeleton.active.find_by(key: token)
+      PageSkeleton.active_style(token)
     end
 
     def domain_skeleton_key

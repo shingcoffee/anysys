@@ -168,7 +168,7 @@ class Entity < ApplicationRecord
   # set-current / reload).
   def reload_definition_from_head!
     clear_pending_definition_hydration!
-    payload = resolved_current_version&.content&.payload
+    payload = resolved_current_payload
     snap = payload.present? ? JSON.parse(payload) : {}
     self.icon                = snap.fetch("icon", "custom")
     self.color               = snap.fetch("color", "#6366f1")

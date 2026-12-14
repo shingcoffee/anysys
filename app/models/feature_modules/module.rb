@@ -5,6 +5,7 @@ module FeatureModules
     self.table_name = "feature_modules"
 
     include JsonSerializable
+    include AppCacheExpiry
 
     json_attribute :configuration_schema, default: {}
     json_attribute :extendable_models, default: []
@@ -57,7 +58,13 @@ module FeatureModules
     def self.enabled?(key:, customer_id:)
       return false if customer_id.blank?
 
-      enabled_for_customer(customer_id).exists?(key: key)
+      FeatureModules::Enablement.for(customer_id).enabled?(key)
+    end
+
+    def self.registration_class_for(key)
+      "FeatureModules::#{key.to_s.camelize}::Registration".constantize
+    rescue NameError
+      NullRegistration
     end
 
     # Route params address a module by key (see #to_param); accept a row id too
@@ -138,9 +145,11 @@ module FeatureModules
     end
 
     def registration_class
-      "FeatureModules::#{key.camelize}::Registration".constantize
-    rescue NameError
-      NullRegistration
+      self.class.registration_class_for(key)
+    end
+
+    def expire_app_cache
+      FeatureModules::Enablement.expire_catalog
     end
 
     module NullRegistration

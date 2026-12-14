@@ -81,7 +81,7 @@ module Captcha
       # No configured provider → Verify would return :disabled. Challenging
       # anyway bricks fail-closed surfaces (sign-in) and, if the interstitial
       # minted a Grant, would skip captcha after the vendor is turned on.
-      Captcha::ProviderSettings.active.nil?
+      !Captcha::ProviderSettings.active?
     end
 
     def challenge(request, rule)

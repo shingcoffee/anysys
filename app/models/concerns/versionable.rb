@@ -145,6 +145,18 @@ module Versionable
     customer_head_for(line_cid)&.current_version || published_version
   end
 
+  # The payload a definition hydrates from. The global head is read by id so a
+  # warm cache needs no version query (commit_version! gives global-line
+  # versions this record's owner); a preloaded head or a customer's line
+  # (override or shared default) resolves its version row first.
+  def resolved_current_payload(cid = Current.customer_id)
+    if current_version_id && override_customer_id(cid).nil? && !association(:current_version).loaded?
+      return versions_relation.klass.cached_payload(current_version_id, customer_id) { current_version&.content&.payload }
+    end
+
+    resolved_current_version(cid)&.payload
+  end
+
   # The global version a customer without an override follows (and an override
   # forks from). Flowchart narrows it to the launched version.
   def published_version

@@ -25,7 +25,7 @@ module PageShortcuts
 
     def customer_id(host = nil)
       hostname = normalize(host)
-      cid = Customer.domain_owner_id(hostname) if hostname
+      cid = Customer.routing_domain_owner_id(hostname) if hostname
       cid || Rails.application.config.x.page_shortcuts.default_customer_id
     end
 
@@ -33,7 +33,7 @@ module PageShortcuts
       hostname = normalize(host)
       return false unless hostname
 
-      Customer.domain_owner_id(hostname).present?
+      Customer.routing_domain_owner_id(hostname).present?
     end
 
     def prefix(customer_id:, host: nil)
