@@ -108,15 +108,35 @@ RSpec.describe AiAssistant::Activities::TestConnection do
     end
   end
 
-  describe "OpenAI WAV probe via health_check" do
+  describe "transcription-only WAV probe via health_check" do
+    let(:aliyun) do
+      create(:ai_assistant_provider_settings, provider: "aliyun", api_key: "AKS",
+             transcribe_active: false, generation_active: false,
+             config: { access_key_id: "AKID", app_key: "app-1" }.to_json)
+    end
+
     it "sends a silent WAV through #transcribe" do
-      expect_any_instance_of(AiAssistant::Providers::OpenaiWhisper)
+      expect_any_instance_of(AiAssistant::Providers::Aliyun)
         .to receive(:transcribe) do |**kwargs|
           expect(kwargs[:filename]).to eq("probe.wav")
           expect(kwargs[:content_type]).to eq("audio/wav")
           { outcome: :empty, text: nil, raw: {} }
         end
-      expect(described_class.call(settings: settings).status).to eq("ok")
+      expect(described_class.call(settings: aliyun).status).to eq("ok")
+    end
+  end
+
+  describe "chat-completion vendor probe" do
+    it "pings the chat model and stores the models the endpoint lists" do
+      deepseek = create(:ai_assistant_provider_settings, provider: "deepseek", api_key: "sk-deep",
+                        transcribe_active: false, generation_active: false)
+      allow(Llm).to receive(:complete).and_return(outcome: :success, text: "pong", raw: {})
+      allow(Llm).to receive(:list_models)
+        .and_return(outcome: :success, models: [ { "id" => "deepseek-chat", "display_name" => "deepseek-chat" } ])
+
+      expect(described_class.call(settings: deepseek).status).to eq("ok")
+      expect(deepseek.reload.config_value(:generation_models))
+        .to eq([ { "id" => "deepseek-chat", "display_name" => "deepseek-chat" } ])
     end
   end
 

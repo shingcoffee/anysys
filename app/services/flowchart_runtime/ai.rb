@@ -3,20 +3,17 @@
 require "json"
 
 module FlowchartRuntime
-  # Completions for the ai_inference step. Uses the platform generation
-  # provider (AiAssistant::ProviderSettings.active_for(:generation)) and Llm /
-  # ruby_llm — never an ad-hoc vendor URL or ENV key the platform does not
-  # configure.
+  # Completions for the ai_inference step, through the platform generation
+  # provider (AiAssistant::ProviderSettings.active_for(:generation)) — never
+  # an ad-hoc vendor URL or ENV key the platform does not configure. The step
+  # runs inside a page submit, so only a chat-completion vendor
+  # (AiAssistant::Providers::LlmChat) qualifies; an agent-run vendor such as
+  # Cursor takes minutes per call.
   module Ai
     class Error < StandardError; end
 
     OUTPUT_FORMATS = %w[text json structured].freeze
-    LLM_PROVIDERS = {
-      "openai_whisper" => :openai,
-      "deepseek" => :deepseek,
-      "qwen" => :qwen,
-      "aws_bedrock" => :bedrock
-    }.freeze
+    REQUEST_TIMEOUT = 60
 
     module_function
 
@@ -25,53 +22,27 @@ module FlowchartRuntime
                  json_repair: false, on_invalid_json: "fail")
       settings = AiAssistant::ProviderSettings.active_for(:generation)
       return Step.fail(ctx, :"ai_inference.not_configured") unless settings
-
-      llm_provider = LLM_PROVIDERS[settings.provider.to_s]
-      return Step.fail(ctx, :"ai_inference.unsupported_provider") unless llm_provider
+      return Step.fail(ctx, :"ai_inference.unsupported_provider") unless settings.provider_class <= AiAssistant::Providers::LlmChat
 
       prompt = Template.interpolate(ctx, prompt_template)
       system = system_prompt.to_s.strip.present? ? Template.interpolate(ctx, system_prompt) : nil
       format_name = OUTPUT_FORMATS.include?(output_format.to_s) ? output_format.to_s : "text"
-      json_mode = %w[json structured].include?(format_name)
 
       messages = []
       messages << { role: "system", content: system } if system.present?
       messages << { role: "user", content: prompt }
 
-      result = Llm.complete(
-        **llm_kwargs(settings, llm_provider).merge(
-          model: model_name(settings, model),
-          messages: messages,
-          json: json_mode,
-          temperature: temperature,
-          max_tokens: max_tokens
-        )
+      result = settings.provider_class.new(settings: settings).chat(
+        messages: messages,
+        json: format_name != "text",
+        model: model.to_s.strip.presence,
+        temperature: temperature,
+        max_tokens: max_tokens,
+        timeout: REQUEST_TIMEOUT
       )
       apply_result(ctx, result, format_name, json_repair: json_repair, on_invalid_json: on_invalid_json)
     rescue Template::Error => error
       raise Error, error.message
-    end
-
-    def llm_kwargs(settings, llm_provider)
-      kwargs = { provider: llm_provider, api_key: settings.api_key }
-      organization = settings.config_value(:organization).presence
-      kwargs[:organization] = organization if organization
-      if llm_provider == :bedrock
-        kwargs[:access_key_id] = settings.config_value(:access_key_id)
-        kwargs[:region] = settings.config_value(:region)
-      end
-      kwargs
-    end
-
-    def model_name(settings, override)
-      override.to_s.strip.presence ||
-        settings.config_value(:chat_model).presence ||
-        chat_model_default(settings)
-    end
-
-    def chat_model_default(settings)
-      field = Array(settings.provider_class.config_fields).find { |item| item[:name].to_s == "chat_model" }
-      field&.fetch(:default, nil).presence || "default"
     end
 
     def apply_result(ctx, result, output_format, json_repair:, on_invalid_json:)
@@ -115,7 +86,6 @@ module FlowchartRuntime
       stripped = stripped.sub(/[[:space:]]*```\z/, "")
       stripped.strip
     end
-    private_class_method :llm_kwargs, :model_name, :chat_model_default, :apply_result,
-                         :format_output, :parse_json_output, :repair_json
+    private_class_method :apply_result, :format_output, :parse_json_output, :repair_json
   end
 end

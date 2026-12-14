@@ -37,6 +37,7 @@ en:
         provider: "Provider"
         cursor_models_empty: "Save credentials first. Models load after Test connection."
         cursor_default: "Cursor default"
+        provider_default: "Provider default"
       role_assigned: "Assigned"
       role_unassigned: "Not assigned"
       status:

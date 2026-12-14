@@ -9,7 +9,7 @@ module Admin
         class SettingsComponent < ViewComponent::Base
           PARAM_KEY = "ai_assistant_provider_settings"
           CREDENTIAL_FIELD = /\A(access_key_id|api_key|secret|token|password)/i
-          CURSOR_KEY = "cursor"
+          MODEL_FIELD = "chat_model"
           JOBS = [
             { key: :transcribe, field_name: "model", assignee_param: :transcribe_assignee,
               support: :supports_transcribe? },
@@ -84,29 +84,15 @@ module Admin
             config_fields.reject { |field| credential_like_field?(field) }
           end
 
-          def cursor_provider?
-            settings.provider.to_s == CURSOR_KEY
-          end
-
+          # The models the vendor listed at its last Test connection; the
+          # chat model field suggests them but still takes any model id.
           def generation_models(row = settings)
             Array(row.config_value(:generation_models)).filter_map { |item| normalize_generation_model(item) }
           end
 
-          def cursor_chat_model_choices
-            models = generation_models
-            stored = stored_chat_model
-            ids = models.map { |model| model[:id] }
-            extra = stored.present? && ids.exclude?(stored) ? [ { id: stored, display_name: stored } ] : []
-            extra + models
-          end
+          def model_field?(field) = field[:name].to_s == MODEL_FIELD
 
-          def stored_chat_model
-            field_value(chat_model_field).to_s
-          end
-
-          def chat_model_field
-            config_fields.find { |field| field[:name].to_s == "chat_model" }
-          end
+          def model_suggestions_id = field_input_id("#{MODEL_FIELD}_suggestions")
 
           def jobs
             JOBS.map { |spec| job_view(spec) }
@@ -200,18 +186,14 @@ module Admin
             Array(errors).join(" · ")
           end
 
-          def cursor_models_empty_caption?(field)
-            cursor_provider? && field[:name].to_s == "chat_model" && generation_models.empty?
-          end
+          def option_field_display(field, row = settings)
+            value = field_value(field, row).to_s
+            if model_field?(field)
+              listed = generation_models(row).find { |model| model[:id] == value }
+              return listed[:display_name] if listed
+            end
 
-          def cursor_select?(field)
-            cursor_provider? && field[:name].to_s == "chat_model" && generation_models.any?
-          end
-
-          def option_field_display(field)
-            return generation_model_display(settings) if field[:name].to_s == "chat_model" && cursor_provider?
-
-            field_value(field).presence || I18n.t("common.labels.em_dash")
+            value.presence || I18n.t("common.labels.em_dash")
           end
 
           private
@@ -248,13 +230,7 @@ module Admin
 
           def assignee_model_value(row, field_name)
             field = assignee_field(row, field_name)
-            return if field.blank?
-
-            if field_name.to_s == "chat_model" && row.provider.to_s == CURSOR_KEY
-              return generation_model_display(row)
-            end
-
-            field_value(field, row).presence || I18n.t("common.labels.em_dash")
+            option_field_display(field, row) if field
           end
 
           def assignee_field(row, field_name)
@@ -263,14 +239,6 @@ module Admin
             Array(provider_class_for(row.provider).config_fields).find { |field| field[:name].to_s == field_name.to_s }
           rescue ArgumentError
             nil
-          end
-
-          def generation_model_display(row)
-            stored = field_value({ name: :chat_model }, row).to_s
-            match = generation_models(row).find { |model| model[:id] == stored }
-            return match[:display_name] if match && match[:display_name].present?
-
-            stored.presence || I18n.t("common.labels.em_dash")
           end
 
           def lookup_assignee_row(key)

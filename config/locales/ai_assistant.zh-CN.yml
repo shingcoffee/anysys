@@ -51,6 +51,13 @@ zh-CN:
           chat_model: "对话模型"
         credentials:
           api_key: "API 密钥"
+      openai_compatible:
+        name: "OpenAI 兼容接口"
+        fields:
+          base_url: "接口地址"
+          chat_model: "对话模型"
+        credentials:
+          api_key: "API 密钥"
     platform_settings:
       title: "AI 助手 — 平台设置"
       api_key: "API 密钥"

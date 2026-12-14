@@ -95,7 +95,8 @@ module AiAssistant
 
       def author
         messages = [{ role: "system", content: system_prompt }, { role: "user", content: instruction }]
-        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS, repair: method(:repair)) do |reply|
+        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS,
+                                  reply: "the whole corrected create_entity arguments JSON object") do |reply|
           problems = attempt(reply)
           problems.empty? ? :written : problems
         end
@@ -151,9 +152,9 @@ module AiAssistant
 
       def system_prompt
         definition = Operations.for("create_entity").tool_definition(operation_context)
-        AiAssistant::Assistant::Prompt::Document.read("subsystem_entities")
-                                               .gsub("{guide}") { AiAssistant::Assistant::Prompt::Document.read("entity_authoring") }
-                                               .gsub("{schema}") { JSON.pretty_generate(definition[:parameters]) }
+        AiAssistant::Assistant::Prompt::Document.fill("subsystem_entities",
+                                                      "{guide}" => AiAssistant::Assistant::Prompt::Document.read("entity_authoring"),
+                                                      "{schema}" => JSON.pretty_generate(definition[:parameters]))
       end
 
       def operation_context
@@ -177,11 +178,6 @@ module AiAssistant
       def rules
         list = Array(@build.brief.to_h["rules"]).map { |rule| "- #{rule}" }
         list.any? ? list.join("\n") : "- (none)"
-      end
-
-      def repair(problems)
-        "Fix these problems and reply with the whole corrected create_entity arguments JSON object only:\n" \
-          "#{problems.map { |problem| "- #{problem}" }.join("\n")}"
       end
 
       def failed(problems, user_errors: [])

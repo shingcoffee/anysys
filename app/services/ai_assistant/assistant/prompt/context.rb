@@ -180,10 +180,6 @@ module AiAssistant
           @pinned_artifact = Artifact.resolve(conversation, customer: customer, viewer: conversation.user)
         end
 
-        def latest_user_body
-          conversation.messages.where(role: "user").order(:id).last&.body
-        end
-
         def find_pending_operation_proposal
           message = conversation.messages.where(role: "assistant").with_pending_proposal.order(id: :desc).first
           proposal = message&.metadata_json&.[]("pending_confirmation")

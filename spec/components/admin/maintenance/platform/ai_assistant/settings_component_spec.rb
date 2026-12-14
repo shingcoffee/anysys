@@ -358,7 +358,7 @@ RSpec.describe Admin::Maintenance::Platform::AiAssistant::SettingsComponent, typ
       expect(page).to have_text("Configuration")
     end
 
-    it "renders a cached generation select on edit, including a stale stored id" do
+    it "suggests the listed models on edit while keeping a stored id that is no longer listed" do
       allow(settings).to receive(:config_value).with(:chat_model).and_return("stale-id")
       allow(settings).to receive(:config_value).with(:generation_models).and_return(
         [ { "id" => "composer", "display_name" => "Composer" } ]
@@ -371,20 +371,24 @@ RSpec.describe Admin::Maintenance::Platform::AiAssistant::SettingsComponent, typ
 
       expect(page).not_to have_text("Not supported")
       expect(page).not_to have_css("select[name='ai_assistant_provider_settings[generation_assignee]']")
-      expect(page).to have_css("select.input-field[name='ai_assistant_provider_settings[chat_model]']")
-      expect(page).to have_css("option[value='']", text: "Cursor default")
-      expect(page).to have_css("option[value='composer']", text: "Composer")
-      expect(page).to have_css("option[value='stale-id'][selected]")
+      input = page.find("input.input-field[name='ai_assistant_provider_settings[chat_model]']")
+      expect(input[:value]).to eq("stale-id")
+      expect(input[:list]).to eq("ai_assistant_provider_settings_chat_model_suggestions")
+      expect(input[:placeholder]).to eq("Provider default")
+      expect(page).to have_css("datalist#ai_assistant_provider_settings_chat_model_suggestions option[value='composer']",
+                               text: "Composer", visible: :all)
+      expect(page).not_to have_text("Save credentials first. Models load after Test connection.")
     end
 
-    it "omits the select when the Cursor model cache is empty" do
+    it "still takes a typed model id when no models are listed yet" do
       render_settings(build_component(
         mode: :edit_vendor, providers: providers,
         transcribe_key: "openai_whisper", generation_key: "cursor",
         transcribe_settings: whisper_row, generation_settings: settings
       ))
 
-      expect(page).not_to have_css("select[name='ai_assistant_provider_settings[chat_model]']")
+      expect(page).to have_css("input[name='ai_assistant_provider_settings[chat_model]']")
+      expect(page).not_to have_css("datalist", visible: :all)
       expect(page).to have_text("Save credentials first. Models load after Test connection.")
     end
   end

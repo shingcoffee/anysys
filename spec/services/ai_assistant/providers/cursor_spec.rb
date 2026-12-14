@@ -69,7 +69,7 @@ RSpec.describe AiAssistant::Providers::Cursor do
       ) do |_method, _url, **kwargs|
         body = kwargs[:body]
         expect(body[:prompt][:text]).to include("USER: Hello")
-        expect(body[:prompt][:text]).to end_with("\n#{described_class::REPLY_FORMAT}")
+        expect(body[:prompt][:text]).to end_with("\n#{described_class::JSON_REPLY_FORMAT}")
         expect(body[:model]).to eq({ id: "gpt-5" })
         expect(body).not_to have_key(:repos)
         http_response(status: 201, body: { agent: { id: "bc_1" }, run: { id: "run_1" } })
@@ -83,6 +83,19 @@ RSpec.describe AiAssistant::Providers::Cursor do
       result = adapter.chat(messages: messages)
       expect(result[:outcome]).to eq(:success)
       expect(result[:text]).to eq('{"intent":"chat"}')
+    end
+
+    it "runs the model the caller names instead of the configured one" do
+      allow(OutboundHttp).to receive(:request) do |method, _url, **kwargs|
+        if method == :post
+          expect(kwargs[:body][:model]).to eq({ id: "claude-4-opus" })
+          http_response(status: 201, body: { agent: { id: "bc_1" }, run: { id: "run_1" } })
+        else
+          http_response(status: 200, body: { status: "FINISHED", result: "ok" })
+        end
+      end
+
+      expect(adapter.chat(messages: messages, model: "claude-4-opus")[:outcome]).to eq(:success)
     end
 
     it "sends attached images as base64 prompt.images" do

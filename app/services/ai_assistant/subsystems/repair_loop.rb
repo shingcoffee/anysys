@@ -12,15 +12,15 @@ module AiAssistant
 
       def self.call(...) = new(...).call
 
-      # +messages+: the opening messages. +repair+: callable(problems) -> the user
-      # message asking for a fix. The block gets each parsed reply (a Hash) and
-      # returns its problems (an Array of strings), or the value to keep when the
-      # reply is usable.
-      def initialize(chat:, messages:, attempts:, repair:, &check)
+      # +messages+: the opening messages. +reply+: what the fixed reply is, as
+      # in "reply with <reply> only". The block gets each parsed reply (a Hash)
+      # and returns its problems (an Array of strings), or the value to keep
+      # when the reply is usable.
+      def initialize(chat:, messages:, attempts:, reply: "the whole corrected JSON object", &check)
         @chat = chat
         @messages = messages
         @attempts = attempts
-        @repair = repair
+        @reply = reply
         @check = check
       end
 
@@ -36,9 +36,15 @@ module AiAssistant
           return Outcome.new(verdict, []) unless verdict.is_a?(Array)
 
           problems = verdict
-          messages += [{ role: "assistant", content: text }, { role: "user", content: @repair.call(verdict) }]
+          messages += [{ role: "assistant", content: text }, { role: "user", content: repair(verdict) }]
         end
         Outcome.new(nil, problems)
+      end
+
+      private
+
+      def repair(problems)
+        "Fix these problems and reply with #{@reply} only:\n#{problems.map { |problem| "- #{problem}" }.join("\n")}"
       end
     end
   end

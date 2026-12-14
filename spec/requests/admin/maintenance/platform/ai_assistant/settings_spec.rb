@@ -59,7 +59,7 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
 
     it "is denied on update (own tenant path)" do
       patch settings_path(other_customer.id),
-            params: { ai_assistant_provider_settings: { transcribe_active: "1" } }
+            params: { ai_assistant_provider_settings: { transcribe_assignee: "openai_whisper" } }
       expect(response).to have_http_status(:redirect).or have_http_status(:forbidden)
     end
   end
@@ -73,7 +73,7 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
       sign_in platform_owner
     end
 
-    it "renders show including the Cursor provider tab" do
+    it "renders show with a tab for every registered vendor" do
       get settings_path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("ai_assistant.providers.openai_whisper.name"))
@@ -83,6 +83,28 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
       expect(response.body).to include(I18n.t("ai_assistant.providers.aws_bedrock.name"))
       expect(response.body).to include(I18n.t("ai_assistant.providers.deepseek.name"))
       expect(response.body).to include(I18n.t("ai_assistant.providers.qwen.name"))
+      expect(response.body).to include(I18n.t("ai_assistant.providers.openai_compatible.name"))
+      expect(response.body).not_to include("Anthropic")
+    end
+
+    it "suggests the listed models for any generation vendor while accepting any model id" do
+      AiAssistant::ProviderSettings.for_provider("deepseek").tap do |row|
+        row.write_config(generation_models: [ { "id" => "deepseek-reasoner", "display_name" => "DeepSeek Reasoner" } ])
+        row.save!
+      end
+
+      get "#{edit_path}?section=vendor&provider=deepseek"
+
+      expect(response.body).to include('list="ai_assistant_provider_settings_chat_model_suggestions"')
+      expect(response.body).to include('<option value="deepseek-reasoner">DeepSeek Reasoner</option>')
+    end
+
+    it "ignores the retired per-row job flags" do
+      patch "#{settings_path}?provider=deepseek", params: {
+        ai_assistant_provider_settings: { api_key: "sk-deep", generation_active: "1" }
+      }
+
+      expect(AiAssistant::ProviderSettings.find_by!(provider: "deepseek").generation_active).to eq(false)
     end
 
     it "renders jobs edit without credential inputs" do
@@ -106,7 +128,7 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
       stub_update
 
       patch settings_path, params: {
-        ai_assistant_provider_settings: { transcribe_active: "1", model: "whisper-1" }
+        ai_assistant_provider_settings: { model: "whisper-1" }
       }
 
       expect(response).to have_http_status(:redirect)
@@ -119,7 +141,7 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
 
       patch settings_path, params: {
         provider: "cursor",
-        ai_assistant_provider_settings: { generation_active: "1" }
+        ai_assistant_provider_settings: { generation_assignee: "cursor" }
       }
 
       expect(response).not_to have_http_status(:internal_server_error)
@@ -154,7 +176,7 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
                   model: AiAssistant::ProviderSettings.for_provider(AiAssistant::Providers.default_key))
 
       patch settings_path, params: {
-        ai_assistant_provider_settings: { transcribe_active: "1" }
+        ai_assistant_provider_settings: { api_key: "" }
       }
 
       expect(response).to have_http_status(:unprocessable_entity)
@@ -162,7 +184,7 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
 
     it "re-renders the submitted values without echoing or claiming an unsaved API key" do
       patch "#{settings_path}?provider=deepseek&section=vendor", params: {
-        ai_assistant_provider_settings: { api_key: "UNSAVED_KEY", chat_model: "submitted-model", transcribe_active: "1" }
+        ai_assistant_provider_settings: { api_key: "UNSAVED_KEY", chat_model: "submitted-model", transcribe_assignee: "deepseek" }
       }
 
       expect(response).to have_http_status(:unprocessable_entity)

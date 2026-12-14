@@ -20,9 +20,9 @@ RSpec.describe AiAssistant::Activities::UpdateProviderSettings do
   end
 
   it "updates non-secret fields and rotates the api_key on non-blank submission" do
-    res = update(api_key: "NEW_SECRET", model: "whisper-1", organization: "org-2", transcribe_active: "1")
+    res = update(api_key: "NEW_SECRET", model: "whisper-1", organization: "org-2")
     expect(res.success?).to eq(true)
-    expect(settings.reload).to have_attributes(api_key: "NEW_SECRET", transcribe_active: true)
+    expect(settings.reload).to have_attributes(api_key: "NEW_SECRET")
     expect(settings.config_value(:organization)).to eq("org-2")
   end
 
@@ -45,54 +45,29 @@ RSpec.describe AiAssistant::Activities::UpdateProviderSettings do
     expect(settings.reload.config_value(:chat_model)).to be_nil
   end
 
-  it "activates transcribe independently of generation" do
-    update(api_key: "K", transcribe_active: "1")
-    expect(settings.reload).to have_attributes(transcribe_active: true, generation_active: false)
-  end
-
-  it "activates generation independently of transcribe" do
-    update(api_key: "K", generation_active: "1")
-    expect(settings.reload).to have_attributes(transcribe_active: false, generation_active: true)
-  end
-
-  it "deactivates a job when that flag is submitted as false" do
-    settings.update!(transcribe_active: true, generation_active: true)
-    update(api_key: "K", transcribe_active: "0")
-    expect(settings.reload).to have_attributes(transcribe_active: false, generation_active: true)
-  end
-
-  it "leaves job flags unchanged when they are omitted" do
+  it "leaves job assignments unchanged on a credentials save" do
     settings.update!(transcribe_active: true, generation_active: false)
     update(api_key: "K")
     expect(settings.reload).to have_attributes(transcribe_active: true, generation_active: false)
   end
 
-  it "rejects assigning transcribe to a generation-only provider" do
-    res = update(provider: "cursor", api_key: "K", transcribe_active: "1")
-    expect(res.success?).to eq(false)
-    expect(res.errors).to include(I18n.t("ai_assistant.platform_settings.errors.transcribe_unsupported"))
-    row = AiAssistant::ProviderSettings.find_by(provider: "cursor")
-    expect(row.transcribe_active).to eq(false)
-  end
-
-  it "rejects assigning generation to a transcribe-only provider" do
-    res = update(provider: "aliyun", api_key: "K", access_key_id: "AKID", app_key: "app-1",
-                 generation_active: "1")
-    expect(res.success?).to eq(false)
-    expect(res.errors).to include(I18n.t("ai_assistant.platform_settings.errors.generation_unsupported"))
-    row = AiAssistant::ProviderSettings.find_by(provider: "aliyun")
-    expect(row.generation_active).to eq(false)
-  end
-
-  it "enqueues TestConnectionJob after a successful Cursor save" do
+  it "refreshes the model list after saving any generation vendor" do
+    deepseek = AiAssistant::ProviderSettings.for_provider("deepseek")
     expect {
-      update(provider: "cursor", api_key: "K", generation_active: "1")
-    }.to have_enqueued_job(AiAssistant::TestConnectionJob)
+      update(provider: "deepseek", api_key: "K")
+    }.to have_enqueued_job(AiAssistant::TestConnectionJob).with(deepseek.id)
   end
 
-  it "does not enqueue TestConnectionJob for a non-Cursor save" do
+  it "does not probe a transcription-only vendor after a save" do
     expect {
-      update(api_key: "K", transcribe_active: "1")
+      update(provider: "aliyun", api_key: "K", access_key_id: "AKID", app_key: "app-1")
+    }.not_to have_enqueued_job(AiAssistant::TestConnectionJob)
+  end
+
+  it "does not probe after a failed save" do
+    AiAssistant::ProviderSettings.delete_all
+    expect {
+      update(provider: "deepseek", api_key: "")
     }.not_to have_enqueued_job(AiAssistant::TestConnectionJob)
   end
 
@@ -112,6 +87,17 @@ RSpec.describe AiAssistant::Activities::UpdateProviderSettings do
     expect(aliyun.reload.transcribe_active).to eq(false)
     cursor = AiAssistant::ProviderSettings.find_by!(provider: "cursor")
     expect(cursor).to have_attributes(generation_active: true, transcribe_active: false)
+  end
+
+  it "moves a job from one vendor to another" do
+    settings.update!(generation_active: true)
+    create(:ai_assistant_provider_settings, provider: "deepseek", api_key: "sk-deep",
+                                            transcribe_active: false, generation_active: false)
+
+    expect(update(generation_assignee: "deepseek").success?).to eq(true)
+
+    expect(settings.reload.generation_active).to eq(false)
+    expect(AiAssistant::ProviderSettings.find_by!(provider: "deepseek").generation_active).to eq(true)
   end
 
   it "clears a job when the assignee select is blank" do
@@ -143,6 +129,22 @@ RSpec.describe AiAssistant::Activities::UpdateProviderSettings do
     expect(res.success?).to eq(false)
     expect(res.errors).to include(I18n.t("ai_assistant.platform_settings.errors.transcribe_unsupported"))
     expect(settings.reload.transcribe_active).to eq(false)
+  end
+
+  it "rejects generation_assignee pointing at a transcription-only provider" do
+    create(:ai_assistant_provider_settings, provider: "aliyun", api_key: "AKS",
+                                            transcribe_active: false, generation_active: false,
+                                            config: { access_key_id: "AKID", app_key: "app-1" }.to_json)
+    res = update(generation_assignee: "aliyun")
+    expect(res.success?).to eq(false)
+    expect(res.errors).to include(I18n.t("ai_assistant.platform_settings.errors.generation_unsupported"))
+    expect(AiAssistant::ProviderSettings.find_by!(provider: "aliyun").generation_active).to eq(false)
+  end
+
+  it "rejects an unknown assignee key" do
+    res = update(generation_assignee: "nope")
+    expect(res.success?).to eq(false)
+    expect(res.errors).to include(I18n.t("ai_assistant.platform_settings.errors.unknown_provider"))
   end
 
   it "does not persist a failed update" do

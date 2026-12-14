@@ -71,7 +71,7 @@ RSpec.describe AiAssistant::Providers::OpenaiWhisper do
 
     it "builds OpenAI::Client with the encrypted api_key, organization and an explicit read timeout" do
       expect(OpenAI::Client).to receive(:new).with(
-        { access_token: "sk-test", organization_id: "org-1", request_timeout: described_class::REQUEST_TIMEOUT }
+        { access_token: "sk-test", organization_id: "org-1", request_timeout: described_class::TRANSCRIBE_TIMEOUT }
       ).and_return(client)
       allow(audio_api).to receive(:transcribe).and_return({ "text" => "ok" })
       transcribe
@@ -194,6 +194,12 @@ RSpec.describe AiAssistant::Providers::OpenaiWhisper do
       expect(document.dig("arguments", "entities").first["name"]).to eq("FooBar")
     end
 
+    it "names the organization only to OpenAI" do
+      expect(Llm).to receive(:complete).with(hash_including(organization: "org-1"))
+                    .and_return({ outcome: :success, text: "hello", raw: {} })
+      adapter.chat(messages: [ { role: "user", content: "hi" } ])
+    end
+
     it "emits the final envelope after a tool result" do
       result = nil
       with_e2e_assistant_stub do
@@ -205,6 +211,31 @@ RSpec.describe AiAssistant::Providers::OpenaiWhisper do
       document = JSON.parse(result[:text])
       expect(document["intent"]).to eq("chat")
       expect(document["reply"]).to include("FooBar")
+    end
+  end
+
+  describe "#health_check" do
+    let(:listed) { [ { "id" => "gpt-4o-mini", "display_name" => "gpt-4o-mini" } ] }
+
+    it "probes Whisper with a silent WAV, then lists the chat models with the same key" do
+      expect(audio_api).to receive(:transcribe) do |parameters:|
+        expect(parameters[:model]).to eq("whisper-1")
+        { "text" => "" }
+      end
+      expect(Llm).not_to receive(:complete)
+      expect(Llm).to receive(:list_models).with(hash_including(provider: :openai, api_key: "sk-test", organization: "org-1"))
+                                          .and_return({ outcome: :success, models: listed })
+
+      expect(adapter.health_check).to include(outcome: :empty, models: listed)
+    end
+
+    it "reports a failed Whisper probe without listing models" do
+      error = Faraday::UnauthorizedError.new("bad key")
+      allow(error).to receive(:response_status).and_return(401)
+      allow(audio_api).to receive(:transcribe).and_raise(error)
+      expect(Llm).not_to receive(:list_models)
+
+      expect(adapter.health_check[:outcome]).to eq(:configuration_error)
     end
   end
 end

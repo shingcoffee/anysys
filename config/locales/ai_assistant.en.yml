@@ -51,6 +51,13 @@ en:
           chat_model: "Chat model"
         credentials:
           api_key: "API Key"
+      openai_compatible:
+        name: "OpenAI-compatible"
+        fields:
+          base_url: "Base URL"
+          chat_model: "Chat model"
+        credentials:
+          api_key: "API Key"
     platform_settings:
       title: "AI Assistant — Platform Settings"
       api_key: "API Key"

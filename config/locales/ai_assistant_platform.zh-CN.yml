@@ -37,6 +37,7 @@ zh-CN:
         provider: "提供商"
         cursor_models_empty: "请先保存凭据，测试连接后将加载模型。"
         cursor_default: "Cursor 默认"
+        provider_default: "提供商默认"
       role_assigned: "已指派"
       role_unassigned: "未指派"
       status:

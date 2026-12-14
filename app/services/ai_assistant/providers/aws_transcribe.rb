@@ -19,7 +19,7 @@ module AiAssistant
     # Dumping the buffer with no pace closes the HTTP/2 window; if that
     # still happens, one retry at 2×. No S3 and no batch poll.
     #
-    # Transcription only — #chat stays on Base (fail closed).
+    # Transcription only.
     class AwsTranscribe < Base
       DEFAULT_REGION     = "us-east-1"
       SAMPLE_RATE_HZ     = 16_000
@@ -69,12 +69,14 @@ module AiAssistant
         def configured?(settings)
           settings.api_key.present? && settings.config_value(:access_key_id).present?
         end
+
+        def supports_transcribe? = true
       end
 
       register!
 
       def transcribe(io:, filename:, content_type:, language: nil) # rubocop:disable Lint/UnusedMethodArgument
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
+        return unavailable unless self.class.configured?(settings)
 
         bytes = io.respond_to?(:read) ? io.read : io.to_s
         paced_transcribe(bytes, language)

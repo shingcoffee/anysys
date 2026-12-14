@@ -120,19 +120,18 @@ module AiAssistant
 
       def instruction
         values = Array(@need["values"]).map { |row| "- #{row["label"]}: #{row["value"]}" }
-        {
+        AiAssistant::Assistant::Prompt::Document.fill(
+          "subsystem_processing",
           "{name}" => name,
-          "{audience}" => @need["audience"].to_s,
-          "{page}" => @page.name.to_s,
-          "{entity}" => @need["entity"].to_s,
-          "{entity_id}" => @need["entity_id"].to_s,
-          "{purpose}" => @need["purpose"].to_s,
+          "{audience}" => @need["audience"],
+          "{page}" => @page.name,
+          "{entity}" => @need["entity"],
+          "{entity_id}" => @need["entity_id"],
+          "{purpose}" => @need["purpose"],
           "{values}" => values.any? ? values.join("\n") : "- (none)",
           "{answers}" => answers.presence || "- (none)",
           "{current}" => current
-        }.reduce(AiAssistant::Assistant::Prompt::Document.read("subsystem_processing")) do |text, (token, value)|
-          text.gsub(token) { value }
-        end
+        )
       end
 
       def current
@@ -141,8 +140,9 @@ module AiAssistant
         flowchart = { "id" => earlier.id, "name" => earlier.name, "description" => earlier.description.to_s,
                       "elements" => Array(earlier.elements).map { |element| element.except(*GEOMETRY) },
                       "connections" => Array(earlier.connections) }
-        text = AiAssistant::Assistant::Prompt::Document.read("subsystem_processing_rewrite")
-        "\n#{text.gsub('{name}') { earlier.name }.gsub('{flowchart}') { flowchart.to_json }.strip}\n"
+        text = AiAssistant::Assistant::Prompt::Document.fill("subsystem_processing_rewrite",
+                                                             "{name}" => earlier.name, "{flowchart}" => flowchart.to_json)
+        "\n#{text}\n"
       end
 
       def answers = AnswerHistory.text(@build)

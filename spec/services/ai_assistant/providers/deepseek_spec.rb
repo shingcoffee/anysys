@@ -20,4 +20,10 @@ RSpec.describe AiAssistant::Providers::Deepseek do
                   chat_model: "deepseek-chat",
                   api_key: "sk-deep",
                   supports_images: false
+
+  it "drops attached images before the request, since DeepSeek has no vision" do
+    expect(Llm).to receive(:complete).with(hash_including(messages: [ { role: "user", content: "see this" } ]))
+                  .and_return({ outcome: :success, text: "{}", raw: {} })
+    adapter.chat(messages: [ { role: "user", content: "see this", images: [ "blob" ] } ])
+  end
 end

@@ -4,21 +4,18 @@ require "ruby_llm"
 
 # Llm
 #
-# Single app-level entry point for chat/completions, backed by the ruby_llm
-# gem (per AGENTS.md: prefer a mature library, wrap it behind one thin
-# service). Whisper transcription stays on ruby-openai; Cursor Cloud Agents
-# stay on OutboundHttp.
+# Single app-level entry point for chat completions and model listing, backed
+# by the ruby_llm gem (per AGENTS.md: prefer a mature library, wrap it behind
+# one thin service). Any ruby_llm provider works; `api_base` points one at an
+# OpenAI-compatible or self-hosted endpoint.
 #
-# Callers never construct RubyLLM::Chat. Credentials are per-call via
-# RubyLLM.context (platform encrypted keys or flowchart ENV keys).
+# Callers never construct RubyLLM::Chat. Credentials are per call via
+# RubyLLM.context.
 class Llm
   DEFAULT_TIMEOUT = 60
   MAX_TOOL_CALLS = 8
   MAX_COMPLETIONS = MAX_TOOL_CALLS + 1
-  OLLAMA_API_BASE = "http://localhost:11434/v1"
-  QWEN_API_BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  PROVIDERS = %i[openai anthropic ollama bedrock deepseek qwen].freeze
-  VISION_PROVIDERS = %i[openai anthropic ollama bedrock qwen].freeze
+  KEYLESS_PROVIDERS = %i[ollama gpustack].freeze
 
   class ToolLimitExceeded < StandardError; end
   class CallBudgetExceeded < StandardError; end
@@ -44,33 +41,42 @@ class Llm
     RubyLLM::ContextLengthExceededError,
     RubyLLM::ConfigurationError,
     RubyLLM::ModelNotFoundError,
-    RubyLLM::InvalidRoleError
+    RubyLLM::InvalidRoleError,
+    RubyLLM::UnsupportedAttachmentError
   ].freeze
 
   def self.complete(**kwargs)
     new(**kwargs).complete
   end
 
+  # The models the endpoint lists, as [{ "id", "display_name" }] sorted by id.
+  def self.list_models(**credentials)
+    new(model: nil, messages: [], **credentials).list_models
+  end
+
+  # @param json [Boolean] asks for the API's JSON object mode. Only pass it to
+  #   an endpoint that supports `response_format`; it is ignored with tools.
   # @param on_chunk [#call, nil] receives each token as it arrives. Supplying
   #   it switches the request to server-sent streaming; the return value is
   #   unchanged either way, so a caller that cannot use partial text simply
   #   omits it.
-  def initialize(provider:, model:, messages:, api_key:, organization: nil, json: false,
-                 tools: nil, temperature: nil, max_tokens: nil, request_timeout: DEFAULT_TIMEOUT,
-                 access_key_id: nil, region: nil, on_chunk: nil,
+  def initialize(provider:, model:, messages:, api_key: nil, api_base: nil, organization: nil,
+                 access_key_id: nil, region: nil, json: false, tools: nil, temperature: nil,
+                 max_tokens: nil, request_timeout: DEFAULT_TIMEOUT, on_chunk: nil,
                  before_request: nil, before_tool_call: nil, call_budget: MAX_COMPLETIONS)
     @provider = provider.to_sym
     @model = model
     @messages = Array(messages)
     @api_key = api_key.to_s
-    @organization = organization
+    @api_base = api_base.presence
+    @organization = organization.presence
+    @access_key_id = access_key_id.to_s
+    @region = region.to_s
     @json = json
     @tools = Array(tools).compact
     @temperature = temperature
     @max_tokens = max_tokens
     @request_timeout = request_timeout
-    @access_key_id = access_key_id.to_s
-    @region = region.to_s
     @on_chunk = on_chunk
     @before_request = before_request
     @before_tool_call = before_tool_call
@@ -79,10 +85,8 @@ class Llm
   end
 
   def complete
-    return failure(:configuration_error, "unsupported provider") unless PROVIDERS.include?(@provider)
-    return failure(:configuration_error, "missing api_key") if @api_key.blank? && @provider != :ollama
-    return failure(:configuration_error, "missing access_key_id") if @provider == :bedrock && @access_key_id.blank?
-    return failure(:configuration_error, "missing region") if @provider == :bedrock && @region.blank?
+    error = configuration_problem
+    return failure(:configuration_error, error) if error
 
     message = run_chat
     text = extract_text(message)
@@ -91,7 +95,7 @@ class Llm
     else
       { outcome: :success, text: text, raw: raw_of(message) }
     end
-  rescue *CONFIGURATION_ERRORS, RubyLLM::UnsupportedAttachmentError => e
+  rescue *CONFIGURATION_ERRORS => e
     failure(:configuration_error, e.message)
   rescue ToolLimitExceeded => e
     failure(:unreachable, e.message)
@@ -101,11 +105,36 @@ class Llm
     failure(:unreachable, e.message)
   end
 
+  def list_models
+    error = configuration_problem
+    return failure(:configuration_error, error) if error
+
+    models = provider_class.new(context_config).list_models
+                           .map { |info| { "id" => info.id.to_s, "display_name" => (info.name.presence || info.id).to_s } }
+    { outcome: :success, models: models.uniq { |model| model["id"] }.sort_by { |model| model["id"] } }
+  rescue *CONFIGURATION_ERRORS => e
+    failure(:configuration_error, e.message)
+  rescue RubyLLM::Error, Faraday::Error => e
+    failure(:unreachable, e.message)
+  end
+
   private
+
+  def configuration_problem
+    return "unsupported provider" unless provider_class
+    return "missing access_key_id" if @provider == :bedrock && @access_key_id.blank?
+    return "missing region" if @provider == :bedrock && @region.blank?
+
+    "missing api_key" if @api_key.blank? && KEYLESS_PROVIDERS.exclude?(@provider)
+  end
+
+  def provider_class = RubyLLM::Provider.resolve(@provider)
+
+  def context_config = RubyLLM.context { |config| apply_provider_config(config) }.config
 
   def run_chat
     ctx = RubyLLM.context { |config| apply_provider_config(config) }
-    chat = ctx.chat(model: @model, provider: ruby_llm_provider, assume_model_exists: true)
+    chat = ctx.chat(model: @model, provider: @provider, assume_model_exists: true)
     seed(chat)
     apply_options(chat)
     chat.instance_variable_set(:@anysys_before_request, method(:reserve_request!))
@@ -128,31 +157,19 @@ class Llm
     Rails.logger.error("[llm] stream subscriber failed: #{e.class}: #{e.message}")
   end
 
+  # Every ruby_llm provider but Bedrock names its options `<provider>_api_key`
+  # and `<provider>_api_base`.
   def apply_provider_config(config)
     config.request_timeout = @request_timeout
-    case @provider
-    when :openai
-      config.openai_api_key = @api_key
-      config.openai_organization_id = @organization if @organization.present?
-    when :anthropic
-      config.anthropic_api_key = @api_key
-    when :ollama
-      config.ollama_api_base = OLLAMA_API_BASE
-      config.ollama_api_key = @api_key if @api_key.present?
-    when :bedrock
+    if @provider == :bedrock
       config.bedrock_api_key = @access_key_id
       config.bedrock_secret_key = @api_key
       config.bedrock_region = @region
-    when :deepseek
-      config.deepseek_api_key = @api_key
-    when :qwen
-      config.openai_api_key = @api_key
-      config.openai_api_base = QWEN_API_BASE
+    else
+      config.public_send(:"#{@provider}_api_key=", @api_key) if @api_key.present?
+      config.public_send(:"#{@provider}_api_base=", @api_base) if @api_base
     end
-  end
-
-  def ruby_llm_provider
-    @provider == :qwen ? :openai : @provider
+    config.openai_organization_id = @organization if @organization && @provider == :openai
   end
 
   def seed(chat)
@@ -172,7 +189,7 @@ class Llm
   def message_content(msg)
     text = (msg[:content] || msg["content"]).to_s
     images = Array(msg[:images] || msg["images"]).compact
-    return text unless images.any? && VISION_PROVIDERS.include?(@provider)
+    return text if images.empty?
 
     RubyLLM::Content.new(text, images)
   end

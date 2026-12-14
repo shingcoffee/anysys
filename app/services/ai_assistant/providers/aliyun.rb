@@ -12,7 +12,7 @@ module AiAssistant
     # Vendor::AliyunRpc, the one shared RPC v1.0 HMAC-SHA1 signer also used by
     # the Captcha and SMS Aliyun adapters (no maintained Ruby NLS SDK).
     #
-    # Transcription only — #chat stays on Base (fail closed).
+    # Transcription only.
     class Aliyun < Base
       TOKEN_HOST     = "https://nls-meta.cn-shanghai.aliyuncs.com/"
       TOKEN_VERSION  = "2019-02-28"
@@ -40,13 +40,15 @@ module AiAssistant
             settings.config_value(:access_key_id).present? &&
             settings.config_value(:app_key).present?
         end
+
+        def supports_transcribe? = true
       end
 
       register!
 
       def transcribe(io:, filename:, content_type:, language: nil) # rubocop:disable Lint/UnusedMethodArgument
         # Flash language is owned by the Aliyun project / appkey.
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
+        return unavailable unless self.class.configured?(settings)
 
         token_result = create_token
         return token_result unless token_result[:outcome] == :success

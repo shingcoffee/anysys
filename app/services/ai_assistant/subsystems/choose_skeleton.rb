@@ -23,7 +23,7 @@ module AiAssistant
 
         messages = [{ role: "system", content: AiAssistant::Assistant::Prompt::Document.read("subsystem_skeleton") },
                     { role: "user", content: instruction }]
-        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS, repair: method(:repair)) { |reply| review(reply) }
+        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS, reply: "the corrected JSON object") { |reply| review(reply) }
         outcome.value || unchosen(outcome.problems)
       end
 
@@ -46,10 +46,6 @@ module AiAssistant
       end
 
       def line(row) = "- #{row.key} | #{row.category} | #{row.name}: #{row.description.to_s.squish}"
-
-      def repair(problems)
-        "Fix these problems and reply with the corrected JSON object only:\n#{problems.map { |problem| "- #{problem}" }.join("\n")}"
-      end
 
       def unchosen(problems)
         Rails.logger.warn("#{Build::LOG_TAG} build=#{@build.id} page skeleton not chosen: #{problems.join(' | ')}")

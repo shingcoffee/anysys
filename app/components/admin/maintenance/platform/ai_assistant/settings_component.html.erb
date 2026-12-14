@@ -206,47 +206,41 @@
             ) do %>
           <ul class="divide-y divide-border-subtle">
             <% option_config_fields.each do |field| %>
-              <% if edit_vendor? && cursor_select?(field) %>
+              <% if edit_vendor? %>
                 <li class="px-4 sm:px-6 py-4 grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start sm:gap-6">
                   <label class="form-label mb-0" for="<%= field_input_id(field[:name]) %>"><%= field_label(field) %></label>
-                  <div class="w-full max-w-xl">
-                    <select id="<%= field_input_id(field[:name]) %>"
-                            name="<%= param_key %>[<%= field[:name] %>]"
-                            class="input-field">
-                      <option value=""><%= t("ai_assistant.platform_settings.jobs.cursor_default") %></option>
-                      <% cursor_chat_model_choices.each do |model| %>
-                        <option value="<%= model[:id] %>" <%= "selected" if model[:id] == stored_chat_model %>>
-                          <%= model[:display_name] %>
-                        </option>
+                  <div class="flex w-full max-w-xl flex-col gap-1">
+                    <% if model_field?(field) %>
+                      <input type="text"
+                             id="<%= field_input_id(field[:name]) %>"
+                             name="<%= param_key %>[<%= field[:name] %>]"
+                             value="<%= field_value(field) %>"
+                             list="<%= model_suggestions_id %>"
+                             placeholder="<%= t("ai_assistant.platform_settings.jobs.provider_default") %>"
+                             autocomplete="off"
+                             class="input-field">
+                      <% if generation_models.any? %>
+                        <datalist id="<%= model_suggestions_id %>">
+                          <% generation_models.each do |model| %>
+                            <option value="<%= model[:id] %>"><%= model[:display_name] %></option>
+                          <% end %>
+                        </datalist>
+                      <% else %>
+                        <p class="text-caption"><%= t("ai_assistant.platform_settings.jobs.cursor_models_empty") %></p>
                       <% end %>
-                    </select>
-                  </div>
-                </li>
-              <% elsif edit_vendor? && cursor_models_empty_caption?(field) %>
-                <li class="px-4 sm:px-6 py-4 flex flex-col gap-1">
-                  <span class="text-body text-text-primary font-medium"><%= field_label(field) %></span>
-                  <p class="text-caption"><%= t("ai_assistant.platform_settings.jobs.cursor_models_empty") %></p>
-                </li>
-              <% elsif edit_vendor? %>
-                <li class="px-4 sm:px-6 py-4 grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start sm:gap-6">
-                  <label class="form-label mb-0" for="<%= field_input_id(field[:name]) %>"><%= field_label(field) %></label>
-                  <div class="w-full max-w-xl">
-                    <input type="text"
-                           id="<%= field_input_id(field[:name]) %>"
-                           name="<%= param_key %>[<%= field[:name] %>]"
-                           value="<%= field_value(field) %>"
-                           class="input-field">
+                    <% else %>
+                      <input type="text"
+                             id="<%= field_input_id(field[:name]) %>"
+                             name="<%= param_key %>[<%= field[:name] %>]"
+                             value="<%= field_value(field) %>"
+                             class="input-field">
+                    <% end %>
                   </div>
                 </li>
               <% else %>
                 <li class="px-4 sm:px-6 py-3 grid grid-cols-1 gap-1 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-baseline sm:gap-6">
                   <span class="text-body text-text-primary font-medium"><%= field_label(field) %></span>
-                  <span class="text-body-sm text-text-secondary break-all">
-                    <%= option_field_display(field) %>
-                    <% if cursor_models_empty_caption?(field) %>
-                      <p class="text-caption"><%= t("ai_assistant.platform_settings.jobs.cursor_models_empty") %></p>
-                    <% end %>
-                  </span>
+                  <span class="text-body-sm text-text-secondary break-all"><%= option_field_display(field) %></span>
                 </li>
               <% end %>
             <% end %>

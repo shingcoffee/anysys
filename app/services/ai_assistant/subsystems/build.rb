@@ -4,7 +4,8 @@ module AiAssistant
   module Subsystems
     # Runs a sub-system build from its stored stage:
     # - domain: reuses the brief's business area, or creates it with the page
-    #   skeleton that best fits the brief (ChooseSkeleton);
+    #   skeleton that best fits the brief (ChooseSkeleton), designing the
+    #   flows meanwhile;
     # - journeys: the model designs the business flows from the brief
     #   (AuthorFlows), and may ask the admin once;
     # - review: the platform owner approves the flows, or says what to
@@ -23,9 +24,10 @@ module AiAssistant
       LOG_TAG = "[ai_assistant.subsystem_build]"
       STAGES = AiAssistant::SubsystemBuild::STAGES
       NEED_BUDGET = 4
-      # Each thread holds a database connection while it queries; the pool in
+      # A need spends nearly all its time waiting on the vendor. Each thread
+      # holds a database connection while it queries; the pool in
       # config/database.yml leaves room for them.
-      PARALLEL_NEEDS = 3
+      PARALLEL_NEEDS = 6
       DONE = %w[created skipped failed].freeze
       RETRY_WAITS = [15.seconds, 1.minute, 3.minutes].freeze
 
@@ -75,10 +77,26 @@ module AiAssistant
         nil
       end
 
-      # The skeleton is chosen before taking the lock, so by the time it is
-      # held the domain may exist and the skeleton may have been archived.
+      # Choosing the skeleton and designing the flows are independent model
+      # calls, so they run together; run_journeys takes the flows, or raises
+      # the vendor error they ended in. The skeleton is chosen before taking
+      # the lock, so by the time it is held the domain may exist and the
+      # skeleton may have been archived.
       def create_domain
-        skeleton = ChooseSkeleton.call(build: @build, chat: chat(ChooseSkeleton::ATTEMPTS))
+        skeleton = nil
+        load_shared_records
+        Fanout.call(%i[skeleton flows], threads: 2) do |task|
+          if task == :skeleton
+            skeleton = ChooseSkeleton.call(build: @build, chat: chat(ChooseSkeleton::ATTEMPTS))
+          else
+            @designed_flows = begin
+              design_flows
+            rescue ModelCall::Unavailable, ModelCall::Rejected => e
+              e
+            end
+          end
+          true
+        end
         customer.with_lock do
           EntityDomain.find_by_name(customer.id, brief.domain_name) || save_domain(skeleton)
         end
@@ -96,7 +114,9 @@ module AiAssistant
       def run_journeys
         return if @results["flows"].is_a?(Hash)
 
-        result = AuthorFlows.call(build: @build, chat: chat(AuthorFlows::ATTEMPTS), may_ask: @results["flows_asked"] != true)
+        result = @designed_flows || design_flows
+        raise result if result.is_a?(Exception)
+
         case result.status
         when :flows then @results["flows"] = result.flows
         when :questions
@@ -105,6 +125,8 @@ module AiAssistant
         else stop!("flows_failed", errors: owner_view? ? result.errors : [])
         end
       end
+
+      def design_flows = AuthorFlows.call(build: @build, chat: chat(AuthorFlows::ATTEMPTS), may_ask: @results["flows_asked"] != true)
 
       def run_review
         review = @results["review"] ||= {}
@@ -211,7 +233,7 @@ module AiAssistant
         pause!(questions)
       end
 
-      # Loaded before the needs' threads start, so they only read them.
+      # Loaded before any Fanout threads start, so they only read them.
       def load_shared_records
         [conversation.customer, conversation.user, customer, @build.user]
       end

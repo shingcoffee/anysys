@@ -18,19 +18,16 @@ module AiAssistant
         OutboundHttp::TransportError
       ].freeze
 
-      attr_reader :tool_session, :calls
+      attr_reader :calls
 
       def initialize(settings:, conversation:, tool_session: nil, budget: AiAssistant::Limits::MAX_VENDOR_CALLS,
                      write_guard: nil)
         @settings = settings
         @conversation = conversation
+        @tool_session = tool_session
         @budget = budget
         @calls = 0
         @write_guard = write_guard
-        @tool_session = tool_session || AiAssistant::Assistant::Tools::Session.new(
-          customer: conversation.customer,
-          viewer: conversation.user
-        )
       end
 
       # @param on_chunk [#call, nil] live token sink. Ignored unless the vendor
@@ -70,6 +67,10 @@ module AiAssistant
       end
 
       private
+
+      def tool_session
+        @tool_session ||= Tools::Session.new(customer: @conversation.customer, viewer: @conversation.user)
+      end
 
       def check_generation!
         @write_guard&.check!

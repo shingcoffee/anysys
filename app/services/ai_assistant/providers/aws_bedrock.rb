@@ -13,16 +13,19 @@ module AiAssistant
   module Providers
     # AWS Bedrock Converse. Transcription sends the clip as an audio content
     # block (Nova understands wav/mp3/ogg/aac/flac/mp4; other containers are
-    # ffmpeg'd to wav). Generation goes through Llm / RubyLLM :bedrock.
+    # ffmpeg'd to wav). Generation goes through Llm / RubyLLM :bedrock; the
+    # Converse API has no JSON response mode.
     # Controllers and Puma request threads must never construct this client,
     # except the platform-owner "Test connection" probe (#health_check), which
     # runs live.
     class AwsBedrock < Base
+      include LlmChat
+
       DEFAULT_REGION = "us-east-1"
       DEFAULT_MODEL = "amazon.nova-lite-v1:0"
       DEFAULT_CHAT_MODEL = "amazon.nova-lite-v1:0"
       OPEN_TIMEOUT = 5
-      REQUEST_TIMEOUT = 60
+      CLIENT_TIMEOUT = 60
       SAMPLE_RATE_HZ = 16_000
       RETRYABLE_CLIENT_STATUS = 429
       TRANSCRIBE_PROMPT =
@@ -53,15 +56,15 @@ module AiAssistant
           settings.api_key.present? && settings.config_value(:access_key_id).present?
         end
 
-        def supports_generation? = true
-        def supports_native_tools? = true
-        def supports_streaming?  = true
+        def supports_transcribe? = true
+        def native_json?         = false
+        def default_chat_model   = DEFAULT_CHAT_MODEL
       end
 
       register!
 
       def transcribe(io:, filename:, content_type:, language: nil)
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
+        return unavailable unless self.class.configured?(settings)
 
         bytes, format = audio_payload(io, filename, content_type)
         response = runtime_client.converse(converse_params(bytes, format, language))
@@ -85,34 +88,15 @@ module AiAssistant
         { outcome: :configuration_error, text: nil, raw: { "error" => e.message } }
       end
 
-      def chat(messages:, tools: nil, on_chunk: nil, before_request: nil, before_tool_call: nil)
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
-        return AiAssistant::ScriptedCompletion.call(messages: messages) if AiAssistant::ScriptedCompletion.enabled?
-
-        native = Array(tools).compact
-        Llm.complete(
-          provider: :bedrock,
-          model: settings.config_value(:chat_model, DEFAULT_CHAT_MODEL).presence || DEFAULT_CHAT_MODEL,
-          messages: messages,
-          api_key: settings.api_key,
-          access_key_id: settings.config_value(:access_key_id),
-          region: settings.config_value(:region, DEFAULT_REGION).presence || DEFAULT_REGION,
-          json: native.empty?,
-          tools: native.presence,
-          request_timeout: REQUEST_TIMEOUT,
-          on_chunk: on_chunk, before_request: before_request, before_tool_call: before_tool_call
-        )
-      end
-
       # Nova Lite/Pro v1 reject Converse `audio` blocks (Sonic / Nova 2 Omni
       # only). A silent-WAV #transcribe therefore always 4xx's on the default
       # model, which Test connection would misread as bad credentials. Ping
       # with text instead — same keys, modality the chat model accepts.
       def health_check
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
+        return unavailable unless self.class.configured?(settings)
 
         response = runtime_client.converse(health_converse_params)
-        { outcome: :success, text: nil, raw: raw_of(response) }
+        { outcome: :success, text: nil, raw: raw_of(response), models: listed_models }
       rescue Timeout::Error => e
         { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
       rescue Aws::Errors::MissingCredentialsError => e
@@ -125,13 +109,19 @@ module AiAssistant
 
       private
 
+      def llm_options
+        { provider: :bedrock, api_key: settings.api_key, access_key_id: settings.config_value(:access_key_id), region: region }
+      end
+
+      def region = settings.config_value(:region, DEFAULT_REGION).presence || DEFAULT_REGION
+
       def runtime_client
         @runtime_client ||= Aws::BedrockRuntime::Client.new(
           access_key_id: settings.config_value(:access_key_id).to_s,
           secret_access_key: settings.api_key.to_s,
-          region: settings.config_value(:region, DEFAULT_REGION).presence || DEFAULT_REGION,
+          region: region,
           http_open_timeout: OPEN_TIMEOUT,
-          http_read_timeout: REQUEST_TIMEOUT
+          http_read_timeout: CLIENT_TIMEOUT
         )
       end
 
@@ -146,7 +136,7 @@ module AiAssistant
       end
 
       def transcode_wav(bytes)
-        Timeout.timeout(REQUEST_TIMEOUT) do
+        Timeout.timeout(CLIENT_TIMEOUT) do
           Open3.popen3(*FFMPEG_WAV) do |stdin, stdout, stderr, wait_thr|
             stdin.binmode
             stdout.binmode

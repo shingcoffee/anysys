@@ -125,15 +125,29 @@ RSpec.describe AiAssistant::Subsystems::Build do
     let!(:bold) { create(:page_skeleton, key: "bold_blocks", name: "Bold blocks", description: "Best for launches.") }
 
     def skeleton_json(key) = { page_skeleton: key }.to_json
+    def choosing_skeleton?(messages) = messages.first[:content].include?("You choose the page skeleton")
+
+    # The skeleton is chosen while the flows are designed, so its replies are
+    # handed out by prompt rather than by call order.
+    def run(build, *replies, skeleton: [])
+      calls = []
+      chat = lambda do |messages, **|
+        calls << messages
+        reply = (choosing_skeleton?(messages) ? skeleton : replies).shift
+        reply.is_a?(Hash) && reply.key?(:outcome) ? reply : { outcome: :success, text: reply, raw: {} }
+      end
+      described_class.call(build: build.reload, chat: chat)
+      calls
+    end
 
     it "creates the domain with the skeleton the model picks, renders its pages with it and reports it" do
       build = start
 
-      calls = run(build, skeleton_json("bold_blocks"), flows_json, entities_json, apply(log_step))
+      calls = run(build, flows_json, entities_json, apply(log_step), skeleton: [skeleton_json("bold_blocks")])
 
       expect(build.reload.status).to eq("finished")
-      expect(calls.first.first[:content]).to include("You choose the page skeleton")
-      expect(calls.second.first[:content]).to include("You design the business flows")
+      expect(calls.map { |messages| messages.first[:content] }).to include(a_string_including("You choose the page skeleton"),
+                                                                          a_string_including("You design the business flows"))
       expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to eq("bold_blocks")
       booking_page = page(build.results.dig("journeys", "record_booking", "pages", "booking"))
       expect(Current.set(customer: customer) { PageSkeletons::Resolver.call(page: booking_page) }.style.key).to eq("bold_blocks")
@@ -155,7 +169,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
     it "creates the domain without a skeleton when the model never names a listed one" do
       build = start
 
-      run(build, skeleton_json("glassy"), "not json", flows_json, entities_json, apply(log_step))
+      run(build, flows_json, entities_json, apply(log_step), skeleton: [skeleton_json("glassy"), "not json"])
 
       expect(build.reload.status).to eq("finished")
       expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to be_nil
@@ -165,13 +179,44 @@ RSpec.describe AiAssistant::Subsystems::Build do
     def choosing(build, meanwhile:)
       replies = [flows_json, entities_json]
       chat = lambda do |messages, **|
-        if messages.first[:content].include?("You choose the page skeleton")
+        if choosing_skeleton?(messages)
           meanwhile.call
           next { outcome: :success, text: skeleton_json("bold_blocks"), raw: {} }
         end
         { outcome: :success, text: replies.shift || apply(log_step), raw: {} }
       end
       described_class.call(build: build.reload, chat: chat)
+    end
+
+    it "designs the flows while it chooses the skeleton" do
+      build = start
+      designing = Concurrent::Event.new
+      replies = [flows_json, entities_json]
+      chat = lambda do |messages, **|
+        if choosing_skeleton?(messages)
+          raise "the flows were not designed meanwhile" unless designing.wait(5)
+
+          next { outcome: :success, text: skeleton_json("bold_blocks"), raw: {} }
+        end
+        designing.set
+        { outcome: :success, text: replies.shift || apply(log_step), raw: {} }
+      end
+
+      described_class.call(build: build.reload, chat: chat)
+
+      expect(build.reload.status).to eq("finished")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to eq("bold_blocks")
+    end
+
+    it "creates the domain, then retries the flows later, when only the flows can't be reached" do
+      build = start
+      clear_enqueued_jobs
+
+      expect { run(build, { outcome: :unreachable }, skeleton: [skeleton_json("calm_clinic")]) }
+        .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id)
+
+      expect(build.reload).to have_attributes(status: "running", stage: "journeys")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to eq("calm_clinic")
     end
 
     it "reuses a same-name domain created while the skeleton was being chosen" do
@@ -198,11 +243,12 @@ RSpec.describe AiAssistant::Subsystems::Build do
       build = start
       clear_enqueued_jobs
 
-      expect { run(build, { outcome: :unreachable }) }.to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id)
+      expect { run(build, flows_json, skeleton: [{ outcome: :unreachable }]) }
+        .to have_enqueued_job(AiAssistant::SubsystemBuildJob).with(build.id)
       expect(build.reload).to have_attributes(status: "running", stage: "domain")
       expect(EntityDomain.find_by_name(customer.id, "Venue Bookings")).to be_nil
 
-      run(build, skeleton_json("calm_clinic"), flows_json, entities_json, apply(log_step))
+      run(build, flows_json, entities_json, apply(log_step), skeleton: [skeleton_json("calm_clinic")])
 
       expect(build.reload.status).to eq("finished")
       expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to eq("calm_clinic")
@@ -579,7 +625,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
 
     described_class.call(build: build.reload, chat: chat)
 
-    expect(build.reload).to have_attributes(status: "cancelled", stage: "journeys")
+    expect(build.reload).to have_attributes(status: "cancelled", stage: "domain")
     expect(build_messages).to be_empty
   end
 
@@ -595,7 +641,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
     described_class.call(build: build.reload, chat: chat)
 
     expect(calls).to eq(1)
-    expect(build.reload).to have_attributes(status: "cancelled", stage: "journeys")
+    expect(build.reload).to have_attributes(status: "cancelled", stage: "domain")
     expect(build_messages).to be_empty
   end
 

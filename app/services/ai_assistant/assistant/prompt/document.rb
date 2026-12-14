@@ -23,6 +23,12 @@ module AiAssistant
             cache[name.to_s] ||= load(name.to_s)
           end
 
+          # The document with each `{token}` placeholder replaced, in order.
+          # @param tokens [Hash{String => #to_s}] e.g. { "{schema}" => json }
+          def fill(name, tokens)
+            tokens.reduce(read(name)) { |text, (token, value)| text.gsub(token) { value.to_s } }
+          end
+
           def reset!
             @cache = nil
           end

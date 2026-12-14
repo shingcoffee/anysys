@@ -5,9 +5,10 @@ module AiAssistant
     # Platform-owner health probe for a provider's credentials. The "Test
     # connection" button runs it live on the request (no queue) so the owner
     # sees the outcome immediately; TestConnectionJob also runs it after a
-    # Cursor save to refresh the model list. Delegates to the adapter's
-    # #health_check — Whisper-family vendors send a silent WAV; Cursor lists
-    # models — and classifies the response:
+    # generation vendor is saved, to refresh its model list. Delegates to the
+    # adapter's #health_check — transcription vendors send a silent WAV,
+    # generation vendors ping the chat model and list models — and classifies
+    # the response:
     #
     #   reached vendor, transcribed or empty (:success/:empty) -> credentials OK
     #   4xx credential/request error (:configuration_error)    -> bad credentials
@@ -15,9 +16,8 @@ module AiAssistant
     #
     # Writes the result to last_health_check_* so the settings card reflects it,
     # and returns the vendor's own error text as Result#message so the caller
-    # can report it verbatim. Cursor returns listed models on the result; this
-    # activity writes them with update_columns so a full save! cannot clobber a
-    # concurrent edit.
+    # can report it verbatim. Listed models are written with update_columns so
+    # a full save! cannot clobber a concurrent edit.
     class TestConnection
       MESSAGE_LIMIT = 500
 

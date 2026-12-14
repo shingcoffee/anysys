@@ -9,10 +9,11 @@ require_relative "../providers"
 
 module AiAssistant
   module Providers
-    # Cursor Cloud Agents via OutboundHttp. Generation only — #transcribe
-    # fail-closes. #chat runs from jobs and must never run on a Puma request
-    # thread; #health_check is a single bounded GET that the platform-owner
-    # "Test connection" button runs live.
+    # Cursor Cloud Agents via OutboundHttp. Generation only. Every call starts
+    # an agent run and polls it, so a call takes far longer than a chat
+    # completion; it runs from jobs and must never run on a Puma request
+    # thread. #health_check is a single bounded GET that the platform-owner
+    # "Test connection" button runs live, and lists the account's models.
     class Cursor < Base
       AGENTS_URL = "https://api.cursor.com/v1/agents"
       MODELS_URL = "https://api.cursor.com/v1/models"
@@ -27,16 +28,6 @@ module AiAssistant
       RETRYABLE_CLIENT_STATUS = 429
       RUN_TERMINAL_STATUSES = %w[FINISHED ERROR CANCELLED EXPIRED].freeze
       MAX_PROMPT_IMAGES = 5
-      # Cloud Agents have no JSON response mode, so the prompt carries the
-      # output contract the other vendors enforce natively. Long single-line
-      # replies tend to end with one bracket too many; indentation keeps the
-      # nesting depth visible.
-      REPLY_FORMAT = <<~TEXT.strip
-        Reply with one JSON object and nothing else: no code fence and no text before or after it.
-        Indent it with two spaces and put each key on its own line, so every closing } or ] sits at
-        the indentation of the line that opened it. The reply ends with the } that closes the
-        top-level object; nothing follows it.
-      TEXT
 
       class << self
         def key                  = "cursor"
@@ -52,32 +43,13 @@ module AiAssistant
           settings.api_key.present?
         end
 
-        def supports_transcribe? = false
         def supports_generation? = true
       end
 
       register!
 
-      def transcribe(io:, filename:, content_type:, language: nil) # rubocop:disable Lint/UnusedMethodArgument
-        { outcome: :configuration_error, text: nil, raw: nil }
-      end
-
-      # Cloud Agents are a create-then-poll API with no token stream, so
-      # `on_chunk` is accepted and ignored (supports_streaming? stays false).
-      def chat(messages:, tools: nil, on_chunk: nil) # rubocop:disable Lint/UnusedMethodArgument
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
-        return AiAssistant::ScriptedCompletion.call(messages: messages) if AiAssistant::ScriptedCompletion.enabled?
-
-        created = create_agent(messages)
-        return created unless created[:outcome] == :success
-
-        poll_run(created[:text], created[:run_id])
-      rescue OutboundHttp::TransportError, Faraday::Error => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
-      end
-
       def health_check
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
+        return unavailable unless self.class.configured?(settings)
 
         res = cursor_request(:get, MODELS_URL, read_timeout: HEALTH_READ_TIMEOUT)
         mapped = map_status(res.status, parse_json(res.body))
@@ -92,13 +64,23 @@ module AiAssistant
 
       private
 
-      def create_agent(messages)
+      # Cloud Agents are a create-then-poll API with no token stream, tool
+      # calls or JSON mode: the prompt carries the tools and the JSON contract.
+      def complete(messages:, model: nil, **)
+        created = create_agent(messages, model.presence || chat_model)
+        return created unless created[:outcome] == :success
+
+        poll_run(created[:text], created[:run_id])
+      rescue OutboundHttp::TransportError, Faraday::Error => e
+        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+      end
+
+      def create_agent(messages, model)
         prompt = { text: flatten_messages(messages) }
         images = prompt_images(messages)
         prompt[:images] = images if images.any?
         body = { prompt: prompt }
-        chat_model = settings.config_value(:chat_model).to_s.strip
-        body[:model] = { id: chat_model } if chat_model.present?
+        body[:model] = { id: model.strip } if model.present?
 
         res = cursor_request(:post, AGENTS_URL, body: body, read_timeout: CHAT_READ_TIMEOUT)
         mapped = map_status(res.status, parse_json(res.body))
@@ -142,7 +124,7 @@ module AiAssistant
           content = (msg[:content] || msg["content"]).to_s
           "#{role}: #{content}"
         end
-        lines << REPLY_FORMAT
+        lines << JSON_REPLY_FORMAT
         lines.join("\n")
       end
 

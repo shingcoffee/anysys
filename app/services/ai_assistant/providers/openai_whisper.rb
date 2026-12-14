@@ -9,11 +9,13 @@ require_relative "../providers"
 
 module AiAssistant
   module Providers
-    # OpenAI Whisper via the ruby-openai gem. All Whisper HTTP stays in this
-    # file — controllers and Puma request threads must never construct
+    # OpenAI: Whisper transcription via the ruby-openai gem, chat via Llm.
+    # Controllers and Puma request threads must never construct
     # OpenAI::Client, except the platform-owner "Test connection" probe
     # (#health_check), which runs live.
     class OpenaiWhisper < Base
+      include LlmChat
+
       DEFAULT_MODEL = "whisper-1"
       DEFAULT_CHAT_MODEL = "gpt-4o-mini"
 
@@ -22,8 +24,8 @@ module AiAssistant
       # hold a Solid Queue worker for two minutes, with no connect timeout at
       # all. Both are pinned explicitly here, in line with the open/read
       # timeouts the Aliyun provider sets.
-      OPEN_TIMEOUT    = 5
-      REQUEST_TIMEOUT = 60
+      OPEN_TIMEOUT = 5
+      TRANSCRIBE_TIMEOUT = 60
 
       # A 429 is transient; every other 4xx is this app's request or credentials.
       RETRYABLE_CLIENT_STATUS = 429
@@ -44,16 +46,15 @@ module AiAssistant
           settings.api_key.present?
         end
 
-        def supports_generation? = true
-        def supports_native_tools? = true
-        def supports_streaming?  = true
+        def supports_transcribe? = true
+        def default_chat_model   = DEFAULT_CHAT_MODEL
       end
 
       register!
       default!
 
       def transcribe(io:, filename:, content_type:, language: nil)
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
+        return unavailable unless self.class.configured?(settings)
 
         parameters = {
           model: settings.config_value(:model, DEFAULT_MODEL).presence || DEFAULT_MODEL,
@@ -73,28 +74,23 @@ module AiAssistant
         map_faraday(e)
       end
 
-      def chat(messages:, tools: nil, on_chunk: nil, before_request: nil, before_tool_call: nil)
-        return { outcome: :configuration_error, text: nil, raw: nil } unless self.class.configured?(settings)
-        return AiAssistant::ScriptedCompletion.call(messages: messages) if AiAssistant::ScriptedCompletion.enabled?
+      # The silent-WAV probe proves the Whisper model as well as the key; the
+      # listed models then fill the chat model suggestions.
+      def health_check
+        result = transcribe_probe
+        return result unless %i[success empty].include?(result[:outcome])
 
-        native = Array(tools).compact
-        Llm.complete(
-          provider: :openai,
-          model: settings.config_value(:chat_model, DEFAULT_CHAT_MODEL).presence || DEFAULT_CHAT_MODEL,
-          messages: messages,
-          api_key: settings.api_key,
-          organization: settings.config_value(:organization).presence,
-          json: native.empty?,
-          tools: native.presence,
-          request_timeout: REQUEST_TIMEOUT,
-          on_chunk: on_chunk, before_request: before_request, before_tool_call: before_tool_call
-        )
+        result.merge(models: listed_models)
       end
 
       private
 
+      def llm_options
+        { provider: :openai, api_key: settings.api_key, organization: settings.config_value(:organization) }
+      end
+
       def client
-        opts = { access_token: settings.api_key, request_timeout: REQUEST_TIMEOUT }
+        opts = { access_token: settings.api_key, request_timeout: TRANSCRIBE_TIMEOUT }
         org = settings.config_value(:organization).presence
         opts[:organization_id] = org if org
         # The gem exposes no connect-timeout option, so reach the Faraday

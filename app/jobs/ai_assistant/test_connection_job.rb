@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module AiAssistant
-  # Solid Queue job: refresh a provider's health (and Cursor's model list)
+  # Solid Queue job: refresh a generation provider's health and model list
   # after a credentials save. The "Test connection" button runs the probe live.
   class TestConnectionJob < ApplicationJob
     queue_as :default

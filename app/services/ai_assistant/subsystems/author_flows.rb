@@ -31,7 +31,7 @@ module AiAssistant
 
       def call
         messages = [{ role: "system", content: system_prompt }, { role: "user", content: instruction }]
-        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS, repair: method(:repair)) { |reply| review(reply) }
+        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS) { |reply| review(reply) }
         outcome.value || failed(outcome.problems)
       end
 
@@ -59,8 +59,7 @@ module AiAssistant
       def approved = Result.new(status: :approved, flows: @previous, questions: [], errors: [])
 
       def system_prompt
-        AiAssistant::Assistant::Prompt::Document.read("subsystem_flows")
-                                               .gsub("{schema}") { JSON.pretty_generate(Flows.schema) }
+        AiAssistant::Assistant::Prompt::Document.fill("subsystem_flows", "{schema}" => JSON.pretty_generate(Flows.schema))
       end
 
       def instruction
@@ -79,10 +78,6 @@ module AiAssistant
       def existing_entities
         Entity.where(customer_id: [@build.customer_id, nil]).non_bridge.order(:name, :id).limit(ENTITY_LIMIT)
               .map { |entity| "- #{entity.id}: #{entity.display_label.presence || entity.name}" }
-      end
-
-      def repair(problems)
-        "Fix these problems and reply with the whole corrected JSON object only:\n#{problems.map { |problem| "- #{problem}" }.join("\n")}"
       end
 
       def failed(problems)

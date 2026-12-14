@@ -16,7 +16,8 @@ RSpec.describe AiAssistant::Providers::Qwen do
   it_behaves_like "an AI Assistant generation-only Llm provider",
                   key: "qwen",
                   display_name: "Qwen",
-                  llm_provider: :qwen,
+                  llm_provider: :openai,
                   chat_model: "qwen-plus",
-                  api_key: "sk-qwen"
+                  api_key: "sk-qwen",
+                  extra_complete: { api_base: described_class::API_BASE }
 end

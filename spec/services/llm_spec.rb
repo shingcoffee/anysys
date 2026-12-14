@@ -56,16 +56,6 @@ RSpec.describe Llm do
     complete(messages: [ { role: "user", content: "see this", images: [ Rails.root.join("spec/fixtures/files/shot.png").to_s ] } ])
   end
 
-  it "does not attach images for DeepSeek" do
-    expect(chat).to receive(:add_message).with(role: :user, content: "see this")
-    complete(
-      provider: :deepseek,
-      model: "deepseek-chat",
-      api_key: "sk-deep",
-      messages: [ { role: "user", content: "see this", images: [ Rails.root.join("spec/fixtures/files/shot.png").to_s ] } ]
-    )
-  end
-
   it "requests JSON object mode when json: true and tools are absent" do
     expect(chat).to receive(:with_params).with(response_format: { type: "json_object" }).and_return(chat)
     complete(json: true)
@@ -95,12 +85,12 @@ RSpec.describe Llm do
     expect(result[:outcome]).to eq(:configuration_error)
   end
 
-  it "allows a blank api_key for ollama" do
+  it "allows a blank api_key for a self-hosted ollama" do
     expect(context).to receive(:chat).with(model: "llama3", provider: :ollama, assume_model_exists: true)
                                      .and_return(chat)
-    result = complete(provider: :ollama, model: "llama3", api_key: "")
+    result = complete(provider: :ollama, model: "llama3", api_key: "", api_base: "http://ollama.internal:11434/v1")
     expect(result[:outcome]).to eq(:success)
-    expect(config.ollama_api_base).to eq(Llm::OLLAMA_API_BASE)
+    expect(config.ollama_api_base).to eq("http://ollama.internal:11434/v1")
   end
 
   it "returns :configuration_error for an unknown provider" do
@@ -140,14 +130,31 @@ RSpec.describe Llm do
     expect(config.deepseek_api_key).to eq("sk-deep")
   end
 
-  it "routes Qwen through RubyLLM OpenAI-compatible DashScope" do
+  it "points the OpenAI protocol at a compatible endpoint's api_base" do
     expect(context).to receive(:chat).with(
       model: "qwen-plus", provider: :openai, assume_model_exists: true
     ).and_return(chat)
-    result = complete(provider: :qwen, model: "qwen-plus", api_key: "sk-qwen")
+    result = complete(model: "qwen-plus", api_key: "sk-qwen", api_base: "https://dashscope.example/v1")
     expect(result[:outcome]).to eq(:success)
     expect(config.openai_api_key).to eq("sk-qwen")
-    expect(config.openai_api_base).to eq(Llm::QWEN_API_BASE)
+    expect(config.openai_api_base).to eq("https://dashscope.example/v1")
+  end
+
+  it "configures any provider ruby_llm knows by its own key" do
+    expect(context).to receive(:chat).with(
+      model: "mistral-small", provider: :mistral, assume_model_exists: true
+    ).and_return(chat)
+    result = complete(provider: :mistral, model: "mistral-small", api_key: "sk-mistral")
+    expect(result[:outcome]).to eq(:success)
+    expect(config.mistral_api_key).to eq("sk-mistral")
+  end
+
+  it "attaches images whatever the provider; a vendor without vision drops them first" do
+    expect(chat).to receive(:add_message).with(role: :user, content: kind_of(RubyLLM::Content))
+    complete(
+      provider: :deepseek, model: "deepseek-chat", api_key: "sk-deep",
+      messages: [ { role: "user", content: "see this", images: [ Rails.root.join("spec/fixtures/files/shot.png").to_s ] } ]
+    )
   end
 
   it "maps unauthorized errors to :configuration_error" do
@@ -163,6 +170,39 @@ RSpec.describe Llm do
   it "maps Faraday timeouts to :unreachable" do
     allow(chat).to receive(:complete).and_raise(Faraday::TimeoutError.new("timeout"))
     expect(complete[:outcome]).to eq(:unreachable)
+  end
+
+  describe ".list_models" do
+    let(:openai) { instance_double(RubyLLM::Providers::OpenAI) }
+
+    def info(id, name = nil) = RubyLLM::Model::Info.new(id: id, name: name, provider: "openai")
+
+    before do
+      allow(context).to receive(:config).and_return(config)
+      allow(RubyLLM::Providers::OpenAI).to receive(:new).with(config).and_return(openai)
+    end
+
+    it "lists the endpoint's models once each, sorted by id" do
+      allow(openai).to receive(:list_models).and_return([ info("gpt-5", "GPT-5"), info("gpt-4o"), info("gpt-5", "GPT-5") ])
+
+      result = described_class.list_models(provider: :openai, api_key: "sk-test", api_base: "https://api.x.ai/v1")
+
+      expect(result).to eq(outcome: :success, models: [
+        { "id" => "gpt-4o", "display_name" => "gpt-4o" },
+        { "id" => "gpt-5", "display_name" => "GPT-5" }
+      ])
+      expect(config.openai_api_base).to eq("https://api.x.ai/v1")
+    end
+
+    it "returns :configuration_error without a key and never calls the endpoint" do
+      expect(RubyLLM::Providers::OpenAI).not_to receive(:new)
+      expect(described_class.list_models(provider: :openai, api_key: "")[:outcome]).to eq(:configuration_error)
+    end
+
+    it "maps an endpoint that cannot list models to :unreachable" do
+      allow(openai).to receive(:list_models).and_raise(Faraday::ConnectionFailed.new("refused"))
+      expect(described_class.list_models(provider: :openai, api_key: "sk-test")[:outcome]).to eq(:unreachable)
+    end
   end
 
   describe "actual native-tool completion boundaries" do

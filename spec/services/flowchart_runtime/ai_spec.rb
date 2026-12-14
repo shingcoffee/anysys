@@ -50,4 +50,26 @@ RSpec.describe FlowchartRuntime::Ai do
     described_class.complete(ctx, prompt_template: "Hi", model: "deepseek-reasoner")
     expect(Llm).to have_received(:complete).with(hash_including(model: "deepseek-reasoner"))
   end
+
+  it "keeps a step's call short and in plain text unless it asks for JSON" do
+    allow(Llm).to receive(:complete).and_return(outcome: :success, text: "ok", raw: {})
+    described_class.complete(ctx, prompt_template: "Hi", max_tokens: 200, temperature: 0.1)
+    expect(Llm).to have_received(:complete).with(hash_including(
+      json: false, max_tokens: 200, temperature: 0.1, request_timeout: described_class::REQUEST_TIMEOUT
+    ))
+  end
+
+  it "works with any chat-completion vendor, carrying the JSON contract in the prompt when needed" do
+    settings.update!(generation_active: false)
+    create(:ai_assistant_provider_settings, provider: "aws_bedrock", generation_active: true,
+                                            transcribe_active: false, api_key: "secret",
+                                            config: { access_key_id: "AKID" }.to_json)
+    allow(Llm).to receive(:complete).and_return(outcome: :success, text: "{\"n\":1}", raw: {})
+
+    expect(described_class.complete(ctx, prompt_template: "Hi", output_format: "json")).to eq("n" => 1)
+    expect(Llm).to have_received(:complete).with(hash_including(
+      provider: :bedrock, json: false,
+      messages: [ { role: "user", content: "Hi" }, { role: "system", content: AiAssistant::Providers::Base::JSON_REPLY_FORMAT } ]
+    ))
+  end
 end

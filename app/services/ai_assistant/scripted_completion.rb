@@ -2,8 +2,8 @@
 
 module AiAssistant
   # Development-only chat stand-in for Playwright. Enabled when
-  # E2E_STUB_ASSISTANT=1; OpenaiWhisper delegates here so the vendor file
-  # does not contain fixture conversation logic.
+  # E2E_STUB_ASSISTANT=1; Providers::Base#chat delegates here for every
+  # vendor, so no vendor file contains fixture conversation logic.
   class ScriptedCompletion
     def self.enabled?
       Rails.env.development? && ENV["E2E_STUB_ASSISTANT"].to_s == "1"

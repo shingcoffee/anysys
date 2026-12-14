@@ -90,8 +90,7 @@ module Platform
         provider_class = ::AiAssistant::Providers.for(@provider_key)
         config_keys = provider_class.config_fields.map { |f| f[:name].to_sym }
         params.require(:ai_assistant_provider_settings)
-              .permit(:api_key, :transcribe_active, :generation_active,
-                      :transcribe_assignee, :generation_assignee, *config_keys)
+              .permit(:api_key, :transcribe_assignee, :generation_assignee, *config_keys)
       end
     end
   end

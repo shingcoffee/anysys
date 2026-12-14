@@ -160,18 +160,33 @@ RSpec.describe AiAssistant::Providers::AwsBedrock do
                   llm_provider: :bedrock,
                   chat_model: "amazon.nova-pro-v1:0",
                   api_key: "secret",
+                  native_json: false,
                   extra_complete: { access_key_id: "AKID", region: "us-west-2" }
 
   describe "#health_check" do
-    it "probes via a text Converse ping instead of audio transcribe" do
+    let(:listed) { [ { "id" => "amazon.nova-pro-v1:0", "display_name" => "Nova Pro" } ] }
+
+    before { allow(Llm).to receive(:list_models).and_return({ outcome: :success, models: listed }) }
+
+    it "probes via a text Converse ping instead of audio transcribe, then lists the models" do
       expect(adapter).not_to receive(:transcribe)
       expect(client).to receive(:converse) do |params|
         expect(params[:model_id]).to eq("amazon.nova-pro-v1:0")
         expect(params[:messages][0][:content]).to eq([ { text: "ping" } ])
         converse_response("pong")
       end
+      expect(Llm).to receive(:list_models).with(hash_including(provider: :bedrock, access_key_id: "AKID", region: "us-west-2"))
 
-      expect(adapter.health_check[:outcome]).to eq(:success)
+      expect(adapter.health_check).to include(outcome: :success, models: listed)
+    end
+
+    it "does not list models when the ping fails" do
+      error = Aws::BedrockRuntime::Errors::AccessDeniedException.new(nil, "denied")
+      allow(error).to receive(:context).and_return(nil)
+      allow(client).to receive(:converse).and_raise(error)
+      expect(Llm).not_to receive(:list_models)
+
+      expect(adapter.health_check[:outcome]).to eq(:configuration_error)
     end
 
     it "treats a blank Converse reply as credentials OK" do
