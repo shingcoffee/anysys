@@ -9,7 +9,7 @@ module Admin
     # for free. Every lookup uses `for_current_customer` per the
     # TenantScoped rule.
     class MessagesController < ApplicationController
-      dashboard_menu_item :modules
+      dashboard_menu_item :communication
 
       def index
         @columns = [

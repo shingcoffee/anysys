@@ -7,7 +7,7 @@ module Admin
       # the template, which is itself tenant-scoped (`Template.for_current_customer`),
       # so versions of another customer's template are unreachable (404).
       class TemplateVersionsController < Admin::Maintenance::BaseVersionsController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
 
         versioned_resource finder: -> { ::Emails::Template.for_current_customer.find(params[:template_id]) },
                             ivar: :@template

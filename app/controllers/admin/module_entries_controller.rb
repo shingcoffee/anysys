@@ -2,8 +2,6 @@
 
 module Admin
   class ModuleEntriesController < ApplicationController
-    dashboard_menu_item :modules
-
     def show
       module_key = resolve_module_key(params[:module_key])
       unless FeatureModules::Module.enabled?(key: module_key, customer_id: current_customer.id)

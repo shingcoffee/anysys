@@ -118,12 +118,12 @@ RSpec.describe SidebarNodeComponent, type: :component do
     expect(mobile.css("a").first["class"]).to include("min-h-11")
   end
 
-  describe "Modules and Settings styling" do
+  describe "Communication and Settings styling" do
     let(:group) do
-      SidebarNode.new(key: "modules.email", label: "Email", menu_item: :modules, icon: "M3 3", tone: "email", children: [
-        SidebarNode.new(key: "modules.email.howto", label: "How to use", menu_item: :modules, path: "/m/howto", icon: "M4 4"),
-        SidebarNode.new(key: "modules.email.lists", label: "Lists", menu_item: :modules, children: [
-          SidebarNode.new(key: "modules.email.lists.all", label: "All lists", menu_item: :modules, path: "/m/lists")
+      SidebarNode.new(key: "communication.email", label: "Email", menu_item: :communication, icon: "M3 3", tone: "email", children: [
+        SidebarNode.new(key: "communication.email.send", label: "Send Activity", menu_item: :communication, path: "/m/send", icon: "M4 4"),
+        SidebarNode.new(key: "communication.email.lists", label: "Lists", menu_item: :communication, children: [
+          SidebarNode.new(key: "communication.email.lists.all", label: "All lists", menu_item: :communication, path: "/m/lists")
         ])
       ])
     end
@@ -143,7 +143,7 @@ RSpec.describe SidebarNodeComponent, type: :component do
     end
 
     it "opens the group holding the selected child, marks it on the guide line and emphasizes the parent" do
-      rendered = render_inline(described_class.new(node: group, current_path: "/m/howto", selected_key: "modules.email.howto"))
+      rendered = render_inline(described_class.new(node: group, current_path: "/m/send", selected_key: "communication.email.send"))
       expect(rendered.at_css("details")["open"]).not_to be_nil
       expect(rendered.at_css("summary")["class"]).to include("font-medium", "text-text-primary")
       expect(rendered.at_css("details > ul")["class"]).to include("border-l", "ml-[19px]")
@@ -151,14 +151,14 @@ RSpec.describe SidebarNodeComponent, type: :component do
     end
 
     it "keeps groups closed when the selection lies elsewhere" do
-      rendered = render_inline(described_class.new(node: group, current_path: "/m/howto", selected_key: "modules.other"))
+      rendered = render_inline(described_class.new(node: group, current_path: "/m/send", selected_key: "communication.other"))
       expect(rendered.at_css("details")["open"]).to be_nil
-      none = render_inline(described_class.new(node: group, current_path: "/m/howto", selected_key: nil))
+      none = render_inline(described_class.new(node: group, current_path: "/m/send", selected_key: nil))
       expect(none.at_css("details")["open"]).to be_nil
     end
 
     it "gives untoned tiles a neutral well that turns accent when the row is active" do
-      overview = SidebarNode.new(key: "modules.overview", label: "Overview", menu_item: :modules, path: "/m", icon: "M1 1")
+      overview = SidebarNode.new(key: "communication.overview", label: "Overview", menu_item: :communication, path: "/m", icon: "M1 1")
       idle = render_inline(described_class.new(node: overview, current_path: "/x"))
       expect(idle.at_css("a > span[aria-hidden='true']")["class"]).to include("bg-surface-active")
       active = render_inline(described_class.new(node: overview, current_path: "/m"))
@@ -259,8 +259,8 @@ RSpec.describe SidebarNodeComponent, type: :component do
       end
     end
 
-    it "does not truncate or add tooltips to Settings and Modules labels" do
-      node = SidebarNode.new(key: "modules.overview", label: "Overview", menu_item: :modules, path: "/m")
+    it "does not truncate or add tooltips to Settings and module tab labels" do
+      node = SidebarNode.new(key: "communication.overview", label: "Overview", menu_item: :communication, path: "/m")
       rendered = render_inline(described_class.new(node: node, current_path: "/x"))
       expect(rendered.at_css("a")["title"]).to be_nil
       expect(rendered.at_css("a > span")["class"]).to include("break-words")

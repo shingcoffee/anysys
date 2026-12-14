@@ -4,7 +4,7 @@ module Admin
   module Modules
     module Emails
       class SendActivityCancellationsController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
         before_action :require_email_module!
         before_action :load_send_activity
 

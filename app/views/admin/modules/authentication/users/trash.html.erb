@@ -1,7 +1,6 @@
 <%= render Admin::Modules::PageComponent.new(
       module_key: "authentication",
       breadcrumbs: [
-        { label: t("admin_modules.nav.modules") },
         { label: t("admin_modules.nav.users"), path: admin_modules_authentication_users_path(current_customer_id) },
         { label: t("admin_modules.users.actions.trash") }
       ],

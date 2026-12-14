@@ -7,7 +7,7 @@ module Admin
       # Authorization + tenant context are enforced by the global RouteAuthorization
       # (admin/owner only under /:cid/admin/…); every query is customer-scoped.
       class DisputesController < BaseController
-        dashboard_menu_item :modules
+        dashboard_menu_item :payments
 
         def index
           @disputes = scoped_disputes

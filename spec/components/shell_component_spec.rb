@@ -43,7 +43,7 @@ RSpec.describe ShellComponent, type: :component do
     expect(page).to have_selector("aside.hidden.md\\:flex")
   end
 
-  it "starts the sidebar collapsed for top-menu items other than Modules, Communication, Entities, Settings, and Maintenance" do
+  it "starts the sidebar collapsed for top-menu items other than Communication, Entities, Settings, and Maintenance" do
     registry_user = double(admin_or_owner?: true, platform_owner?: true)
     enable_module!("authentication", customer)
     enable_module!("payment", customer)
@@ -52,8 +52,8 @@ RSpec.describe ShellComponent, type: :component do
     visible_items = MenuRegistry.for(registry_user, customer: customer)
 
     [
-      ["/#{customer.id}/admin/modules/authentication/users", :modules, "users"],
-      ["/#{customer.id}/admin/modules/payments/transactions", :modules, "payments"],
+      ["/#{customer.id}/admin/modules/authentication/users", :users, "users"],
+      ["/#{customer.id}/admin/modules/payments/transactions", :payments, "payments"],
       ["/#{customer.id}/admin/modules/website", :website_pages, "website_pages"]
     ].each do |path, menu_item, key|
       render_inline described_class.new(
@@ -69,9 +69,8 @@ RSpec.describe ShellComponent, type: :component do
     end
 
     [
-      ["/#{customer.id}/admin/modules", :modules, "modules"],
-      ["/#{customer.id}/admin/modules/emails/send_activities", :modules, "communication"],
-      ["/#{customer.id}/admin/modules/sms/campaigns", :modules, "communication"],
+      ["/#{customer.id}/admin/modules/emails/send_activities", :communication, "communication"],
+      ["/#{customer.id}/admin/modules/sms/campaigns", :communication, "communication"],
       ["/#{customer.id}/admin/domains", :entities, "entities"],
       ["/#{customer.id}/admin/settings", :settings, "settings"],
       ["/#{customer.id}/admin/maintenance", :maintenance, "maintenance"],
@@ -181,7 +180,7 @@ RSpec.describe ShellComponent, type: :component do
   it "releases all shell clipping ancestors and hides only chrome for printable settings" do
     rendered = render_inline(described_class.new(
       customer: customer, user: user, tree: tree, menu_items: items,
-      current_menu_item: :settings, current_path: "/42/admin/settings/billing/invoices/1/download",
+      current_menu_item: :settings, current_path: "/42/admin/settings/billing/invoices/1/print",
       settings_printable: true
     )) { '<article id="invoice-fixture">Full invoice</article>'.html_safe }
     expect(rendered.at_css("[data-controller='drawer']")["class"]).to include(

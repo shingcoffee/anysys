@@ -11,7 +11,7 @@ module Admin
       class UserTrustedDevicesController < ApplicationController
         include ::Authentication::OwnerAccountProtectable
 
-        dashboard_menu_item :modules
+        dashboard_menu_item :users
 
         before_action :find_user
         before_action :protect_owner_account!

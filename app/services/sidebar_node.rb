@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class SidebarNode
-  MENU_ITEMS = %i[home assistant entities pages modules settings maintenance].freeze
+  MENU_ITEMS = %i[home assistant users payments communication entities pages website_pages settings maintenance].freeze
 
   attr_reader :key, :label, :path, :icon, :badge, :menu_item, :children,
               :permitted_by, :section_root, :match_prefix, :match_paths, :description,

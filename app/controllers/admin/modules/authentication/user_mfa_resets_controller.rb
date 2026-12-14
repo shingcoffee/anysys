@@ -6,7 +6,7 @@ module Admin
       class UserMfaResetsController < ApplicationController
         include ::Authentication::OwnerAccountProtectable
 
-        dashboard_menu_item :modules
+        dashboard_menu_item :users
 
         before_action :find_user
         before_action :protect_owner_account!, only: %i[create]

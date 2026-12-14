@@ -3,6 +3,9 @@ zh-CN:
     menu: 设置菜单
     categories:
       organization: 组织
+      website_messaging: 网站与消息
+      payments_billing: 收款与账单
+      tools: 工具
     groups:
       members: 会员
       access_security: 访问与安全

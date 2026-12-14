@@ -4,7 +4,7 @@
   breadcrumbs: [
     { label: t("settings_navigation.items.invoices"), path: admin_settings_billing_invoices_path(current_customer_id) },
     { label: @invoice.number.presence || t("admin_settings.breadcrumbs.draft"), path: admin_settings_billing_invoice_path(current_customer_id, @invoice) },
-    { label: t("common.actions.download") }
+    { label: t("comp_billing.invoice_detail.print") }
   ],
   title: t("admin_settings.billing.invoices.download.title", number: @invoice.number.presence || t("admin_settings.breadcrumbs.draft")),
   description: t("settings_billing.invoices.download_hint"),
@@ -15,6 +15,6 @@
     customer_id: current_customer_id,
     platform: false,
     customer_settings: true,
-    download: true
+    printable: true
   ) %>
 <% end %>

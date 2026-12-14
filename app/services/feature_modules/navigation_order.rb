@@ -7,8 +7,8 @@ module FeatureModules
     KEYS = %w[authentication payment email sms website captcha ai_assistant].freeze
     POSITION = KEYS.each_with_index.to_h.freeze
 
-    # Sections group modules by what the customer uses them for; the Modules
-    # hub, Modules sidebar and Settings sidebar share these headings.
+    # Sections group modules by what the customer uses them for; the module
+    # catalog and dashboard module cards share these headings.
     SECTIONS = {
       "authentication" => :records,
       "website"        => :records,

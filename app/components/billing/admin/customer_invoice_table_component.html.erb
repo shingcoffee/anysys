@@ -48,7 +48,7 @@
                 <%= link_to t("settings_billing.invoices.pay_now"), one_time_payment_path(inv), class: "btn btn-primary btn-sm flex-1" %>
               <% end %>
               <%= link_to t("common.actions.view"), invoice_path(inv), class: "btn btn-ghost btn-sm flex-1" %>
-              <%= link_to download_path(inv), class: "btn btn-ghost btn-sm px-2", title: t("common.actions.download"), aria: { label: t("common.actions.download") } do %>
+              <%= link_to download_path(inv), class: "btn btn-ghost btn-sm px-2", title: t("common.actions.download"), aria: { label: t("common.actions.download") }, data: { turbo: false } do %>
                 <%= render Billing::Admin::IconComponent.new(name: :download, class_name: "size-4") %>
               <% end %>
             </div>
@@ -94,7 +94,7 @@
                     <%= link_to t("settings_billing.invoices.pay_now"), one_time_payment_path(inv), class: "btn btn-primary btn-sm whitespace-nowrap" %>
                   <% end %>
                   <%= link_to t("common.actions.view"), invoice_path(inv), class: "btn btn-ghost btn-sm" %>
-                  <%= link_to download_path(inv), class: "btn btn-ghost btn-sm px-2", title: t("common.actions.download"), aria: { label: t("common.actions.download") } do %>
+                  <%= link_to download_path(inv), class: "btn btn-ghost btn-sm px-2", title: t("common.actions.download"), aria: { label: t("common.actions.download") }, data: { turbo: false } do %>
                     <%= render Billing::Admin::IconComponent.new(name: :download, class_name: "size-4") %>
                   <% end %>
                 </div>

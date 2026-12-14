@@ -38,9 +38,10 @@ RSpec.describe SettingsContributor do
     nodes = described_class.new(context).contribute
     expect(keys(nodes)).to eq(%w[
       settings.overview
-      settings.category.organization
+      settings.category.access_security
       settings.section.members
       settings.member
+      settings.category.payments_billing
       settings.section.billing
       settings.subscription
       settings.payment_methods
@@ -78,10 +79,33 @@ RSpec.describe SettingsContributor do
     expect(nodes.map(&:key)).not_to include("settings.section.modules")
   end
 
-  it "omits modules with empty settings contributions AND empty configuration_schema" do
+  it "gives a module without settings a section holding only its How to use guide" do
     enable_module(key: "mod_a", name: "Mod A", configuration_schema: {}, settings_contributions: [])
     nodes = described_class.new(context).contribute
     expect(module_nodes(nodes)).to eq([])
+    section = nodes.index { |node| node.key == "settings.section.mod_a" }
+    howto = nodes[section + 1]
+    expect(howto.key).to eq("settings.mod_a.howto")
+    expect(howto.label).to eq(I18n.t("admin_modules.index.howto.title"))
+    expect(howto.path).to eq("/#{customer.id}/admin/settings/modules/mod_a/howto")
+    expect(howto.icon).to eq(described_class::ICONS[:howto])
+    expect(nodes[section - 1].key).to eq("settings.category.tools")
+    expect(nodes.size).to eq(section + 2)
+  end
+
+  it "leads every enabled module section with its How to use guide" do
+    %w[authentication captcha website ai_assistant email sms payment].each { |key| enable_module!(key, customer) }
+    nodes = described_class.new(context).contribute
+
+    nodes.each_with_index.select { |node, _| node.key.match?(/\Asettings\.section\.(?!members|billing)/) }.each do |section, index|
+      key = section.key.delete_prefix("settings.section.")
+      expect(nodes[index + 1].key).to eq("settings.#{key}.howto")
+      expect(nodes[index + 1].path).to eq("/#{customer.id}/admin/settings/modules/#{key}/howto")
+    end
+    %w[authentication website captcha ai_assistant].each do |key|
+      path = "/#{customer.id}/admin/settings/modules/#{key}/howto"
+      expect(SidebarNodeComponent.selected_key(nodes, path)).to eq("settings.#{key}.howto")
+    end
   end
 
   it "links to configuration for a handoff-enabled module with no other settings" do
@@ -170,27 +194,34 @@ RSpec.describe SettingsContributor do
     enable_module(key: "future", name: "A Future Module", configuration_schema: { "flag" => { "type" => "boolean" } })
 
     expect(described_class.new(context).contribute.select(&:section_root).map(&:key)).to eq(%w[
-      settings.section.email settings.section.future settings.section.members settings.section.billing
+      settings.section.members settings.section.email settings.section.billing settings.section.future
     ])
   end
 
-  it "retains every registered destination under its own module section in navigation order" do
+  it "groups every registered destination into task categories in navigation order" do
     %w[authentication captcha website ai_assistant email sms payment].each { |key| enable_module!(key, customer) }
     nodes = described_class.new(context).contribute
     expect(nodes.select { |node| node.section_root || node.category? }.map(&:key)).to eq(%w[
-      settings.category.records settings.section.authentication settings.section.website
-      settings.category.communication settings.section.payment settings.section.email settings.section.sms
-      settings.category.growth settings.section.captcha settings.section.ai_assistant
-      settings.category.organization settings.section.members settings.section.billing
+      settings.category.access_security settings.section.authentication settings.section.members settings.section.captcha
+      settings.category.website_messaging settings.section.website settings.section.email settings.section.sms
+      settings.category.payments_billing settings.section.payment settings.section.billing
+      settings.category.tools settings.section.ai_assistant
     ])
     expect(nodes.find { |node| node.key == "settings.section.sms" }.tone).to eq("sms")
     expect(nodes.find { |node| node.key == "settings.section.billing" }.tone).to be_nil
-    expect(nodes.select(&:link?).map(&:key)).to match_array(["settings.overview", *described_class::ITEMS.keys])
+    howtos = %w[authentication website payment email sms captcha ai_assistant].map { |key| "settings.#{key}.howto" }
+    expect(nodes.select(&:link?).map(&:key)).to match_array(["settings.overview", *described_class::ITEMS.keys, *howtos])
     expect(nodes.all? { |node| node.children.empty? }).to be(true)
     expect(nodes.find { |node| node.key == "settings.authentication.roles" }.permitted_by).to eq(:admin_or_owner?)
-    expect(nodes.slice(nodes.index { |n| n.key == "settings.section.email" } + 1, 2).map(&:key)).to eq(
-      %w[settings.email.daily_cap settings.email.template_tokens]
-    )
+    section_items = ->(key, count) { nodes.slice(nodes.index { |n| n.key == "settings.section.#{key}" } + 1, count).map(&:key) }
+    expect(section_items.call("authentication", 4)).to eq(%w[
+      settings.authentication.howto settings.modules.authentication
+      settings.authentication.roles settings.authentication.user_role_assignments
+    ])
+    expect(section_items.call("members", 4)).to eq(%w[
+      settings.member settings.authentication.sign_up settings.authentication.forget_password settings.section.captcha
+    ])
+    expect(section_items.call("email", 3)).to eq(%w[settings.email.howto settings.email.template_tokens settings.email.daily_cap])
   end
 
   it "omits disabled modules and modules assigned only to another customer" do
@@ -221,7 +252,7 @@ RSpec.describe SettingsContributor do
     expect(chinese.map(&:path)).to eq(english.map(&:path))
     expect(chinese.find { |node| node.key == "settings.member" }.label).to eq("会员中心")
     expect(chinese.select(&:section_root).map(&:label)).to eq(["会员", "账单"])
-    expect(chinese.select(&:category?).map(&:label)).to eq(["组织"])
+    expect(chinese.select(&:category?).map(&:label)).to eq(["访问与安全", "收款与账单"])
   end
 
   it "selects exactly the task destination on deep pages and never double-highlights account security" do

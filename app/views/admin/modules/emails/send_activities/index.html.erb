@@ -1,7 +1,7 @@
 <%# app/views/admin/modules/emails/send_activities/index.html.erb %>
 <%= render Admin::Modules::PageComponent.new(
       module_key: "email",
-      breadcrumbs: [{ label: t("admin_modules.nav.modules") }, { label: t("feature_modules.email.titles.send_activities") }],
+      breadcrumbs: [{ label: t("feature_modules.email.titles.send_activities") }],
       title: t("feature_modules.email.titles.send_activities"),
       description: t("admin_modules.emails.send_activities.index.description"),
       actions: [{ label: t("admin_modules.emails.send_activities.actions.new_send_activity"), path: new_admin_modules_emails_send_activity_path(current_customer_id), variant: :primary, icon: :plus }]

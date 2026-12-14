@@ -9,9 +9,9 @@ RSpec.describe SidebarNode do
   end
 
   describe "MENU_ITEMS constant" do
-    it "includes all seven dashboard menu items" do
+    it "includes every dashboard menu item with a sidebar, and no Modules tab" do
       expect(described_class::MENU_ITEMS).to eq(
-        %i[home assistant entities pages modules settings maintenance]
+        %i[home assistant users payments communication entities pages website_pages settings maintenance]
       )
     end
   end
@@ -69,7 +69,7 @@ RSpec.describe SidebarNode do
     end
 
     it "calls a Symbol predicate on the user" do
-      expect(node(menu_item: :modules, permitted_by: :admin_or_owner?).permitted_for?(user)).to be true
+      expect(node(menu_item: :users, permitted_by: :admin_or_owner?).permitted_for?(user)).to be true
     end
 
     it "calls a Proc predicate with the user" do

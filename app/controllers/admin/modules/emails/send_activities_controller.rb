@@ -4,7 +4,7 @@ module Admin
   module Modules
     module Emails
       class SendActivitiesController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
 
         # A succeed campaign is kept for its metrics — deleting it would orphan the
         # per-recipient Emails::Message ledger.

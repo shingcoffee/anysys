@@ -4,24 +4,37 @@ class SettingsContributor < SidebarContributor
   MENU_ITEM = :settings
 
   # Existing node IDs remain the permission catalog IDs; only presentation changes.
+  # The group names the section an item is listed under, and the hash order is
+  # the item order within that section (each module's How to use guide leads).
   ITEMS = {
-    "settings.member" => [:members, :member_portal],
-    "settings.authentication.sign_up" => [:authentication, :member_registration],
-    "settings.authentication.forget_password" => [:authentication, :password_reset],
-    "settings.authentication.user_role_assignments" => [:authentication, :user_access],
-    "settings.authentication.roles" => [:authentication, :roles_permissions],
     "settings.modules.authentication" => [:authentication, :account_security],
+    "settings.authentication.roles" => [:authentication, :roles_permissions],
+    "settings.authentication.user_role_assignments" => [:authentication, :user_access],
+    "settings.member" => [:members, :member_portal],
+    "settings.authentication.sign_up" => [:members, :member_registration],
+    "settings.authentication.forget_password" => [:members, :password_reset],
     "settings.captcha.status" => [:captcha, :public_page_protection],
     "settings.website.site" => [:website, :website],
-    "settings.ai_assistant.status" => [:ai_assistant, :ai_assistant],
-    "settings.email.daily_cap" => [:email, :email_sending_limit],
     "settings.email.template_tokens" => [:email, :email_personalization],
+    "settings.email.daily_cap" => [:email, :email_sending_limit],
     "settings.sms.daily_cap" => [:sms, :sms_sending_limit],
     "settings.payment.merchant_accounts" => [:payment, :payment_providers],
     "settings.subscription" => [:billing, :plan_subscription],
     "settings.payment_methods" => [:billing, :billing_payment_methods],
-    "settings.invoices" => [:billing, :invoices]
+    "settings.invoices" => [:billing, :invoices],
+    "settings.ai_assistant.status" => [:ai_assistant, :ai_assistant]
   }.freeze
+  ITEM_POSITION = ITEMS.keys.each_with_index.to_h.freeze
+
+  # Categories follow the admin's task rather than the module catalog. Sections
+  # are module keys or tenant-wide areas; modules not listed here join Tools.
+  CATEGORIES = {
+    access_security: { label: "settings_navigation.groups.access_security", sections: %w[authentication members captcha] },
+    website_messaging: { label: "settings_navigation.categories.website_messaging", sections: %w[website email sms] },
+    payments_billing: { label: "settings_navigation.categories.payments_billing", sections: %w[payment billing] },
+    tools: { label: "settings_navigation.categories.tools", sections: %w[ai_assistant] }
+  }.freeze
+  SECTION_POSITION = CATEGORIES.values.flat_map { |category| category[:sections] }.each_with_index.to_h.freeze
 
   # Generic module settings accept both registry keys and plural aliases. Match
   # only those exact entry aliases; deeper settings retain their specific leaf.
@@ -45,6 +58,7 @@ class SettingsContributor < SidebarContributor
   end
 
   ICONS = {
+    howto: "M4 19.5A2.5 2.5 0 016.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z",
     overview: "M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z",
     member: "M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z",
     subscription: "M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z",
@@ -62,25 +76,42 @@ class SettingsContributor < SidebarContributor
     # Apply the same permission projection for direct catalog consumers and SidebarBuilder.
     permitted = PermissionFilter.apply(tree, context.current_user).nodes_for(MENU_ITEM)
     overview = permitted.find { |node| node.key == "settings.overview" }
-    member = permitted.find { |node| node.key == "settings.member" }
-    modules = permitted.select { |node| node.key.start_with?("settings.modules.") }
-    billing = permitted.select { |node| ITEMS.dig(node.key, 0) == :billing }
 
-    organization = [*(member ? [section_header(:members), *flatten(member)] : []),
-                    *(billing.empty? ? [] : [section_header(:billing), *billing.flat_map { |node| flatten(node) }])]
-
-    [overview,
-     *module_categories(modules),
-     *(organization.empty? ? [] : [category_node(:organization, I18n.t("settings_navigation.categories.organization")), *organization])].compact
+    [overview, *categorized(sections(permitted.reject { |node| node.equal?(overview) }))].compact
   end
 
   private
 
-  def module_categories(modules)
-    FeatureModules::NavigationOrder.by_section(modules) { |node| node.key.delete_prefix("settings.modules.") }.flat_map do |section, nodes|
-      [category_node(section, FeatureModules::NavigationOrder.section_label(section)),
-       *nodes.flat_map { |node| [module_section_header(node), *flatten(node)] }]
+  # Section key => [header, *items]; sections left empty by permissions drop out.
+  def sections(nodes)
+    headers = {}
+    items = Hash.new { |hash, key| hash[key] = [] }
+    nodes.each do |node|
+      module_key = node.key.delete_prefix("settings.modules.") if node.key.start_with?("settings.modules.")
+      headers[module_key] = module_section_header(node) if module_key
+      flatten(node).each { |item| items[ITEMS.dig(item.key, 0)&.to_s || module_key] << item }
     end
+
+    items.to_h do |key, list|
+      [key, [headers[key] || section_header(key.to_sym), *list.sort_by.with_index { |item, index| item_order(item, index) }]]
+    end
+  end
+
+  def item_order(item, index)
+    [item.key.end_with?(".howto") ? 0 : 1, ITEM_POSITION.fetch(item.key, ITEMS.size), index]
+  end
+
+  def categorized(sections)
+    sections.group_by { |key, _| category_for(key) }
+            .sort_by { |category, _| CATEGORIES.keys.index(category) }
+            .flat_map do |category, entries|
+              ordered = entries.sort_by.with_index { |(key, _), index| [SECTION_POSITION.fetch(key, SECTION_POSITION.size), index] }
+              [category_node(category, I18n.t(CATEGORIES.dig(category, :label))), *ordered.flat_map(&:last)]
+            end
+  end
+
+  def category_for(section)
+    CATEGORIES.find { |_, category| category[:sections].include?(section) }&.first || :tools
   end
 
   def category_node(key, label)
@@ -129,42 +160,51 @@ class SettingsContributor < SidebarContributor
     ]
   end
 
+  # Every enabled module has a section, led by its How to use guide.
   def module_setting_nodes
-    FeatureModules::NavigationOrder.sort(FeatureModules::Module.available_for_customer(customer_id).by_name).filter_map do |fm|
-      settings = Array(fm.registration_class.sidebar_contributions(context)[:settings])
-      schema   = fm.configuration_schema_json || {}
-      next if settings.empty? && schema.empty? && !fm.handoff_enabled?
-
-      build_module_node(fm, settings)
+    FeatureModules::NavigationOrder.sort(FeatureModules::Module.available_for_customer(customer_id).by_name).map do |fm|
+      build_module_node(fm, Array(fm.registration_class.sidebar_contributions(context)[:settings]))
     end
   end
 
   def build_module_node(fm, settings_contributions)
-    icon = module_icon(fm.key)
-    description = module_description(fm)
     return_url = fm.handoff_enabled? ? [return_url_node(fm)] : []
+    # Authentication's generic page is Account security; other modules link it
+    # only when the schema form is their sole setting.
+    configuration = fm.key == "authentication" ||
+                    (settings_contributions.empty? && return_url.empty? && fm.configuration_schema_json.present?)
 
-    if settings_contributions.empty? && return_url.empty?
-      SidebarNode.new(
-        key: "settings.modules.#{fm.key}",
-        label: fm.display_name,
-        menu_item: MENU_ITEM,
-        path: module_path(fm),
-        icon: icon,
-        description: description
-      )
-    else
-      SidebarNode.new(
-        key: "settings.modules.#{fm.key}",
-        label: fm.display_name,
-        menu_item: MENU_ITEM,
-        icon: icon,
-        description: description,
-        children: settings_contributions.map { |c|
-          c.to_sidebar_node(menu_item: MENU_ITEM, module_key: fm.key, customer_id: customer_id)
-        } + (fm.key == "authentication" ? [account_security_node(fm)] : []) + return_url
-      )
-    end
+    SidebarNode.new(
+      key: "settings.modules.#{fm.key}",
+      label: fm.display_name,
+      menu_item: MENU_ITEM,
+      icon: module_icon(fm.key),
+      description: module_description(fm),
+      children: [
+        howto_node(fm),
+        *settings_contributions.map { |c| c.to_sidebar_node(menu_item: MENU_ITEM, module_key: fm.key, customer_id: customer_id) },
+        *(configuration ? [configuration_node(fm)] : []),
+        *return_url
+      ]
+    )
+  end
+
+  def howto_node(fm)
+    SidebarNode.new(
+      key: "settings.#{fm.key}.howto",
+      label: I18n.t("admin_modules.index.howto.title"),
+      menu_item: MENU_ITEM,
+      path: Rails.application.routes.url_helpers.admin_settings_module_howto_path(customer_id, fm.key),
+      icon: ICONS[:howto]
+    )
+  end
+
+  def configuration_node(fm)
+    SidebarNode.new(
+      key: "settings.modules.#{fm.key}", label: fm.display_name,
+      menu_item: MENU_ITEM, path: module_path(fm), icon: module_icon(fm.key),
+      permitted_by: :admin_or_owner?
+    )
   end
 
   def return_url_node(fm)
@@ -223,14 +263,6 @@ class SettingsContributor < SidebarContributor
   def module_path(fm)
     segment = fm.key == "authentication" ? fm.key : fm.key.pluralize
     "/#{customer_id}/admin/settings/modules/#{segment}"
-  end
-
-  def account_security_node(fm)
-    SidebarNode.new(
-      key: "settings.modules.authentication", label: fm.display_name,
-      menu_item: MENU_ITEM, path: module_path(fm), icon: module_icon(fm.key),
-      permitted_by: :admin_or_owner?
-    )
   end
 
   def flatten(node, description: nil)

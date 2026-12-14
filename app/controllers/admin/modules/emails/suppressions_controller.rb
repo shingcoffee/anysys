@@ -7,7 +7,7 @@ module Admin
       # suppressions are enforced at delivery time but are not visible or
       # deletable from a tenant admin UI.
       class SuppressionsController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
         before_action :require_email_module!, only: :batch_unblock
 
         def index

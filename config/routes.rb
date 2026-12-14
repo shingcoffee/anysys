@@ -312,10 +312,9 @@ Rails.application.routes.draw do
         end
       end
 
-      resources :modules, only: :index, param: :key do
+      resources :modules, only: [], param: :key do
         resources :entries, only: :show, param: :key, controller: "module_entries"
       end
-      get "modules/:module_key/howto", to: "module_howtos#show", as: :module_howto
 
       # ---- Settings landing ----
       resource :setting, only: :show, controller: "settings", path: "settings"
@@ -365,6 +364,7 @@ Rails.application.routes.draw do
             resource :skeleton, only: :create, controller: "skeletons"
           end
         end
+        get "modules/:module_key/howto", to: "module_howtos#show", as: :module_howto
 
         namespace :billing do
           # Sidebar /:cid/admin/settings/billing — must stay ahead of nested
@@ -386,7 +386,10 @@ Rails.application.routes.draw do
             end
           end
           resources :invoices, only: %i[index show] do
-            member { get :download }
+            member do
+              get :download
+              get :print
+            end
             resource :payment, only: :create, controller: "invoice_payments"
             resource :one_time_payment, only: %i[show create], controller: "one_time_payments" do
               get :status

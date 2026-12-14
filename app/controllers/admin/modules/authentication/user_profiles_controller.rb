@@ -8,7 +8,7 @@ module Admin
       # user and entity are resolved through the URL customer, so another
       # tenant's ids 404.
       class UserProfilesController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :users
 
         before_action :find_user
         before_action :find_entity

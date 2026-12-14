@@ -18,7 +18,7 @@ module Admin
       class AttachmentsController < ApplicationController
         include ActiveStorage::SetCurrent
 
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
         before_action :require_email_module!, only: :create
 
         def create

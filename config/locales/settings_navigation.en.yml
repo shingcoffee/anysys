@@ -3,6 +3,9 @@ en:
     menu: Settings menu
     categories:
       organization: Organization
+      website_messaging: Website & messaging
+      payments_billing: Payments & billing
+      tools: Tools
     groups:
       members: Members
       access_security: Access & security

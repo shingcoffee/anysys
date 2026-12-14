@@ -4,7 +4,7 @@ module Admin
   module Modules
     module Sms
       class BaseController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
         wrap_parameters false
 
         before_action :require_sms_admin!

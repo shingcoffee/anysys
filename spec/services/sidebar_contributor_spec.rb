@@ -14,7 +14,7 @@ RSpec.describe SidebarContributor do
   it "defines a registry in deterministic order" do
     expect(described_class.registry).to eq([
       EntitiesContributor,
-      ModulesContributor,
+      ModuleTabsContributor,
       SettingsContributor,
       MaintenanceContributor
     ])

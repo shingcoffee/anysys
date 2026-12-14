@@ -4,7 +4,7 @@ module Admin
   module Modules
     module Emails
       class TemplatesController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
 
         # Badge tone per lifecycle status: drafts are works-in-progress (warning),
         # active templates are live (success), retired ones fade back (default).

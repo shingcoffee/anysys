@@ -6,7 +6,7 @@ class SidebarNodeComponent < ApplicationComponent
   SOFT_ROW_CLASSES = "group relative flex min-w-0 items-center gap-2.5 rounded-md py-1 text-body-sm transition-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent".freeze
   # Short accent bar drawn over the sub-menu guide line beside the selected child.
   SOFT_CHILD_MARKER = "before:absolute before:-left-[9px] before:inset-y-1.5 before:w-0.5 before:rounded-full before:bg-accent".freeze
-  SOFT_MENU_ITEMS = %i[settings modules pages entities].freeze
+  SOFT_MENU_ITEMS = %i[settings users payments communication website_pages pages entities].freeze
   # Pages and Entities list customer-named records, which can be long
   # machine-generated names; they truncate (full name on hover) instead of wrapping.
   TRUNCATED_MENU_ITEMS = %i[pages entities].freeze
@@ -34,7 +34,7 @@ class SidebarNodeComponent < ApplicationComponent
     node.menu_item == :settings
   end
 
-  # Modules, Pages, and Entities borrow the settings chrome (soft active pill)
+  # Module record tabs, Pages, and Entities borrow the settings chrome (soft active pill)
   # so every record-browsing sidebar reads the same way.
   def soft?
     SOFT_MENU_ITEMS.include?(node.menu_item)
@@ -141,7 +141,7 @@ class SidebarNodeComponent < ApplicationComponent
     "#{base} #{state} #{indent_class}"
   end
 
-  # Modules and Settings: compact desktop rows (touch-sized on mobile), a tinted
+  # Soft menus: compact desktop rows (touch-sized on mobile), a tinted
   # icon tile on top-level rows, and plain text rows inside a guide-lined sub-menu.
   def soft_row_classes
     height = if mobile? then "min-h-11"
@@ -160,7 +160,7 @@ class SidebarNodeComponent < ApplicationComponent
   end
 
   # Top-level rows always show their tile; nested rows only when tinted, so
-  # plain sub-menus (Settings, Modules) stay text-only.
+  # plain sub-menus (Settings, Communication) stay text-only.
   def icon_tile?
     soft? && (node.icon.present? || node.monogram.present?) && (depth.zero? || node.tone.present?)
   end
@@ -215,7 +215,7 @@ class SidebarNodeComponent < ApplicationComponent
     labels + n.children.flat_map { |child| labels_for(child) }
   end
 
-  # Modules groups are collapsible <details>: hide a matching group summary
+  # Groups are collapsible <details>: hide a matching group summary
   # only when neither it nor any descendant matches.
   def details_target?
     filterable? && node.children.any?

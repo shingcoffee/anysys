@@ -2,7 +2,7 @@
 
 module Admin
   module Modules
-    # Shared header chrome for the Modules hub and nested entry pages.
+    # Shared header chrome for feature-module record pages.
     # Fills AdminPageComponent's identity tile from the feature-module key
     # unless the page passes its own `icon_path` / `icon_class` (a record page).
     class PageComponent < ApplicationComponent
@@ -26,7 +26,7 @@ module Admin
 
       def page_kwargs
         {
-          breadcrumbs: hub_linked_breadcrumbs,
+          breadcrumbs: tab_linked_breadcrumbs,
           title: @title,
           description: @description,
           actions: @actions,
@@ -41,33 +41,30 @@ module Admin
 
       private
 
-      # Nested module pages list "Modules" as the first crumb with no path.
-      # Point that crumb at the hub so customers can walk back without the sidebar.
-      def hub_linked_breadcrumbs
+      # Lead with the top-menu tab that fronts this module (e.g. Users, Email),
+      # linked to its landing page so customers can walk back without the sidebar.
+      # A page whose first crumb already names the tab only gains the link.
+      def tab_linked_breadcrumbs
         crumbs = Array(@breadcrumbs).map { |crumb| crumb.respond_to?(:dup) ? crumb.dup : crumb }
-        return crumbs if crumbs.empty?
+        tab = @module_key && MenuRegistry.item_for_module(@module_key)
+        customer = tab_customer
+        return crumbs if crumbs.empty? || tab.nil? || customer.nil?
 
-        hub_label = t("admin_modules.nav.modules")
+        tab_path = tab.path_for(customer)
         first = crumbs.first
-        first_label = first[:label] || first["label"]
-
-        if first_label == hub_label
-          first[:path] ||= hub_path if crumbs.size > 1
+        if first && (first[:label] || first["label"]) == tab.label
+          first[:path] ||= tab_path if crumbs.size > 1
           return crumbs
         end
 
-        [{ label: hub_label, path: hub_path }, *crumbs]
+        [{ label: tab.label, path: tab_path }, *crumbs]
       end
 
-      def hub_path
-        helpers.admin_modules_path(hub_customer_id)
-      end
-
-      def hub_customer_id
-        if helpers.respond_to?(:current_customer_id) && helpers.current_customer_id.present?
-          helpers.current_customer_id
-        else
-          helpers.params[:customer_id]
+      def tab_customer
+        if helpers.respond_to?(:current_customer) && helpers.current_customer.present?
+          helpers.current_customer
+        elsif helpers.params[:customer_id].present?
+          Customer.new(id: helpers.params[:customer_id])
         end
       end
 

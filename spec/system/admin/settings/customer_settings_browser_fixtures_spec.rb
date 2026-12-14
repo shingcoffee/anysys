@@ -104,7 +104,7 @@ RSpec.describe "Customer settings conditional browser fixtures", type: :system d
       expect(page).to have_select("emails_template_token[attribute_slug]", selected: "Name")
     end
 
-    it "renders customer invoice list, detail and opt-in printable download in #{locale}" do
+    it "renders customer invoice list, detail and opt-in print page in #{locale}" do
       # Current customer callbacks already onboard one live subscription.
       subscription = Billing::Subscription.find_by(customer: customer) ||
         create(:billing_subscription, customer: customer, plan: create(:billing_plan))
@@ -115,8 +115,9 @@ RSpec.describe "Customer settings conditional browser fixtures", type: :system d
       expect(page).to have_text(invoice.number)
       verify_and_export("invoice-detail", "#{base}/#{invoice.id}", locale)
       expect(page).to have_link(href: "#{base}/#{invoice.id}/download")
+      expect(page).to have_link(href: "#{base}/#{invoice.id}/print")
       expect(page).not_to have_css("form[action*='/maintenance/platform/']")
-      verify_and_export("invoice-download", "#{base}/#{invoice.id}/download", locale)
+      verify_and_export("invoice-print", "#{base}/#{invoice.id}/print", locale)
       expect(page).to have_text(Billing::CurrencyResolver.format(9900, "CNY"))
       expect(page).to have_css("[data-shell-workspace]")
     end

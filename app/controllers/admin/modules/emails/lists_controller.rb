@@ -4,7 +4,7 @@ module Admin
   module Modules
     module Emails
     class ListsController < ApplicationController
-      dashboard_menu_item :modules
+      dashboard_menu_item :communication
 
       before_action :require_email_module!, only: %i[create update destroy]
       before_action :load_list, only: %i[show edit update destroy]

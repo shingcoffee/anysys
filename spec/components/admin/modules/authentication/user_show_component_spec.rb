@@ -55,7 +55,8 @@ RSpec.describe Admin::Modules::Authentication::UserShowComponent, type: :compone
     expect(page).to have_text(I18n.t("admin_modules.users.show.details"))
     expect(page).to have_link(I18n.t("common.actions.edit"))
     expect(page).to have_text(I18n.t("admin_modules.users.actions.deactivate"))
-    expect(page).to have_link(I18n.t("admin_modules.nav.modules"), href: "/#{customer.id}/admin/modules")
+    expect(page).to have_link(I18n.t("chrome.menu_bar.items.users"), href: "/#{customer.id}/admin/modules/authentication/users")
+    expect(page).not_to have_link(I18n.t("admin_modules.nav.modules"))
   end
 
   it "omits activate/deactivate when viewing yourself" do

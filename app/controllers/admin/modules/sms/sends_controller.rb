@@ -8,7 +8,7 @@ module Admin
       # The controller runs the exact same activity as ::Sms::Gateway.send —
       # it's just a thin HTTP surface on top.
       class SendsController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
 
         # RouteAuthorization and TenantContext supply the inherited role gate
         # and URL-derived customer. The core checks module enablement AFTER

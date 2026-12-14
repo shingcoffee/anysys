@@ -14,7 +14,7 @@ RSpec.describe MenuBarComponent, type: :component do
     expect(page).not_to have_css("[data-menu-item-key='pages']")
     expect(page).not_to have_text("Content")
     expect(page).not_to have_link("Website")
-    expect(page).to have_link("Modules")
+    expect(page).not_to have_link("Modules")
     expect(page).to have_link("Settings")
     expect(page).not_to have_css("[data-menu-item-key='maintenance']")
   end
@@ -90,18 +90,22 @@ RSpec.describe MenuBarComponent, type: :component do
     expect(nav).to have_css("details a[href='/#{enabled_customer.id}/admin/modules/sms/campaigns']", text: "SMS", visible: :all)
   end
 
-  it "highlights the direct destination instead of Modules on nested module pages" do
+  it "highlights the direct destination on nested module pages" do
     enabled_customer = create(:customer)
     %w[authentication payment email].each { |key| enable_module!(key, enabled_customer) }
     visible_items = MenuRegistry.for(double(admin_or_owner?: true), customer: enabled_customer)
 
     render_inline described_class.new(customer: enabled_customer, items: visible_items,
-                                      current_menu_item: :modules,
+                                      current_menu_item: :communication,
                                       current_path: "/#{enabled_customer.id}/admin/modules/emails/send_activities/new")
 
     expect(page).to have_css("details[data-menu-item-key='communication'] summary[aria-current='page']")
     expect(page).to have_css("details[data-menu-item-key='communication'] a[aria-current='page']", text: "Email", visible: :all)
-    expect(page).not_to have_css("a[data-menu-item-key='modules'][aria-current='page']")
+
+    render_inline described_class.new(customer: enabled_customer, items: visible_items, current_menu_item: :users,
+                                      current_path: "/#{enabled_customer.id}/admin/modules/authentication/events")
+
+    expect(page).to have_css("a[data-menu-item-key='users'][aria-current='page']")
   end
 
   it "highlights Website on module list and editor routes" do
@@ -111,11 +115,10 @@ RSpec.describe MenuBarComponent, type: :component do
 
     ["/#{enabled_customer.id}/admin/modules/website", "/#{enabled_customer.id}/admin/modules/website/pages/new"].each do |path|
       render_inline described_class.new(customer: enabled_customer, items: visible_items,
-                                        current_menu_item: :modules, current_path: path)
+                                        current_menu_item: :website_pages, current_path: path)
 
       expect(page).to have_css("a[data-menu-item-key='website_pages'][href='/#{enabled_customer.id}/admin/modules/website'][aria-current='page']",
                                text: "Website")
-      expect(page).not_to have_css("a[data-menu-item-key='modules'][aria-current='page']")
     end
   end
 

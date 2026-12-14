@@ -8,33 +8,40 @@ RSpec.describe "Customer settings shared shell", type: :request do
   let(:root) { "/#{customer.id}/admin/settings" }
   let(:destinations) do
     groups = {
-      members: {
-        member_portal: "/member"
-      },
-      ai_assistant: { ai_assistant: "/modules/ai_assistant" },
-      captcha: { public_page_protection: "/modules/captcha" },
-      email: {
-        email_sending_limit: "/modules/emails/daily_cap",
-        email_personalization: "/modules/emails/template_tokens"
-      },
-      payment: { payment_providers: "/modules/payments/merchant_accounts" },
-      sms: { sms_sending_limit: "/modules/sms/daily_cap" },
       authentication: {
-        member_registration: "/modules/authentication/sign_up",
-        password_reset: "/modules/authentication/forget_password",
+        account_security: "/modules/authentication",
         roles_permissions: "/modules/authentication/roles",
-        user_access: "/modules/authentication/user_role_assignments",
-        account_security: "/modules/authentication"
+        user_access: "/modules/authentication/user_role_assignments"
       },
+      members: {
+        member_portal: "/member",
+        member_registration: "/modules/authentication/sign_up",
+        password_reset: "/modules/authentication/forget_password"
+      },
+      captcha: { public_page_protection: "/modules/captcha" },
       website: { website: "/modules/website" },
+      email: {
+        email_personalization: "/modules/emails/template_tokens",
+        email_sending_limit: "/modules/emails/daily_cap"
+      },
+      sms: { sms_sending_limit: "/modules/sms/daily_cap" },
+      payment: { payment_providers: "/modules/payments/merchant_accounts" },
       billing: {
         plan_subscription: "/billing/subscription",
         billing_payment_methods: "/billing/payment_methods", invoices: "/billing/invoices"
-      }
+      },
+      ai_assistant: { ai_assistant: "/modules/ai_assistant" }
     }
-    %i[authentication website payment email sms captcha ai_assistant members billing].to_h do |key|
-      [key, groups.fetch(key)]
+    groups.keys.to_h do |key|
+      items = groups.fetch(key)
+      [key, %i[members billing].include?(key) ? items : { howto: "/modules/#{key}/howto", **items }]
     end
+  end
+
+  def task_label(task, locale)
+    return I18n.t("admin_modules.index.howto.title", locale: locale) if task == :howto
+
+    I18n.t("settings_navigation.items.#{task}", locale: locale)
   end
   let(:account) { create(:payment_merchant_account, :alipay, customer: customer) }
   let(:entity) { create(:entity, :with_name_status_schema, customer: customer) }
@@ -171,7 +178,7 @@ RSpec.describe "Customer settings shared shell", type: :request do
             expect(section.css("a").map { |link| URI.parse(link["href"]).path }).to eq(items.values.map { |suffix| root + suffix })
             items.each do |task, suffix|
               link = section.css("a").find { |node| URI.parse(node["href"]).path == root + suffix }
-              label = I18n.t("settings_navigation.items.#{task}", locale: locale)
+              label = task_label(task, locale)
               expect(link.text).to include(label)
               expect(link.parent["data-search-text"]).to include(label) unless container == catalog
             end
@@ -206,7 +213,7 @@ RSpec.describe "Customer settings shared shell", type: :request do
           "/modules/captcha/status" => "/modules/captcha",
           "/modules/payments/merchant_accounts/#{account.id}/edit" => "/modules/payments/merchant_accounts",
           "/billing/invoices/#{invoice.id}" => "/billing/invoices",
-          "/billing/invoices/#{invoice.id}/download" => "/billing/invoices"
+          "/billing/invoices/#{invoice.id}/print" => "/billing/invoices"
         }.each do |suffix, active|
           aggregate_failures(suffix) { expect_shell(root + suffix, active_path: root + active, locale: locale) }
         end

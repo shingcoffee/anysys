@@ -1,7 +1,7 @@
 <%# app/views/admin/modules/emails/templates/index.html.erb %>
 <%= render Admin::Modules::PageComponent.new(
       module_key: "email",
-      breadcrumbs: [{ label: t("admin_modules.nav.modules") }, { label: t("feature_modules.email.entries.content"), path: admin_modules_emails_templates_path(current_customer_id) }, { label: t("feature_modules.email.tabs.templates") }],
+      breadcrumbs: [{ label: t("feature_modules.email.entries.content"), path: admin_modules_emails_templates_path(current_customer_id) }, { label: t("feature_modules.email.tabs.templates") }],
       title: t("feature_modules.email.tabs.templates"),
       description: t("admin_modules.emails.templates.index.description"),
       actions: [{ label: t("admin_modules.emails.templates.actions.new_template"), path: new_admin_modules_emails_template_path(current_customer_id), variant: :primary, icon: :plus }]

@@ -11,7 +11,7 @@ module Admin
       class BaseController < ApplicationController
         include Websites::CurrentSite
 
-        dashboard_menu_item :modules
+        dashboard_menu_item :website_pages
 
         before_action :require_website_module!
 

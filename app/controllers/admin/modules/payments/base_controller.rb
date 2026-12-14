@@ -13,7 +13,7 @@ module Admin
     # Subclasses inherit these before_actions automatically and can focus on
     # their resource-specific behaviour.
     class BaseController < ApplicationController
-      dashboard_menu_item :modules
+      dashboard_menu_item :payments
 
       before_action :require_payments_module!
 

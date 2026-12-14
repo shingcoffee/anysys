@@ -1,6 +1,6 @@
 <% if customer_settings %>
 <%= render Billing::Admin::CustomerInvoiceDetailComponent.new(
-  invoice: invoice, customer_id: customer_id, download: download,
+  invoice: invoice, customer_id: customer_id, printable: printable,
   collection: collection, payment_action: payment_action, form: form
 ) %>
 <% else %>
@@ -54,7 +54,7 @@
     </dl>
   </div>
 
-  <% unless download %>
+  <% unless printable %>
     <% tone_icon, tone_classes = collection_tone %>
     <section class="card overflow-hidden print:hidden" aria-labelledby="invoice-collection-heading">
       <header class="card-header"><h3 id="invoice-collection-heading" class="section-header"><%= t("comp_billing.collection.heading") %></h3></header>

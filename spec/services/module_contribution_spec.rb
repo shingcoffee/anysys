@@ -12,12 +12,12 @@ RSpec.describe ModuleContribution do
   end
 
   it "produces a SidebarNode carrying the requested menu_item" do
-    expect(node(:modules).menu_item).to eq(:modules)
+    expect(node(:payments).menu_item).to eq(:payments)
   end
 
-  it "defaults path correctly for :modules menu_item" do
-    expect(node(:modules).path).to eq("/12345678/admin/modules/payments/entries/payments")
-    expect(node(:modules).match_prefix).to eq("/12345678/admin/modules/payments/entries/payments")
+  it "defaults path to the generic entries page for record tabs" do
+    expect(node(:payments).path).to eq("/12345678/admin/modules/payments/entries/payments")
+    expect(node(:payments).match_prefix).to eq("/12345678/admin/modules/payments/entries/payments")
   end
 
   it "defaults path correctly for :settings menu_item" do
@@ -34,12 +34,12 @@ RSpec.describe ModuleContribution do
       ]
     )
 
-    sidebar_node = parent.to_sidebar_node(menu_item: :modules, module_key: :email, customer_id: 12345678)
+    sidebar_node = parent.to_sidebar_node(menu_item: :communication, module_key: :email, customer_id: 12345678)
 
     expect(sidebar_node.path).to be_nil
     expect(sidebar_node.children.size).to eq(2)
     expect(sidebar_node.children.map(&:label)).to eq(["All Campaigns", "Lists"])
-    expect(sidebar_node.children.map(&:key)).to eq(["modules.email.all_campaigns", "modules.email.lists"])
+    expect(sidebar_node.children.map(&:key)).to eq(["communication.email.all_campaigns", "communication.email.lists"])
   end
 
   describe "#href_for" do
@@ -50,14 +50,14 @@ RSpec.describe ModuleContribution do
         path: ->(customer_id) { "/#{customer_id}/admin/modules/authentication/users" }
       )
 
-      expect(contribution.href_for(customer_id: 12, menu_item: :modules, module_key: "authentication"))
+      expect(contribution.href_for(customer_id: 12, menu_item: :home, module_key: "authentication"))
         .to eq("/12/admin/modules/authentication/users")
     end
 
-    it "uses the modules default path when path is omitted" do
+    it "uses the generic entries path outside Settings when path is omitted" do
       contribution = described_class.new(label: "Payments", entry_key: :payments)
 
-      expect(contribution.href_for(customer_id: 12345678, menu_item: :modules, module_key: :payment))
+      expect(contribution.href_for(customer_id: 12345678, menu_item: :home, module_key: :payment))
         .to eq("/12345678/admin/modules/payments/entries/payments")
     end
 
@@ -73,7 +73,7 @@ RSpec.describe ModuleContribution do
     grouped = described_class.new(label: "Content", entry_key: "content", path: "/templates",
                                    match_prefix: ["/templates", "/assets"])
 
-    sidebar_node = grouped.to_sidebar_node(menu_item: :modules, module_key: :email, customer_id: 1)
+    sidebar_node = grouped.to_sidebar_node(menu_item: :communication, module_key: :email, customer_id: 1)
 
     expect(sidebar_node.match_prefix).to eq(["/templates", "/assets"])
   end

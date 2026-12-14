@@ -18,7 +18,7 @@ module Admin
       include ::Authentication::OwnerAccountProtectable
       include PageAudienceRouting
 
-      dashboard_menu_item :modules
+      dashboard_menu_item :users
 
       before_action :find_user, only: %i[show edit update destroy restore]
       before_action :protect_owner_account!, only: %i[update destroy restore]

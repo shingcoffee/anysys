@@ -8,9 +8,9 @@ RSpec.describe MenuRegistry do
   let(:owner)  { double(owner?: true, admin_or_owner?: true, platform_owner?: true) }
 
   describe ".for" do
-    it "returns the five universal items for members" do
+    it "returns the four universal items for members, with no Modules tab" do
       keys = described_class.for(member).map(&:key)
-      expect(keys).to eq([:home, :assistant, :entities, :modules, :settings])
+      expect(keys).to eq([:home, :assistant, :entities, :settings])
     end
 
     it "returns [] when user is nil" do
@@ -85,6 +85,27 @@ RSpec.describe MenuRegistry do
 
       expect(described_class.for(owner, customer: other_customer).map(&:key)).not_to include(:communication)
       expect(described_class.for(owner, customer: customer).map(&:key)).to include(:communication)
+    end
+  end
+
+  describe ".module_tabs" do
+    it "maps each module-backed tab to the modules its sidebar lists" do
+      expect(described_class.module_tabs).to eq(
+        users: %w[authentication], payments: %w[payment], communication: %w[email sms], website_pages: %w[website]
+      )
+      expect(described_class.module_tabs.keys.map { |key| described_class.item(key).sidebar_contributor }.uniq)
+        .to eq([ModuleTabsContributor])
+    end
+  end
+
+  describe ".item_for_module" do
+    it "resolves the most specific destination fronting a module" do
+      expect(described_class.item_for_module("authentication").key).to eq(:users)
+      expect(described_class.item_for_module(:payment).key).to eq(:payments)
+      expect(described_class.item_for_module("email").key).to eq(:email)
+      expect(described_class.item_for_module("sms").key).to eq(:sms)
+      expect(described_class.item_for_module("website").key).to eq(:website_pages)
+      expect(described_class.item_for_module("captcha")).to be_nil
     end
   end
 

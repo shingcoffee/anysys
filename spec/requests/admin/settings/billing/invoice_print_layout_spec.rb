@@ -17,7 +17,7 @@ RSpec.describe "Customer invoice print layout", type: :request do
   end
 
   it "releases the document and shell before the layout emits its opening tags", :settings_print_fixture do
-    get download_admin_settings_billing_invoice_path(customer.id, invoice)
+    get print_admin_settings_billing_invoice_path(customer.id, invoice)
 
     expect(response).to have_http_status(:ok)
     document = Nokogiri::HTML(response.body)

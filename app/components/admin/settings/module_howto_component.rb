@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 module Admin
-  module Modules
-    class HowtoComponent < ApplicationComponent
+  module Settings
+    class ModuleHowtoComponent < ApplicationComponent
+      include Admin::Maintenance::Platform::ModuleSettingsHelper
+
       # Select links already contributed by each module, so guide actions follow
       # the same tenant-scoped destinations as the navigation and settings menu.
       STEP_DESTINATIONS = {
@@ -77,17 +79,17 @@ module Admin
         collection.find { |link| link.href.to_s.end_with?("/#{suffix}") }
       end
 
+      def header_icon_path = module_header_icon_path(module_card.key)
+
+      def header_icon_class = module_color_classes(module_card.key)
+
       private
 
       def fallback_link(index)
         return links.first if links.any?
-        return settings_links.first if index.zero? && settings_links.any?
+        return unless index.zero?
 
-        if index.zero?
-          ::Dashboard::Link.new(label: t("chrome.menu_bar.items.settings"), href: helpers.admin_setting_path(customer_id))
-        else
-          ::Dashboard::Link.new(label: t("admin_modules.nav.modules"), href: helpers.admin_modules_path(customer_id))
-        end
+        settings_links.first || ::Dashboard::Link.new(label: t("chrome.menu_bar.items.settings"), href: helpers.admin_setting_path(customer_id))
       end
     end
   end

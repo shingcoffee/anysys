@@ -109,12 +109,12 @@ RSpec.describe SidebarComponent, type: :component do
     expect(page).not_to have_css("a[aria-current='page']", text: "Invoices")
   end
 
-  it "uses the Modules section and child-link styling for active Settings sections" do
+  it "uses the Communication section and child-link styling for active Settings sections" do
     module_tree = SidebarTree.new
-    module_tree.add(SidebarNode.new(key: "modules.email", label: "Email", menu_item: :modules, icon: "M0 0",
-                                    children: [SidebarNode.new(key: "modules.email.messages", label: "Messages",
-                                                               menu_item: :modules, path: "/m/messages", icon: "M0 0")]))
-    render_inline described_class.new(tree: module_tree, menu_item: :modules, current_path: "/m/messages")
+    module_tree.add(SidebarNode.new(key: "communication.email", label: "Email", menu_item: :communication, icon: "M0 0",
+                                    children: [SidebarNode.new(key: "communication.email.messages", label: "Messages",
+                                                               menu_item: :communication, path: "/m/messages", icon: "M0 0")]))
+    render_inline described_class.new(tree: module_tree, menu_item: :communication, current_path: "/m/messages")
     module_summary = page.find("details summary")[:class].split
     module_rail = page.find("details ul")[:class]
     module_link = page.find("details ul a")[:class]
@@ -157,17 +157,20 @@ RSpec.describe SidebarComponent, type: :component do
       expect(page).not_to have_text("Empty")
     end
 
-    it "lists Modules groups under their category headings" do
-      tree.add(SidebarNode.new(key: "modules.overview", label: "Overview", menu_item: :modules, path: "/m"))
-      tree.add(category("modules.category.records", "Records & data", menu_item: :modules))
-      tree.add(SidebarNode.new(key: "modules.website", label: "Website", menu_item: :modules, section_root: true, children: [
-        SidebarNode.new(key: "modules.website.pages", label: "Pages", menu_item: :modules, path: "/m/website")
+    it "lists Communication module groups as disclosures without a search field" do
+      tree.add(SidebarNode.new(key: "communication.email", label: "Email", menu_item: :communication, section_root: true, children: [
+        SidebarNode.new(key: "communication.email.send_activities", label: "Send Activity", menu_item: :communication, path: "/m/email")
       ]))
-      render_inline described_class.new(tree: tree, menu_item: :modules, current_path: "/m", mobile: true, search_id: "drawer-modules-search")
+      tree.add(SidebarNode.new(key: "communication.sms", label: "SMS", menu_item: :communication, section_root: true, children: [
+        SidebarNode.new(key: "communication.sms.campaigns", label: "Campaigns", menu_item: :communication, path: "/m/sms")
+      ]))
+      render_inline described_class.new(tree: tree, menu_item: :communication, current_path: "/m/sms", collapsible: true)
 
-      expect(page).to have_field("drawer-modules-search")
-      expect(page).to have_css("h3#drawer-modules-search-modules-category-records", text: "Records & data")
-      expect(page).to have_css("ul[aria-labelledby='drawer-modules-search-modules-category-records'] details summary", text: "Website")
+      expect(page).not_to have_css("input[type=search]")
+      expect(page).to have_css("aside.md\\:flex")
+      expect(page).to have_text(I18n.t("chrome.menu_bar.items.communication"))
+      expect(page).to have_css("details:not([open]) > summary", text: "Email")
+      expect(page).to have_css("details[open] a[aria-current='page']", text: "Campaigns")
     end
   end
 end

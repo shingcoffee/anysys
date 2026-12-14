@@ -36,7 +36,7 @@ class ApplicationController < ActionController::Base
   helper_method :can_copy_definition?
 
   # Class-level DSL — a controller declares which top-level dashboard tab it
-  # belongs to with a single line: `dashboard_menu_item :modules`. Without an
+  # belongs to with a single line: `dashboard_menu_item :users`. Without an
   # explicit declaration the menu is inferred from the request path (see
   # MENU_ITEM_BY_PATH_PREFIX below).
   class_attribute :_dashboard_menu_item, instance_writer: false
@@ -93,13 +93,17 @@ class ApplicationController < ActionController::Base
   # --------------------------------------------------------------------------
 
   MENU_ITEM_BY_PATH_PREFIX = {
-    "/assistant"    => :assistant,
-    "/domains"      => :entities,
-    "/entities"     => :entities,
-    "/pages"        => :entities,
-    "/modules"      => :modules,
-    "/settings"     => :settings,
-    "/maintenance"  => :maintenance
+    "/assistant"              => :assistant,
+    "/domains"                => :entities,
+    "/entities"               => :entities,
+    "/pages"                  => :entities,
+    "/modules/authentication" => :users,
+    "/modules/payments"       => :payments,
+    "/modules/emails"         => :communication,
+    "/modules/sms"            => :communication,
+    "/modules/website"        => :website_pages,
+    "/settings"               => :settings,
+    "/maintenance"            => :maintenance
   }.freeze
 
   def current_dashboard_menu_item

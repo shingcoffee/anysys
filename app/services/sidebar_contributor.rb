@@ -13,7 +13,7 @@ class SidebarContributor
   def self.registry
     [
       EntitiesContributor,
-      ModulesContributor,
+      ModuleTabsContributor,
       SettingsContributor,
       MaintenanceContributor
     ]

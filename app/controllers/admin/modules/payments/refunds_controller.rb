@@ -4,7 +4,7 @@ module Admin
   module Modules
     module Payments
       class RefundsController < BaseController
-        dashboard_menu_item :modules
+        dashboard_menu_item :payments
 
         # Maps a RefundNotAllowed#code to its admin-facing flash key. Any code not
         # listed here (and every ApiError) falls back to the generic failure flash

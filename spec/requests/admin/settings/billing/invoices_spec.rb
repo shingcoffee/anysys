@@ -48,6 +48,12 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
     it_behaves_like "an admin-guarded GET"
   end
 
+  describe "GET print auth" do
+    let(:guard_path) { print_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id) }
+
+    it_behaves_like "an admin-guarded GET"
+  end
+
   # -------------------------------------------------------------------------
   # Happy paths for admin of tenant A
   # -------------------------------------------------------------------------
@@ -135,17 +141,36 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
       end
     end
 
-    it "returns 200 for tenant A's invoice show and download" do
+    it "returns 200 for tenant A's invoice show and print" do
       [
         admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id),
-        download_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
+        print_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
       ].each do |path|
         get path
         expect(response).to have_http_status(:ok)
       end
     end
 
-    it "folds collection into the invoice header and omits in-page tabs from show and download" do
+    it "downloads tenant A's invoice as a PDF attachment named after the invoice number" do
+      get download_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("application/pdf")
+      expect(response.headers["Content-Disposition"]).to start_with("attachment").and include("#{invoice_a.number}.pdf")
+      expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.body).to start_with("%PDF")
+    end
+
+    it "links the invoice page to the PDF download outside Turbo and to the print page" do
+      get admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
+      document = Nokogiri::HTML(response.body)
+
+      download = document.at_css("a[href='#{download_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)}']")
+      expect(download["data-turbo"]).to eq("false")
+      expect(document.at_css("a[href='#{print_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)}']")).to be_present
+    end
+
+    it "folds collection into the invoice header and omits in-page tabs from show and print" do
       get admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
       expect(response).to have_http_status(:ok)
       show_document = Nokogiri::HTML(response.body)
@@ -156,20 +181,22 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
       expect(banner.at_css("header.card-header")).to be_nil
       expect(banner.at_css("[role='status']")).to be_present
 
-      get download_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
+      get print_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
       expect(response).to have_http_status(:ok)
       expect(Nokogiri::HTML(response.body).at_css("[data-billing-tabs]")).to be_nil
     end
 
-    it "formats the download total in currency units rather than raw cents" do
-      get download_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
+    it "formats the print total in currency units rather than raw cents" do
+      get print_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
 
       expect(response.body).to include(Billing::CurrencyResolver.format(9900, "CNY"))
       expect(response.body).not_to include("Total: 9900")
     end
 
-    it "never loads a recovery client secret for the printable document" do
+    it "never loads a recovery client secret for the print page or the PDF" do
       expect(Billing::InvoicePaymentAction).not_to receive(:for)
+      get print_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
+      expect(response).to have_http_status(:ok)
       get download_admin_settings_billing_invoice_path(tenant_a.id, invoice_a.id)
       expect(response).to have_http_status(:ok)
     end
@@ -195,7 +222,7 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
       expect(response.body).to include(exhausted_path)
     end
 
-    it "hides one-time payment on paid, void, draft, and download views" do
+    it "hides one-time payment on paid, void, draft, and print views" do
       paid = create(:billing_invoice, :paid, customer: tenant_a, subscription: sub_a,
                     total_cents: 9900, subtotal_cents: 9900, currency: "CNY", number: "INV-PAID-HIDE")
       voided = create(:billing_invoice, :void, customer: tenant_a, subscription: sub_a,
@@ -211,7 +238,7 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
       get admin_settings_billing_invoice_path(tenant_a.id, paid)
       expect(response.body).not_to include(admin_settings_billing_invoice_one_time_payment_path(tenant_a.id, paid))
 
-      get download_admin_settings_billing_invoice_path(tenant_a.id, invoice_a)
+      get print_admin_settings_billing_invoice_path(tenant_a.id, invoice_a)
       expect(response.body).not_to include(admin_settings_billing_invoice_one_time_payment_path(tenant_a.id, invoice_a))
       expect(response.body).not_to include(I18n.t("settings_billing.one_time_payment.action"))
     end
@@ -246,6 +273,11 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
       get download_admin_settings_billing_invoice_path(tenant_a.id, invoice_b.id)
       expect(response).to have_http_status(:not_found)
     end
+
+    it "blocks admin A from GET print on tenant B's invoice" do
+      get print_admin_settings_billing_invoice_path(tenant_a.id, invoice_b.id)
+      expect(response).to have_http_status(:not_found)
+    end
   end
 
   describe "platform owner on a customer settings path" do
@@ -264,14 +296,11 @@ RSpec.describe "admin/settings/billing/invoices", type: :request do
       expect(response.body).not_to include(invoice_b.number)
     end
 
-    %i[show download].each do |action|
+    { show: :admin_settings_billing_invoice_path,
+      download: :download_admin_settings_billing_invoice_path,
+      print: :print_admin_settings_billing_invoice_path }.each do |action, helper|
       it "cannot #{action} another customer's invoice through this customer's URL" do
-        path = if action == :show
-                 admin_settings_billing_invoice_path(tenant_a.id, invoice_b.id)
-               else
-                 download_admin_settings_billing_invoice_path(tenant_a.id, invoice_b.id)
-               end
-        get path
+        get public_send(helper, tenant_a.id, invoice_b.id)
         expect(response).to have_http_status(:not_found)
         expect(response.body).not_to include(invoice_b.number)
       end

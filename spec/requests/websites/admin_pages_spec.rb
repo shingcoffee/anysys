@@ -131,8 +131,8 @@ RSpec.describe "Websites::Admin::Pages", type: :request do
   it "GET new is allowed for an admin when the module is enabled" do
     get "#{index_path}/pages/new"
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include("lg:w-72")
     document = Nokogiri::HTML(response.body)
+    expect(document.at_css("#app-sidebar")).to be_present
     expect(document.css('[name="website_page[slug]"]')).to be_empty
     expect(document.at_css("form#website-page-form [data-new-page-shell]")).to be_present
     expect(document.at_css("#website-page-identity-heading").text).to eq(I18n.t("website.admin.pages.new.details_heading"))

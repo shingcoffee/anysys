@@ -5,7 +5,7 @@ module Admin
     module Emails
       class DashboardController < ApplicationController
 
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
 
         def show
           @since, @until_date = ::Emails::Analytics::DateRange.clamp(

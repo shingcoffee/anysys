@@ -2,9 +2,9 @@
 
 require "rails_helper"
 
-RSpec.describe "Admin::ModuleHowtos#show", type: :request do
+RSpec.describe "Admin::Settings::ModuleHowtos#show", type: :request do
   include_context "as admin"
-  let(:guard_path) { "/#{customer.id}/admin/modules/authentication/howto" }
+  let(:guard_path) { "/#{customer.id}/admin/settings/modules/authentication/howto" }
 
   before { enable_module!("authentication", customer) }
 
@@ -27,10 +27,11 @@ RSpec.describe "Admin::ModuleHowtos#show", type: :request do
     }
 
     %w[authentication email sms payment captcha ai_assistant website].each do |key|
-      get "/#{customer.id}/admin/modules/#{key}/howto"
+      get "/#{customer.id}/admin/settings/modules/#{key}/howto"
 
       expect(response).to have_http_status(:ok)
-      content = Nokogiri::HTML(response.body).at_css("main")
+      document = Nokogiri::HTML(response.body)
+      content = document.at_css("[data-settings-page]")
       rows = content.css("ol > li")
       steps = I18n.t("admin_modules.index.howto.steps.#{key}")
       expect(rows.size).to eq(destinations.fetch(key).size)
@@ -45,9 +46,26 @@ RSpec.describe "Admin::ModuleHowtos#show", type: :request do
         expect(link.text).to include(I18n.t("admin_modules.index.howto.new_tab_hint"))
       end
       expect(content.css('a[href*="/admin/maintenance/"]')).to be_empty
-      expect(content.css('a[href*="/admin/modules/"][href$="/howto"]')).to be_empty
-      expect(Nokogiri::HTML(response.body).css("aside a[aria-current='page'][href$='/howto']").size).to be >= 1
+      expect(content.css('a[href$="/howto"]')).to be_empty
+      current = document.css("aside a[aria-current='page']").map { |link| link["href"] }
+      expect(current).to be_present
+      expect(current.uniq).to eq(["/#{customer.id}/admin/settings/modules/#{key}/howto"]), key
     end
+  end
+
+  it "titles the guide inside the module's Settings section" do
+    get guard_path
+
+    page = Nokogiri::HTML(response.body)
+    crumbs = page.at_css("main nav[aria-label='#{I18n.t('common.aria.breadcrumb')}']")
+    expect(crumbs.css("a, span").map { |node| node.text.squish } - ["/"]).to eq([
+      I18n.t("chrome.menu_bar.items.settings"),
+      I18n.t("feature_modules.authentication.name"),
+      I18n.t("admin_modules.index.howto.page_title", name: I18n.t("feature_modules.authentication.name"))
+    ])
+    expect(page.at_css("main h1").text).to include(
+      I18n.t("admin_modules.index.howto.page_title", name: I18n.t("feature_modules.authentication.name"))
+    )
   end
 
   it "translates the guide and navigation for Chinese readers" do
@@ -58,17 +76,22 @@ RSpec.describe "Admin::ModuleHowtos#show", type: :request do
     expect(response.body).to include(I18n.t("admin_modules.index.howto.steps.authentication", locale: :"zh-CN").first)
   end
 
+  it "no longer serves the guide under the retired Modules tab" do
+    get "/#{customer.id}/admin/modules/authentication/howto"
+    expect(response).to have_http_status(:not_found)
+  end
+
   it "does not expose an unknown module" do
-    get "/#{customer.id}/admin/modules/unknown/howto"
+    get "/#{customer.id}/admin/settings/modules/unknown/howto"
     expect(response).to have_http_status(:not_found)
   end
 
   it "does not expose unavailable modules or another customer's guide" do
-    get "/#{customer.id}/admin/modules/email/howto"
+    get "/#{customer.id}/admin/settings/modules/email/howto"
     expect(response).to have_http_status(:not_found)
 
     other = create(:customer)
-    get "/#{other.id}/admin/modules/authentication/howto"
+    get "/#{other.id}/admin/settings/modules/authentication/howto"
     expect(response).not_to have_http_status(:ok)
   end
 end

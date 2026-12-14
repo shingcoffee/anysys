@@ -164,8 +164,7 @@ RSpec.describe Admin::Dashboard::WorkspaceComponent, type: :component do
     expect(page).to have_text(I18n.t("admin_misc.dashboard.modules.title"))
     expect(page).to have_text(I18n.t("admin_misc.dashboard.modules.description"))
     expect(page).to have_css("h2#dashboard-modules-title .badge", text: "2")
-    expect(page).to have_css("section[aria-labelledby='dashboard-modules-title'] a[href='/#{customer.id}/admin/modules']",
-                             text: I18n.t("admin_misc.dashboard.recents.view_all"))
+    expect(page).not_to have_css("section[aria-labelledby='dashboard-modules-title'] a[href='/#{customer.id}/admin/modules']")
     expect(page).to have_css("h3", text: "User Authentication")
     expect(page).to have_link("Users", href: "/#{customer.id}/admin/modules/authentication/users")
     expect(page).to have_link(I18n.t("admin_misc.dashboard.modules.open_assistant"), href: "/#{customer.id}/admin/assistant")

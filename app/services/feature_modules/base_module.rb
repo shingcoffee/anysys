@@ -74,7 +74,7 @@ module FeatureModules
         nil
       end
 
-      # Dashboard sidebar contribution hook. Called by ModulesContributor
+      # Dashboard sidebar contribution hook. Called by ModuleTabsContributor
       # and SettingsContributor. Return a hash with :entries and :settings
       # (arrays of ModuleContribution).
       def sidebar_contributions(_controller)

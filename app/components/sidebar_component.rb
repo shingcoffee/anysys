@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 class SidebarComponent < ApplicationComponent
-  SEARCHABLE_MENU_ITEMS = %i[settings modules].freeze
-  # Settings and Modules hand tablet widths to their own navigation sheet, so
-  # their full sidebar only appears from the `lg` breakpoint.
-  DESKTOP_ONLY_MENU_ITEMS = %i[settings modules].freeze
+  SEARCHABLE_MENU_ITEMS = %i[settings].freeze
+  # Settings hands tablet widths to its own navigation sheet, so its full
+  # sidebar only appears from the `lg` breakpoint.
+  DESKTOP_ONLY_MENU_ITEMS = %i[settings].freeze
 
   attr_reader :tree, :menu_item, :current_path, :mobile, :search_id
 
@@ -44,7 +44,7 @@ class SidebarComponent < ApplicationComponent
   end
 
   # Settings contributes flat section headings for its catalog. The sidebar
-  # wraps each heading's links in the same disclosure used by Modules.
+  # wraps each heading's links in the same disclosure used by Communication.
   def sectioned?
     menu_item == :settings
   end

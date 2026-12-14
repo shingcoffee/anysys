@@ -84,11 +84,12 @@ RSpec.describe DrawerComponent, type: :component do
     visible_items = MenuRegistry.for(double(admin_or_owner?: true), customer: customer)
 
     render_inline described_class.new(customer: customer, tree: tree, menu_items: visible_items,
-                                      current_menu_item: :modules,
+                                      current_menu_item: :communication,
                                       current_path: "/#{customer.id}/admin/modules/emails/send_activities")
 
-    expect(page).to have_link("Users", href: "/#{customer.id}/admin/modules/authentication/users")
-    expect(page).not_to have_link("Payments")
+    expect(page).to have_css("details[data-menu-item='users']:not([open])")
+    expect(page).to have_link("Users", href: "/#{customer.id}/admin/modules/authentication/users", visible: :all)
+    expect(page).not_to have_link("Payments", visible: :all)
     expect(page).to have_css("details[data-menu-item='communication'][open] summary", text: "Communication")
     expect(page).to have_css("details[data-menu-item='communication'] a", text: "Email")
     expect(page).to have_css("details[data-menu-item='communication'] a[aria-current='page']", text: "Email")
@@ -100,11 +101,31 @@ RSpec.describe DrawerComponent, type: :component do
     visible_items = MenuRegistry.for(double(admin_or_owner?: true), customer: customer)
 
     render_inline described_class.new(customer: customer, tree: tree, menu_items: visible_items,
-                                       current_menu_item: :modules,
+                                       current_menu_item: :website_pages,
                                        current_path: "/#{customer.id}/admin/modules/website/pages/new")
 
     expect(page).not_to have_css("[data-menu-item='pages']")
-    expect(page).to have_css("a[data-menu-item='website_pages'][href='/#{customer.id}/admin/modules/website'][aria-current='page']",
+    expect(page).to have_css("details[data-menu-item='website_pages'][open] a[href='/#{customer.id}/admin/modules/website']",
                              text: "Website")
+  end
+
+  it "nests each module tab's own sidebar under its mobile disclosure" do
+    %w[authentication payment].each { |key| enable_module!(key, customer) }
+    visible_items = MenuRegistry.for(double(admin_or_owner?: true), customer: customer)
+    context = DashboardContext.new(current_user: double(admin_or_owner?: true), current_customer: customer,
+                                   current_menu_item: :users, request_path: "/")
+    module_tree = SidebarBuilder.build(context)
+
+    render_inline described_class.new(customer: customer, tree: module_tree, menu_items: visible_items,
+                                      current_menu_item: :users,
+                                      current_path: "/#{customer.id}/admin/modules/authentication/events")
+
+    users = page.find("details[data-menu-item='users'][open]")
+    expect(users).to have_link(I18n.t("feature_modules.authentication.entries.events"),
+                               href: "/#{customer.id}/admin/modules/authentication/events")
+    expect(page).to have_css("details[data-menu-item='payments']:not([open])")
+    expect(page.find("details[data-menu-item='payments']", visible: :all))
+      .to have_link(I18n.t("feature_modules.payment.entries.disputes"), visible: :all)
+    expect(page).not_to have_css("[data-menu-item='modules']", visible: :all)
   end
 end

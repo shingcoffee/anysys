@@ -32,8 +32,17 @@ RSpec.describe ApplicationController, type: :controller do
       expect(menu_for("/81721200/admin/maintenance/platform/module_settings/sms/credentials")).to eq(:maintenance)
     end
 
-    it "infers :modules, :entities, :settings, :assistant under /admin/" do
-      expect(menu_for("/81721200/admin/modules")).to eq(:modules)
+    it "infers each module's own record tab, never a Modules tab" do
+      expect(menu_for("/81721200/admin/modules/authentication/events")).to eq(:users)
+      expect(menu_for("/81721200/admin/modules/payments/disputes")).to eq(:payments)
+      expect(menu_for("/81721200/admin/modules/emails/lists")).to eq(:communication)
+      expect(menu_for("/81721200/admin/modules/sms/campaigns")).to eq(:communication)
+      expect(menu_for("/81721200/admin/modules/website/pages/new")).to eq(:website_pages)
+      expect(menu_for("/81721200/admin/modules")).to eq(:home)
+      expect(menu_for("/81721200/admin/settings/modules/payment/howto")).to eq(:settings)
+    end
+
+    it "infers :entities, :settings, :assistant under /admin/" do
       expect(menu_for("/81721200/admin/entities/123")).to eq(:entities)
       expect(menu_for("/81721200/admin/domains/5/pages")).to eq(:entities)
       expect(menu_for("/81721200/admin/pages/7")).to eq(:entities)

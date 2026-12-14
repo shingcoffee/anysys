@@ -2,29 +2,20 @@
 
 module Admin
   module Dashboard
-    # One enabled-module card. The default variant is the compact card used on
-    # Admin Home; the :rich variant powers the Modules hub with a full quick
-    # link list for module records.
+    # One enabled-module card on Admin Home.
     class ModuleCardComponent < ApplicationComponent
       include Admin::Maintenance::Platform::ModuleSettingsHelper
 
       Link = Struct.new(:label, :href, keyword_init: true)
 
-      attr_reader :key, :name, :description, :primary, :secondaries, :links, :variant
+      attr_reader :key, :name, :description, :primary, :secondaries
 
-      def initialize(key:, name:, description:, primary: nil, secondaries: [],
-                     links: nil, variant: :default)
+      def initialize(key:, name:, description:, primary: nil, secondaries: [])
         @key = key
         @name = name
         @description = description
         @primary = primary
         @secondaries = Array(secondaries)
-        @links = links
-        @variant = variant.to_sym
-      end
-
-      def rich?
-        variant == :rich
       end
 
       def module_icon_path
@@ -48,12 +39,6 @@ module Admin
 
       def secondary_links
         secondaries.filter_map { |link| coerce_link(link) }
-      end
-
-      def quick_links
-        source = links.presence || [primary, *Array(secondaries)]
-        all = source.filter_map { |link| coerce_link(link) }
-        all.uniq(&:href)
       end
 
       private

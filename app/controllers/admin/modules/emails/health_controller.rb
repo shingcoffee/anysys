@@ -5,7 +5,7 @@ module Admin
     module Emails
       class HealthController < ApplicationController
 
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
 
         def index
           @since, @until_date = ::Emails::Analytics::DateRange.clamp(

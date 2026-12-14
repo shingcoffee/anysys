@@ -160,5 +160,14 @@ RSpec.describe "billing payment method + standard plans routing", type: :routing
         id:          "7"
       )
     end
+
+    it "routes GET print" do
+      expect(get: "/#{cid}/admin/settings/billing/invoices/7/print").to route_to(
+        controller:  "admin/settings/billing/invoices",
+        action:      "print",
+        customer_id: cid,
+        id:          "7"
+      )
+    end
   end
 end

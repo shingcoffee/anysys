@@ -15,8 +15,6 @@ module Admin
       # Authorization: RouteAuthorization gates /:cid/admin/* for admin/owner.
       class TranscriptionsController < ApplicationController
         include ::SpeechToText::TranscriptionEnqueueing
-
-        dashboard_menu_item :modules
       end
     end
   end

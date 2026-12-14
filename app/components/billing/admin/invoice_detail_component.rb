@@ -32,23 +32,27 @@ module Billing
       }.freeze
       NEUTRAL_TONE = [:info, "bg-surface-active text-text-secondary"].freeze
 
-      def initialize(invoice:, customer_id:, platform: false, customer_settings: false, download: false,
+      def initialize(invoice:, customer_id:, platform: false, customer_settings: false, printable: false,
                      collection: nil, payment_action: nil, form: nil, settlement: {})
         @invoice     = invoice
         @customer_id = customer_id.to_s
         @platform    = platform
         @customer_settings = customer_settings && !platform
-        @download = download
+        @printable = printable
         @collection, @payment_action, @form = collection, payment_action, form
         @settlement = settlement || {}
       end
 
-      attr_reader :invoice, :customer_id, :platform, :customer_settings, :download
+      attr_reader :invoice, :customer_id, :platform, :customer_settings, :printable
       attr_reader :collection, :payment_action, :form
       attr_reader :settlement
 
       def download_path
         helpers.download_admin_settings_billing_invoice_path(platform? ? invoice.customer_id : customer_id, invoice)
+      end
+
+      def print_path
+        helpers.print_admin_settings_billing_invoice_path(customer_id, invoice)
       end
 
       def platform? = platform
@@ -81,20 +85,20 @@ module Billing
       end
 
       def show_mark_paid?
-        !download && platform? && invoice.status.in?(%w[open uncollectible]) && fact(collection, :can_mark_paid) == true
+        !printable && platform? && invoice.status.in?(%w[open uncollectible]) && fact(collection, :can_mark_paid) == true
       end
 
       def show_void?
-        !download && platform? && invoice.status.in?(%w[draft open uncollectible]) && fact(collection, :can_void) == true
+        !printable && platform? && invoice.status.in?(%w[draft open uncollectible]) && fact(collection, :can_void) == true
       end
 
       def show_retry?
-        !download && invoice.status.in?(%w[open uncollectible]) &&
+        !printable && invoice.status.in?(%w[open uncollectible]) &&
           !collection_state.in?(%w[pending requires_action settled stopped reconciliation_required]) && fact(collection, :can_retry) == true
       end
 
       def show_one_time_payment?
-        !download && !platform? && invoice.status.to_s.in?(%w[open uncollectible]) &&
+        !printable && !platform? && invoice.status.to_s.in?(%w[open uncollectible]) &&
           !collection_state.in?(%w[requires_action settled stopped reconciliation_required]) &&
           fact(collection, :can_pay_one_time) == true
       end
@@ -104,7 +108,7 @@ module Billing
       end
 
       def show_collection_authorization?
-        !download && platform? && invoice.status.in?(%w[open uncollectible]) &&
+        !printable && platform? && invoice.status.in?(%w[open uncollectible]) &&
           !collection_state.in?(%w[pending requires_action settled reconciliation_required]) && fact(collection, :can_authorize_collection) == true
       end
 
@@ -131,7 +135,7 @@ module Billing
       end
 
       def stripe_recovery?
-        !download && !platform? && collection_state == "requires_action" && fact(payment_action, :kind).to_s == "stripe_sca"
+        !printable && !platform? && collection_state == "requires_action" && fact(payment_action, :kind).to_s == "stripe_sca"
       end
 
       def form_record = invoice
@@ -154,7 +158,7 @@ module Billing
       end
 
       def show_operator_panel?
-        platform? && !download && (show_mark_paid? || show_retry? || show_collection_authorization?)
+        platform? && !printable && (show_mark_paid? || show_retry? || show_collection_authorization?)
       end
 
       def recovery_data

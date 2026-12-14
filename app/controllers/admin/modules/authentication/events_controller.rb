@@ -11,7 +11,7 @@ module Admin
       # on pre-auth paths), so scope explicitly with for_customer rather than a
       # tenant default — a bare .all would leak every tenant's events.
       class EventsController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :users
 
         # Events that indicate a failure or security concern render in red.
         WARN_EVENTS = %w[login_failed locked_out mfa_failed throttled].freeze

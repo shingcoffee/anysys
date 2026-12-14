@@ -117,11 +117,11 @@ module Dashboard
       context = DashboardContext.new(
         current_user: nil,
         current_customer: @customer,
-        current_menu_item: :modules,
+        current_menu_item: :home,
         request_path: "/"
       )
       contributions = fm.registration_class.sidebar_contributions(context)
-      entries = links_from(contributions[:entries], menu_item: :modules, module_key: fm.key)
+      entries = links_from(contributions[:entries], menu_item: :home, module_key: fm.key)
       [entries.first, entries.drop(1).first(2), entries]
     end
 

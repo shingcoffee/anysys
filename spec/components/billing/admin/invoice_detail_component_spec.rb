@@ -63,6 +63,7 @@ RSpec.describe Billing::Admin::InvoiceDetailComponent, type: :component do
       void_admin_maintenance_platform_billing_invoice_path:      "/cid/billing/invoices/1/void",
       retry_admin_maintenance_platform_billing_invoice_path:     "/cid/billing/invoices/1/retry",
       download_admin_settings_billing_invoice_path: "/12345678/admin/settings/billing/invoices/1/download",
+      print_admin_settings_billing_invoice_path: "/12345678/admin/settings/billing/invoices/1/print",
       admin_settings_billing_invoice_one_time_payment_path: "/12345678/admin/settings/billing/invoices/1/one_time_payment",
       protect_against_forgery?: false
     )
@@ -226,21 +227,24 @@ RSpec.describe Billing::Admin::InvoiceDetailComponent, type: :component do
       expect(page).to have_text("Due date")
       expect(page).to have_text("Paid at")
       expect(page).to have_link("Download", href: "/12345678/admin/settings/billing/invoices/1/download")
-      expect(page).to have_css('button[data-action="billing-invoice#print"]')
+      expect(page).to have_css('a[data-turbo="false"]', text: "Download")
+      expect(page).to have_link("Print", href: "/12345678/admin/settings/billing/invoices/1/print")
+      expect(page).not_to have_css('button[data-action="billing-invoice#print"]')
       expect(page).to have_css(".card")
       expect(page).not_to have_button("Mark as Paid")
       expect(page).not_to have_button("Retry Collection")
       expect(page).not_to have_button("Void Invoice")
     end
 
-    it "uses the same full content for the HTML download without a self-link" do
-      render_detail(customer_settings: true, download: true)
+    it "uses the same full content for the print page without a self-link" do
+      render_detail(customer_settings: true, printable: true)
       expect(page).to have_text("Pro Monthly subscription")
       expect(page).to have_text("Coupon SAVE10")
       expect(page).to have_text("Tax (6%)")
       expect(page).to have_text("¥94.44")
-      expect(page).to have_button("Print")
+      expect(page).to have_css('button[data-action="billing-invoice#print"]', text: "Print")
       expect(page).not_to have_link("Download")
+      expect(page).not_to have_link("Print")
     end
 
     it "keeps explicit platform actions even if the presentation flag is accidentally supplied" do
@@ -255,7 +259,7 @@ RSpec.describe Billing::Admin::InvoiceDetailComponent, type: :component do
     it "handles a draft without dates or line items in both responsive layouts" do
       allow(invoice).to receive_messages(number: nil, status: "draft", line_items: [], period_start: nil, period_end: nil,
                                          issued_at: nil, due_at: nil, paid_at: nil, discount_cents: 0, tax_cents: 0)
-      render_detail(customer_settings: true, download: true)
+      render_detail(customer_settings: true, printable: true)
       expect(page).to have_text("(draft)")
       expect(page).to have_text("No line items.", count: 2)
       expect(page).to have_css("dd", text: "—", count: 3)
@@ -276,7 +280,7 @@ RSpec.describe Billing::Admin::InvoiceDetailComponent, type: :component do
 
     it "localizes the customer document" do
       I18n.with_locale(:"zh-CN") do
-        render_detail(customer_settings: true, download: true)
+        render_detail(customer_settings: true, printable: true)
         expect(page).to have_text(I18n.t("comp_billing.invoice_detail.billing_period"))
         expect(page).to have_text(I18n.t("comp_billing.invoice_table.statuses.paid"))
         expect(page).not_to have_css(".translation_missing")
@@ -284,14 +288,14 @@ RSpec.describe Billing::Admin::InvoiceDetailComponent, type: :component do
     end
   end
 
-  it "keeps requires-action recovery on the original tenant payment and omits secrets from download" do
+  it "keeps requires-action recovery on the original tenant payment and omits secrets from the print page" do
     allow(invoice).to receive(:status).and_return("open")
     action = { kind: :stripe_sca, publishable_key: "pk_test", client_secret: "pi_exact_secret" }
     render_detail(customer_settings: true, collection: { state: "requires_action", can_retry: false }, payment_action: action)
     expect(page).to have_css('[data-payments--stripe-card-client-secret-value="pi_exact_secret"]')
     expect(page).to have_button("Complete payment authentication")
     expect(page).not_to have_button("Pay invoice")
-    render_detail(customer_settings: true, download: true, collection: { state: "requires_action", can_retry: true }, payment_action: action)
+    render_detail(customer_settings: true, printable: true, collection: { state: "requires_action", can_retry: true }, payment_action: action)
     expect(page).not_to have_css('[data-controller="payments--stripe-card"], form')
     expect(page.native.to_s).not_to include("pi_exact_secret")
   end
@@ -369,7 +373,7 @@ RSpec.describe Billing::Admin::InvoiceDetailComponent, type: :component do
     expect(page).not_to have_link("One-time payment")
 
     allow(invoice).to receive(:status).and_return("open")
-    render_detail(customer_settings: true, download: true, collection: { can_pay_one_time: true, state: "ready" })
+    render_detail(customer_settings: true, printable: true, collection: { can_pay_one_time: true, state: "ready" })
     expect(page).not_to have_link("One-time payment")
   end
 

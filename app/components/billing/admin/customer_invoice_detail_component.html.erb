@@ -1,8 +1,8 @@
 <div data-controller="billing-invoice" class="min-w-0 flex flex-col gap-6 text-body print:overflow-visible">
-  <section class="card min-w-0 overflow-hidden print:overflow-visible print:border-0 print:shadow-none <%= 'mx-auto w-full max-w-4xl' if download %>">
+  <section class="card min-w-0 overflow-hidden print:overflow-visible print:border-0 print:shadow-none <%= 'mx-auto w-full max-w-4xl' if printable %>">
     <header class="flex flex-col gap-4 border-b border-border-subtle px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
       <div class="min-w-0 flex flex-col gap-1.5">
-        <% if download %>
+        <% if printable %>
           <h2 class="section-header break-all"><%= t("comp_billing.invoice_detail.invoice_number", number: invoice.number.presence || t("comp_billing.invoice_detail.draft")) %></h2>
         <% end %>
         <div class="flex flex-wrap items-center gap-2" <% if show_collection_row? %>aria-labelledby="invoice-collection-heading"<% end %>>
@@ -20,19 +20,23 @@
           <p class="text-title tabular-nums"><%= format_amount(invoice.total_cents) %></p>
         </div>
         <div class="flex flex-wrap gap-2 print:hidden">
-          <% unless download %>
+          <% unless printable %>
             <% if show_retry? %><%= button_to t("comp_billing.invoice_detail.pay_invoice"), retry_path, method: :post, class: "btn btn-primary btn-sm" %><% end %>
             <% if show_one_time_payment? %><%= link_to t("settings_billing.one_time_payment.action"), one_time_payment_path, class: "btn #{show_retry? ? 'btn-secondary' : 'btn-primary'} btn-sm" %><% end %>
             <% if show_collection_row? %>
               <%= link_to t("settings_navigation.items.billing_payment_methods"), helpers.admin_settings_billing_payment_methods_path(customer_id), class: "btn btn-ghost btn-sm" %>
             <% end %>
-            <%= link_to download_path, class: "btn btn-ghost btn-sm" do %>
+            <%= link_to download_path, class: "btn btn-ghost btn-sm", data: { turbo: false } do %>
               <%= render Billing::Admin::IconComponent.new(name: :download, class_name: "size-4") %><%= t("common.actions.download") %>
             <% end %>
+            <%= link_to print_path, class: "btn btn-ghost btn-sm" do %>
+              <%= render Billing::Admin::IconComponent.new(name: :printer, class_name: "size-4") %><%= t("comp_billing.invoice_detail.print") %>
+            <% end %>
+          <% else %>
+            <button type="button" data-action="billing-invoice#print" class="btn btn-ghost btn-sm">
+              <%= render Billing::Admin::IconComponent.new(name: :printer, class_name: "size-4") %><%= t("comp_billing.invoice_detail.print") %>
+            </button>
           <% end %>
-          <button type="button" data-action="billing-invoice#print" class="btn btn-ghost btn-sm">
-            <%= render Billing::Admin::IconComponent.new(name: :printer, class_name: "size-4") %><%= t("comp_billing.invoice_detail.print") %>
-          </button>
         </div>
       </div>
     </header>

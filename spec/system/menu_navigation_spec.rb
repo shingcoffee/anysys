@@ -38,6 +38,7 @@ RSpec.describe "Dashboard menu navigation", type: :request do
       expect(item.text.squish).to include(I18n.t("chrome.menu_bar.items.#{key}"))
     end
     expect(menu.at_css("[data-menu-item='account']")).to be_nil
+    expect(menu.at_css("[data-menu-item='modules']")).to be_nil
   end
 
   it "admins see universal menu destinations with their current localized labels" do
@@ -45,7 +46,7 @@ RSpec.describe "Dashboard menu navigation", type: :request do
     get "/#{customer.id}/admin/dashboard"
 
     expect(response).to have_http_status(:ok)
-    expect_menu_labels(%i[home assistant users entities modules settings])
+    expect_menu_labels(%i[home assistant users entities settings])
     expect(Nokogiri::HTML(response.body).at_css("nav[aria-label='Dashboard menu'] [data-menu-item='maintenance']")).to be_nil
   end
 
@@ -54,6 +55,6 @@ RSpec.describe "Dashboard menu navigation", type: :request do
     get "/#{customer.id}/admin/dashboard"
 
     expect(response).to have_http_status(:ok)
-    expect_menu_labels(%i[home assistant users entities modules settings maintenance])
+    expect_menu_labels(%i[home assistant users entities settings maintenance])
   end
 end

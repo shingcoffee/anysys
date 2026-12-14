@@ -46,9 +46,10 @@ class ModuleContribution
 
   def default_path(menu_item, module_key, customer_id)
     segment = module_key.to_s.pluralize
-    case menu_item
-    when :modules  then "/#{customer_id}/admin/modules/#{segment}/entries/#{entry_key}"
-    when :settings then "/#{customer_id}/admin/settings/modules/#{segment}/#{entry_key}"
+    if menu_item == :settings
+      "/#{customer_id}/admin/settings/modules/#{segment}/#{entry_key}"
+    else
+      "/#{customer_id}/admin/modules/#{segment}/entries/#{entry_key}"
     end
   end
 end

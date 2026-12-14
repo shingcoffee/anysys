@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 class ShellComponent < ApplicationComponent
-  # Modules, Communication, Entities, Settings, and Maintenance open with the full sidebar.
+  # Communication, Entities, Settings, and Maintenance open with the full sidebar.
   # Every other top-menu destination starts collapsed to the icon rail.
-  EXPANDED_SIDEBAR_MENU_ITEMS = %i[modules communication entities settings maintenance].freeze
+  EXPANDED_SIDEBAR_MENU_ITEMS = %i[communication entities settings maintenance].freeze
 
   def initialize(customer:, user:, tree:, menu_items:, current_menu_item:,
                  current_path:, container_width: :wide, settings_printable: false)
@@ -47,7 +47,7 @@ class ShellComponent < ApplicationComponent
     @sidebar_collapsed = case request.cookies[sidebar_cookie]
                          when "collapsed" then true
                          when "expanded" then false
-                         else !EXPANDED_SIDEBAR_MENU_ITEMS.include?(active_menu_key)
+                         else !EXPANDED_SIDEBAR_MENU_ITEMS.include?(current_menu_item)
                          end
   end
 
@@ -56,7 +56,7 @@ class ShellComponent < ApplicationComponent
   end
 
   def sidebar_cookie
-    "#{SIDEBAR_COOKIE_PREFIX}#{active_menu_key}"
+    "#{SIDEBAR_COOKIE_PREFIX}#{current_menu_item}"
   end
 
   # The wrapper owns the animated width: the icon rail when collapsed, the
@@ -97,14 +97,5 @@ class ShellComponent < ApplicationComponent
                 "relative flex-1 min-h-0 overflow-auto bg-canvas"
               end
     settings_printable? ? "#{classes} print:block print:h-auto print:overflow-visible print:bg-white" : classes
-  end
-
-  private
-
-  # Same match MenuBarComponent uses to highlight a top-menu item. Users,
-  # Payments, and Communication share the modules sidebar tree, so the
-  # highlighted item — not the sidebar contributor — decides the default.
-  def active_menu_key
-    menu_items.find { |item| item.active_for?(customer, current_path.to_s) }&.key || current_menu_item
   end
 end

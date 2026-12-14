@@ -1,14 +1,12 @@
-<%= render Admin::Modules::PageComponent.new(
-      module_key: module_card.key,
-      breadcrumbs: [
-        { label: t("admin_modules.nav.modules") },
-        { label: module_card.name },
-        { label: t("admin_modules.index.howto.title") }
-      ],
+<%= render Admin::Settings::PageComponent.new(
+      customer_id: customer_id,
+      breadcrumbs: [{ label: module_card.name }],
       title: t("admin_modules.index.howto.page_title", name: module_card.name),
-      description: t("admin_modules.index.howto.page_description", name: module_card.name)
+      description: t("admin_modules.index.howto.page_description", name: module_card.name),
+      icon_path: header_icon_path,
+      icon_class: header_icon_class
     ) do %>
-  <div class="mx-auto w-full max-w-4xl">
+  <div class="w-full max-w-4xl">
     <section class="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-xs" aria-label="<%= t('admin_modules.index.howto.title') %>">
       <ol class="divide-y divide-border-subtle">
         <% steps.each_with_index do |step, index| %>

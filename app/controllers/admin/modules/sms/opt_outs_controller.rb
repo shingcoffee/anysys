@@ -9,7 +9,7 @@ module Admin
       # messaged — so one tenant can't enumerate another tenant's recipients.
       # Global rows show a blank "scope".
       class OptOutsController < ApplicationController
-        dashboard_menu_item :modules
+        dashboard_menu_item :communication
 
         def index
           @columns = [
