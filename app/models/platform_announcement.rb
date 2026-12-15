@@ -10,12 +10,6 @@ class PlatformAnnouncement < ApplicationRecord
 
   validate :selected_audience_is_valid
 
-  has_many :dismissals,
-           class_name:  "PlatformAnnouncementDismissal",
-           foreign_key: :platform_announcement_id,
-           inverse_of:  :announcement,
-           dependent:   :delete_all
-
   has_many :reads,
            class_name:  "PlatformAnnouncementRead",
            foreign_key: :platform_announcement_id,
@@ -32,11 +26,6 @@ class PlatformAnnouncement < ApplicationRecord
   }
 
   scope :live, ->(now = Time.current) { kept.published.within_window(now) }
-
-  scope :dismissed_by, ->(user_id, customer_id) {
-    where(id: PlatformAnnouncementDismissal.where(user_id: user_id, customer_id: customer_id)
-                                           .select(:platform_announcement_id))
-  }
 
   def all_customers? = audience == "all"
 

@@ -112,7 +112,7 @@ RSpec.describe Notifications::Stream do
       )
       expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to).with(
         stream,
-        target: Platform::AnnouncementBannerComponent::STACK_DOM_ID,
+        target: Banners::StackComponent::DOM_ID,
         html: kind_of(String)
       )
     end
@@ -176,7 +176,7 @@ RSpec.describe Notifications::Stream do
       )
       expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to).with(
         stream,
-        target: Platform::AnnouncementBannerComponent::STACK_DOM_ID,
+        target: Banners::StackComponent::DOM_ID,
         html: kind_of(String)
       )
       expect(Turbo::StreamsChannel).not_to have_received(:broadcast_prepend_to)
@@ -184,7 +184,7 @@ RSpec.describe Notifications::Stream do
   end
 
   describe ".refresh_announcement!" do
-    it "removes an expired banner while keeping bell history on matching admins' existing streams" do
+    it "refreshes the banner stack while keeping bell history on matching admins' existing streams" do
       admin
       other_admin = create(:user, :admin)
       ends_at = Time.zone.parse("2026-10-11 13:00:00")
@@ -198,8 +198,8 @@ RSpec.describe Notifications::Stream do
 
       stream = described_class.name(user_id: admin.id)
       expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to).with(
-        stream, target: Platform::AnnouncementBannerComponent::STACK_DOM_ID,
-        html: satisfy { |html| !html.include?("Expired banner") }
+        stream, target: Banners::StackComponent::DOM_ID,
+        html: a_string_including(%(src="#{Rails.application.routes.url_helpers.admin_banners_path(customer.id)}"))
       )
       expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to).with(
         stream, target: NotificationsInboxComponent::LIST_DOM_ID, html: a_string_including("Expired banner")

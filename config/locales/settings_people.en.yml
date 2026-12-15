@@ -99,6 +99,8 @@ en:
       page_groups: Page groups
       dashboards: Organization overview
       platform_announcement_dismissals: Dismiss announcements
+      banner_dismissals: Dismiss banners
+      banners: Refresh banners
       platform_announcement_reads: Read announcements
       support_ticket_reads: Read support requests
       support_ticket_messages: Support replies

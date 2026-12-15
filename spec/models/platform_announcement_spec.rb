@@ -194,16 +194,6 @@ RSpec.describe PlatformAnnouncement, type: :model do
 
       expect(described_class.newest_first.to_a).to eq([ new, old ])
     end
-
-    it ".dismissed_by selects only what that user dismissed in that tenant" do
-      customer     = create(:customer)
-      admin        = create(:user, :admin, customer: customer)
-      dismissed    = create(:platform_announcement, :published)
-      create(:platform_announcement, :published)
-      PlatformAnnouncementDismissal.record!(announcement: dismissed, user_id: admin.id, customer_id: customer.id)
-
-      expect(described_class.dismissed_by(admin.id, customer.id)).to eq([ dismissed ])
-    end
   end
 
   describe "#discard_or_destroy!" do

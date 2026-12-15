@@ -8,6 +8,11 @@ RSpec.describe ShellComponent, type: :component do
   let(:tree)     { SidebarTree.new }
   let(:items)    { MenuRegistry.for(user) }
 
+  before do
+    stub_const("Banners::Resolver", Module.new { def self.call(_) = [] }) unless Banners.const_defined?(:Resolver)
+    allow(Banners::Resolver).to receive(:call).and_return([])
+  end
+
   def render_shell(current_menu_item:, current_path:, **opts)
     render_inline described_class.new(
       customer: customer, user: user, tree: tree,
@@ -157,6 +162,25 @@ RSpec.describe ShellComponent, type: :component do
     render_shell(current_menu_item: :pages, current_path: "/x", container_width: :edge)
     expect(page).not_to have_selector("aside.hidden.md\\:flex")
     expect(page).to have_css("main#main-content.overflow-hidden")
+  end
+
+  it "mounts the purchase prompt banner for the customer's admin" do
+    admin = create(:user, :admin, customer: customer)
+    message = Banners::Message.new(
+      key: "billing-free_plan",
+      source: :billing,
+      severity: :promotion,
+      title: "Upgrade",
+      body: "You're on the free plan",
+      actions: [Banners::Action.new(label: "Compare plans", href: "/plans", primary: true)]
+    )
+    allow(Banners::Resolver).to receive(:call).and_return([message])
+    render_inline described_class.new(
+      customer: customer, user: admin, tree: tree, menu_items: items,
+      current_menu_item: :home, current_path: "/#{customer.id}/admin"
+    )
+    expect(page).to have_css("#app-banners #app-banner-billing-free_plan")
+    expect(page).to have_text("You're on the free plan")
   end
 
   it "exposes a skip link to main content" do

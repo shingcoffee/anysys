@@ -477,3 +477,19 @@ en:
       period_end: "Period end"
       empty: "No subscriptions found."
       cancel_confirm: "Cancel subscription for customer %{customer}?"
+
+    purchase_prompt:
+      plan_fallback: "your subscription"
+      free_plan:
+        title: "You're on the %{plan} plan"
+        body: "Upgrade to a paid plan for higher limits on everything you build. Your pages, data, and settings carry over the moment you switch."
+        dismiss: "Hide upgrade reminder"
+      unpaid_invoice:
+        title_single: "Invoice %{number} is awaiting payment"
+        title_single_overdue: "Invoice %{number} is overdue"
+        title_multiple: "You have %{count} unpaid invoices"
+        title_multiple_overdue: "%{count} unpaid invoices are overdue"
+        body:
+          keep_access: "Pay %{amount} by %{deadline} to keep %{plan} running without interruption. Your limits, pages, and data stay exactly as they are."
+          activate: "Complete your payment of %{amount} to activate %{plan} and unlock its higher limits right away."
+          settle: "Settle %{amount} to keep your account in good standing and avoid any interruption to your workspace."

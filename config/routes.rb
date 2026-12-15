@@ -245,9 +245,10 @@ Rails.application.routes.draw do
       resource :dashboard, only: :show, controller: "dashboards"
       get "assistant", to: "assistants#show", as: :assistant
 
-      # Session dismiss for the admin-chrome banner. Tenant admins must be able
-      # to POST this; do not nest it under /admin/maintenance/platform/.
-      resources :platform_announcement_dismissals, only: [:create]
+      # Persistent dismiss for the admin-chrome banner stack. Tenant admins
+      # must be able to POST this; do not nest it under /admin/maintenance/platform/.
+      resources :banner_dismissals, only: :create
+      get "banners", to: "banners#show", as: :banners
 
       # Per-user mark-read for the admin-chrome notification bell. Same tenant
       # admin prefix as dismissals — not /admin/maintenance/platform/.

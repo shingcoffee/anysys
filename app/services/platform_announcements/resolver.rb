@@ -13,14 +13,6 @@ module PlatformAnnouncements
       def for_customer(customer_id, dismissed_ids: [], now: Time.current)
         new(customer_id: customer_id, dismissed_ids: dismissed_ids, now: now).call
       end
-
-      # Convenience for the banner: derives the dismissed set from the viewer.
-      def for_viewer(user:, customer_id:, now: Time.current)
-        dismissed = PlatformAnnouncementDismissal.announcement_ids_for(
-          user_id: user&.id, customer_id: customer_id
-        )
-        for_customer(customer_id, dismissed_ids: dismissed, now: now)
-      end
     end
 
     def initialize(customer_id:, dismissed_ids: [], now: Time.current)

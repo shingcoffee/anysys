@@ -22,6 +22,8 @@ class ShellComponent < ApplicationComponent
 
   def settings_printable? = @settings_printable
 
+  def banner_context = Banners::Context.for_request(user: user, customer: customer, request_path: current_path)
+
   def root_print_classes
     "print:block print:h-auto print:overflow-visible print:bg-white print:[&>*:not([data-shell-workspace])]:hidden" if settings_printable?
   end

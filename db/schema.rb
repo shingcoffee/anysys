@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_160000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_120000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -150,6 +150,17 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_160000) do
     t.boolean "allow_customer_signup", default: true, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+  end
+
+  create_table "banner_dismissals", force: :cascade do |t|
+    t.string "banner_key", limit: 100, null: false
+    t.datetime "created_at", null: false
+    t.integer "customer_id", null: false
+    t.datetime "expires_at"
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["customer_id", "user_id", "banner_key"], name: "index_banner_dismissals_unique", unique: true
+    t.index ["user_id"], name: "index_banner_dismissals_on_user_id"
   end
 
   create_table "billing_collection_attempts", force: :cascade do |t|
@@ -1456,15 +1467,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_160000) do
     t.index ["user_id"], name: "index_people_pending_claims_on_user_id", unique: true
   end
 
-  create_table "platform_announcement_dismissals", force: :cascade do |t|
-    t.datetime "created_at", null: false
-    t.integer "customer_id", null: false
-    t.integer "platform_announcement_id", null: false
-    t.bigint "user_id", null: false
-    t.index ["platform_announcement_id"], name: "idx_on_platform_announcement_id_49a2143c2e"
-    t.index ["user_id", "customer_id", "platform_announcement_id"], name: "idx_platform_announcement_dismissals_unique", unique: true
-  end
-
   create_table "platform_announcement_reads", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.integer "customer_id", null: false
@@ -1926,6 +1928,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_160000) do
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "ai_assistant_subsystem_builds", "ai_assistant_conversations", column: "conversation_id", on_delete: :cascade
   add_foreign_key "ai_assistant_subsystem_builds", "users", on_delete: :cascade
+  add_foreign_key "banner_dismissals", "customers", on_delete: :cascade
+  add_foreign_key "banner_dismissals", "users", on_delete: :cascade
   add_foreign_key "billing_collection_attempts", "billing_invoices", on_delete: :restrict
   add_foreign_key "billing_collection_attempts", "billing_payment_methods", on_delete: :restrict
   add_foreign_key "billing_collection_attempts", "customers", on_delete: :restrict
@@ -2026,9 +2030,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_160000) do
   add_foreign_key "people_pending_claims", "customers"
   add_foreign_key "people_pending_claims", "entity_entries", on_delete: :nullify
   add_foreign_key "people_pending_claims", "users", on_delete: :cascade
-  add_foreign_key "platform_announcement_dismissals", "customers", on_delete: :cascade
-  add_foreign_key "platform_announcement_dismissals", "platform_announcements", on_delete: :cascade
-  add_foreign_key "platform_announcement_dismissals", "users", on_delete: :cascade
   add_foreign_key "platform_announcement_reads", "customers", on_delete: :cascade
   add_foreign_key "platform_announcement_reads", "platform_announcements", on_delete: :cascade
   add_foreign_key "platform_announcement_reads", "users", on_delete: :cascade

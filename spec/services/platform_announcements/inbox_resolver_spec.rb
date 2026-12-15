@@ -108,8 +108,9 @@ RSpec.describe PlatformAnnouncements::InboxResolver do
   it "does not honour banner dismissals" do
     announcement = create(:platform_announcement, :published, :all_customers)
     admin = create(:user, :admin, customer: customer)
-    PlatformAnnouncementDismissal.record!(
-      announcement: announcement, user_id: admin.id, customer_id: customer.id
+    BannerDismissal.record!(
+      customer_id: customer.id, user_id: admin.id,
+      key: "platform_announcements-#{announcement.id}", expires_at: nil
     )
 
     expect(inbox).to eq([ announcement ])
@@ -139,8 +140,9 @@ RSpec.describe PlatformAnnouncements::InboxResolver do
       dismissed.update_column(:created_at, now - 1.day)
 
       PlatformAnnouncementRead.record!(announcement: read, user_id: admin.id, customer_id: customer.id)
-      PlatformAnnouncementDismissal.record!(
-        announcement: dismissed, user_id: admin.id, customer_id: customer.id
+      BannerDismissal.record!(
+        customer_id: customer.id, user_id: admin.id,
+        key: "platform_announcements-#{dismissed.id}", expires_at: nil
       )
 
       result = described_class.for_viewer(user: admin, customer_id: customer.id, now: now)

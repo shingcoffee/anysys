@@ -1,0 +1,9 @@
+<turbo-frame id="<%= DOM_ID %>" target="_top" class="<%= FRAME_CLASS %>" aria-live="polite">
+  <% messages.each do |message| %>
+    <%= render Banners::BannerComponent.new(
+          message: message,
+          dismiss_url: dismiss_url,
+          current_path: context.request_path
+        ) %>
+  <% end %>
+</turbo-frame>

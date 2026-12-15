@@ -30,7 +30,7 @@ RSpec.describe "Admin platform announcement bell inbox", type: :request do
   end
 
   def banner_stack
-    html.at_css("#platform-announcements")
+    html.at_css("#app-banners")
   end
 
   def bell_text
@@ -52,8 +52,8 @@ RSpec.describe "Admin platform announcement bell inbox", type: :request do
   end
 
   def dismiss(announcement, customer: tenant)
-    post admin_platform_announcement_dismissals_path(customer.id),
-         params: { platform_announcement_id: announcement.id },
+    post admin_banner_dismissals_path(customer.id),
+         params: { key: "platform_announcements-#{announcement.id}" },
          headers: { "HTTP_REFERER" => admin_dashboard_path(customer.id) }
   end
 

@@ -1,0 +1,5 @@
+"zh-CN":
+  banners:
+    sources:
+      platform_context:
+        body: "正在操作%{name}（ID：%{id}）"

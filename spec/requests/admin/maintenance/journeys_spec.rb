@@ -538,7 +538,7 @@ RSpec.describe "Admin::Maintenance::Journeys", type: :request do
         get edit_path(journey)
         html = Nokogiri::HTML(response.body)
         expect(html.at_css("#journey-readiness-title").text).to include(I18n.t("journeys.admin.readiness.title"))
-        expect(html.at_css("[role='status']").text).to include(I18n.t("journeys.admin.readiness.ready"))
+        expect(html.at_css("#main-content [role='status']").text).to include(I18n.t("journeys.admin.readiness.ready"))
       end
 
       it "lists an unbound locked input on a draft that is not ready" do

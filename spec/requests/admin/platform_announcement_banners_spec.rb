@@ -2,10 +2,10 @@
 
 require "rails_helper"
 
-# End-to-end chrome coverage for Platform::AnnouncementBannerComponent on
+# End-to-end chrome coverage for Banners::StackComponent on
 # ShellComponent pages. Component/resolver specs already unit-test render?
 # and live windows — this file asserts the HTML actually reaches admin
-# (and not member) dashboards, plus session dismiss + act-as preview.
+# (and not member) dashboards, plus persistent dismiss + act-as preview.
 RSpec.describe "Admin platform announcement banners", type: :request do
   include_context "admin records"
   let(:member) { create(:user, :member, customer: customer) }
@@ -94,7 +94,7 @@ RSpec.describe "Admin platform announcement banners", type: :request do
 
       get admin_dashboard_path(customer.id)
       expect(response).to have_http_status(:ok)
-      banner = Nokogiri::HTML(response.body).at_css("#platform-announcements")
+      banner = Nokogiri::HTML(response.body).at_css("#app-banners")
       expect(banner&.text).not_to include("QA-PAST-END-BANNER")
     end
   end
@@ -112,14 +112,14 @@ RSpec.describe "Admin platform announcement banners", type: :request do
       expect(response.body).to include("QA-NEWER-NOTICE")
       expect(response.body).to include("QA-OLDER-NOTICE")
 
-      post admin_platform_announcement_dismissals_path(customer.id),
-           params: { platform_announcement_id: newer.id },
+      post admin_banner_dismissals_path(customer.id),
+           params: { key: "platform_announcements-#{newer.id}" },
            headers: { "HTTP_REFERER" => admin_dashboard_path(customer.id) }
       expect(response).to redirect_to(admin_dashboard_path(customer.id))
       follow_redirect!
 
       expect(response).to have_http_status(:ok)
-      banner = Nokogiri::HTML(response.body).at_css("#platform-announcements")
+      banner = Nokogiri::HTML(response.body).at_css("#app-banners")
       expect(banner&.text).not_to include("QA-NEWER-NOTICE")
       expect(banner&.text).to include("QA-OLDER-NOTICE")
     end
@@ -161,6 +161,20 @@ RSpec.describe "Admin platform announcement banners", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(body_en)
     end
+
+    it "shows the platform_context banner with a Return to Platform link after acting as C" do
+      patch admin_maintenance_platform_customer_context_path(platform_cid),
+            params: { customer_id: target.id }
+      expect(response).to redirect_to(admin_dashboard_path(target.id))
+      follow_redirect!
+
+      expect(response).to have_http_status(:ok)
+      banners = Nokogiri::HTML(response.body).at_css("#app-banners")
+      expect(banners.at_css('[data-banner-source="platform_context"]')).to be_present
+      link = banners.at_css('a[data-turbo-method="delete"]')
+      expect(link).to be_present
+      expect(link.text).to include(I18n.t("comp_platform.context_banner.return_to_platform"))
+    end
   end
 
   describe "all includes later customer" do
@@ -174,6 +188,23 @@ RSpec.describe "Admin platform announcement banners", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("QA-LATER-CUSTOMER-BANNER")
+    end
+  end
+
+  describe "billing purchase prompt" do
+    it "shows the free-plan promotion on the dashboard and hides it on billing settings" do
+      create(:billing_plan)
+      sign_in admin
+      get admin_dashboard_path(customer.id)
+
+      expect(response).to have_http_status(:ok)
+      banners = Nokogiri::HTML(response.body).at_css("#app-banners")
+      expect(banners.at_css('[data-banner-source="billing_purchase_prompt"]')).to be_present
+
+      get admin_settings_billing_subscription_path(customer.id)
+      expect(response).to have_http_status(:ok)
+      banners = Nokogiri::HTML(response.body).at_css("#app-banners")
+      expect(banners.at_css('[data-banner-source="billing_purchase_prompt"]')).to be_nil
     end
   end
 

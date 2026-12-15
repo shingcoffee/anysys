@@ -105,12 +105,12 @@ RSpec.describe "Admin::PlatformAnnouncementReads", type: :request do
       expect(response).to redirect_to(admin_dashboard_path(tenant.id))
     end
 
-    it "does not create a PlatformAnnouncementDismissal when marking read" do
+    it "does not create a BannerDismissal when marking read" do
       announcement = create(:platform_announcement, :published, :all_customers)
       mark_read(announcement)
 
       expect(PlatformAnnouncementRead.count).to eq(1)
-      expect(PlatformAnnouncementDismissal.count).to eq(0)
+      expect(BannerDismissal.count).to eq(0)
     end
   end
 
@@ -119,11 +119,11 @@ RSpec.describe "Admin::PlatformAnnouncementReads", type: :request do
 
     it "does not create a PlatformAnnouncementRead when the banner is dismissed" do
       announcement = create(:platform_announcement, :published, :all_customers)
-      post admin_platform_announcement_dismissals_path(tenant.id),
-           params: { platform_announcement_id: announcement.id },
+      post admin_banner_dismissals_path(tenant.id),
+           params: { key: "platform_announcements-#{announcement.id}" },
            headers: { "HTTP_REFERER" => admin_dashboard_path(tenant.id) }
 
-      expect(PlatformAnnouncementDismissal.count).to eq(1)
+      expect(BannerDismissal.count).to eq(1)
       expect(PlatformAnnouncementRead.count).to eq(0)
     end
   end

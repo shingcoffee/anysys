@@ -99,6 +99,8 @@ zh-CN:
       page_groups: 页面分组
       dashboards: 组织概览
       platform_announcement_dismissals: 关闭公告
+      banner_dismissals: 关闭横幅提示
+      banners: 刷新横幅提示
       platform_announcement_reads: 阅读公告
       support_ticket_reads: 阅读支持请求
       support_ticket_messages: 支持请求回复

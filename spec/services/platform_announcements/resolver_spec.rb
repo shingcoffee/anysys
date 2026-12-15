@@ -114,30 +114,6 @@ RSpec.describe PlatformAnnouncements::Resolver do
     end
   end
 
-  describe ".for_viewer" do
-    let(:admin) { create(:user, :admin, customer: customer) }
-
-    it "hides announcements the viewer has already dismissed" do
-      kept      = create(:platform_announcement, :published, :all_customers)
-      dismissed = create(:platform_announcement, :published, :all_customers)
-      PlatformAnnouncementDismissal.record!(announcement: dismissed, user_id: admin.id, customer_id: customer.id)
-
-      expect(described_class.for_viewer(user: admin, customer_id: customer.id, now: now)).to eq([ kept ])
-    end
-
-    it "shows everything live to a viewer with no dismissals" do
-      announcement = create(:platform_announcement, :published, :all_customers)
-
-      expect(described_class.for_viewer(user: admin, customer_id: customer.id, now: now)).to eq([ announcement ])
-    end
-
-    it "tolerates a nil viewer" do
-      announcement = create(:platform_announcement, :published, :all_customers)
-
-      expect(described_class.for_viewer(user: nil, customer_id: customer.id, now: now)).to eq([ announcement ])
-    end
-  end
-
   describe "candidate bound" do
     it "never considers more than CANDIDATE_LIMIT live notices" do
       (described_class::CANDIDATE_LIMIT + 3).times { create(:platform_announcement, :published, :all_customers) }

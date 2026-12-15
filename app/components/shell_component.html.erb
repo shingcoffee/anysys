@@ -11,9 +11,7 @@
   <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-text-primary focus:shadow-float focus:outline-none focus:ring-2 focus:ring-accent">
     <%= t("chrome.skip_to_content") %>
   </a>
-  <%= render Platform::AnnouncementBannerComponent.new %>
-
-  <%= render Platform::ContextBannerComponent.new %>
+  <%= render Banners::StackComponent.new(context: banner_context) %>
 
   <%= render TopbarComponent.new(customer: customer, user: user) %>
 

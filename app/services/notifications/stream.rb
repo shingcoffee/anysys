@@ -184,11 +184,8 @@ module Notifications
 
         Turbo::StreamsChannel.broadcast_replace_to(
           stream,
-          target: Platform::AnnouncementBannerComponent::STACK_DOM_ID,
-          html: ApplicationController.render(
-            Platform::AnnouncementBannerComponent.new(user: user, customer_id: customer_id),
-            layout: false
-          )
+          target: Banners::StackComponent::DOM_ID,
+          html: Banners::StackComponent.refresh_frame(customer_id: customer_id)
         )
       end
     end

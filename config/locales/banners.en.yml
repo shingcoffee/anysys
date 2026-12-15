@@ -1,0 +1,5 @@
+en:
+  banners:
+    sources:
+      platform_context:
+        body: "Acting as %{name} (ID: %{id})"
