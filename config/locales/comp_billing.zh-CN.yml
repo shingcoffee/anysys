@@ -50,9 +50,9 @@
         unit: "笔支付"
         category: "商务"
       user:
-        label: "用户"
-        description: "本客户下所有角色的有效用户。"
-        unit: "位用户"
+        label: "员工用户"
+        description: "本客户下会员以外的有效用户。"
+        unit: "位员工用户"
         category: "平台"
       ai_conversation:
         label: "AI 助手对话"

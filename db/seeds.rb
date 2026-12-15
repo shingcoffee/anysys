@@ -23,5 +23,9 @@ if Customer.exists?(id: Websites::HomeSite::CUSTOMER_ID) &&
   puts "Ensured the platform-owner marketing site at /#{Websites::HomeSite::CUSTOMER_ID}/site"
 end
 
+# Missing rows take their registry position; existing rows keep the admin's order.
+Billing::Countable::CatalogSync.call
+puts "Ensured #{Billing::CountableItem.count} billing countable items"
+
 PageSkeletons::Seeds.sync!
 puts "Ensured #{PageSkeleton.active.count} page skeletons"

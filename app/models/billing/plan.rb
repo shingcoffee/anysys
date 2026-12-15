@@ -54,6 +54,9 @@ module Billing
 
     def free? = amount_usd.to_d.zero? && amount_cny.to_d.zero?
 
+    # A free plan with trial days is time-limited access, used once per customer.
+    def free_trial? = free? && trial_days.to_i.positive?
+
     def referenced? = subscriptions.exists? || outgoing_changes.exists? || incoming_changes.exists?
   end
 end

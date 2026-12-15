@@ -66,4 +66,24 @@ RSpec.describe Billing::Contracts::Plan do
     c = contract(interval: "yearly")
     expect(c.valid?).to be true
   end
+
+  describe "default plan" do
+    let(:free_limits) { Billing::Countable::Registry.keys.to_h { |key| [key, 5] } }
+
+    def default_contract(attrs = {})
+      contract({ amount_usd: "0", amount_cny: "0", active: true, is_default: true }.merge(attrs)).tap do |c|
+        c.limits = free_limits
+      end
+    end
+
+    it "accepts a free default plan with a trial" do
+      expect(default_contract(trial_days: 7).valid?).to be true
+    end
+
+    it "rejects a paid default plan" do
+      c = default_contract(amount_usd: "9")
+      expect(c.valid?).to be false
+      expect(c.errors[:is_default]).to include(I18n.t("admin_settings.errors.validations.default_plan_must_be_active_free"))
+    end
+  end
 end

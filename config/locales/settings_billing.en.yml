@@ -52,6 +52,9 @@ en:
       browse_plans: "Browse plans"
       change_plan: "Change plan"
       usage_title: "Usage"
+      usage_badges:
+        over: "Over limit"
+        full: "At limit"
       plans_hint: "Choose the plan that fits your organization. You review any charge before it is confirmed."
       settings_title: "Subscription settings"
       coupon_row_title: "Coupon"
@@ -66,11 +69,33 @@ en:
         manage_short: "Manage"
         unrestricted_badge: "Unrestricted"
         active_coupon: "Active coupon"
+      hero:
+        trial_ended_title: "Your free trial has ended"
+        trial_ended_body: "Choose a paid plan to unlock your workspace. Your pages, data and settings are kept and carry over the moment you subscribe."
+        choose_plan: "Choose a plan"
+        upgrade: "Upgrade plan"
+        trial_days_left:
+          one: "%{count} day left in your free trial"
+          other: "%{count} days left in your free trial"
+        trial_ends_today: "Your free trial ends today"
+        trial_body: "Choose a paid plan before %{date} to keep building without interruption."
+        trial_progress: "Free trial progress"
+      plan_cards:
+        free_trial_used: "Free trial used"
+        includes: "Includes"
+        purchase: "Purchase"
+      checkout:
+        title: "Purchase %{plan}"
+        summary: "Order summary"
+        due_today: "Due today"
+        continue: "Continue to payment"
+        trial_note: "Purchasing ends your free trial now. Paid limits apply as soon as your payment is confirmed."
       entitlement_sources:
         purchased: "Current access uses your purchased plan snapshot."
         trial: "Current access uses your trial plan snapshot."
         grace: "Purchased limits remain available during the saved grace period."
         free: "Finite free-plan limits apply. Existing records remain readable."
+        free_trial_ended: "Your free trial has ended. Subscribe to a paid plan to keep creating records. Existing records remain readable."
         platform: "The platform account has unrestricted quota access."
       states:
         pending: "The initial invoice is awaiting payment. Finite free-plan limits apply until settlement."
@@ -180,6 +205,12 @@ en:
       amount_due: "Amount due"
       choose_provider: "Choose a payment provider"
       preferred_provider: "Preferred payment provider"
+      saved_method:
+        title: "Pay with your saved payment method"
+        hint: "Charged to your default payment method right away."
+        other_provider: "Or pay once with another method"
+        charging_title: "Charging your saved payment method"
+        charging_body: "We're collecting this invoice from your default payment method. Refresh in a moment to see the result."
       complete_payment: "Complete payment"
       pay_once_caption: "Pay this invoice once"
       note_short: "This is a one-time payment for this invoice. Recurring auto-charge methods are unchanged."

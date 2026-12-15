@@ -67,11 +67,9 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
 
   describe "sort order" do
     it "renders items sorted by position ascending (item_page position=1 before item_email position=2)" do
-      # The 'page' key badge (position 1) should appear before 'email' key badge (position 2)
-      # in the DOM. We check the rendered text order.
       rendered_html = page.native.to_s
-      page_idx  = rendered_html.index("key-badge-page")
-      email_idx = rendered_html.index("key-badge-entity")
+      page_idx  = rendered_html.index("item-label-page")
+      email_idx = rendered_html.index("item-label-entity")
       expect(page_idx).to be < email_idx
     end
   end
@@ -116,28 +114,17 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
     end
   end
 
-  # ─── Key badge (read-only, not an editable input) ─────────────────────────
+  # ─── Row title (label only, key is not displayed) ─────────────────────────
 
-  describe "item key badge" do
-    it "renders the key-badge testid for item_page" do
-      expect(page).to have_css("[data-testid='key-badge-page']")
+  describe "item row title" do
+    it "uses the item label as the row title" do
+      expect(page).to have_css("[data-testid='item-label-page']", exact_text: "Pages")
+      expect(page).to have_css("[data-testid='item-label-entity']", exact_text: "Emails")
     end
 
-    it "renders the key-badge testid for item_email" do
-      expect(page).to have_css("[data-testid='key-badge-entity']")
-    end
-
-    it "shows the key text inside the badge for item_page" do
-      expect(page).to have_css("[data-testid='key-badge-page']", text: "page")
-    end
-
-    it "shows the key text inside the badge for item_email" do
-      expect(page).to have_css("[data-testid='key-badge-entity']", text: "entity")
-    end
-
-    it "uses the item label as the row title and the key as a caption" do
-      expect(page).to have_css("p.font-medium", text: "Pages")
-      expect(page).to have_css("p.font-mono", text: "page")
+    it "does NOT display the item key under the label" do
+      expect(page).not_to have_css("p.font-mono")
+      expect(page).not_to have_css("[data-testid^='key-badge-']")
     end
 
     it "does NOT render an editable input field named for key" do
@@ -190,20 +177,21 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
 
   describe "label text inputs" do
     # item_page sorts first (position=1 → idx 0), item_email is idx 1
+    # Fields live inside a closed <details>, so Capybara must look at hidden nodes.
     it "renders a label input for item_page (idx 0) with correct name and value" do
-      expect(page).to have_field("items[0][label]", with: "Pages")
+      expect(page).to have_field("items[0][label]", with: "Pages", visible: :all)
     end
 
     it "renders a label input for item_email (idx 1) with correct name and value" do
-      expect(page).to have_field("items[1][label]", with: "Emails")
+      expect(page).to have_field("items[1][label]", with: "Emails", visible: :all)
     end
 
     it "includes aria-label on the label input for item_page" do
-      expect(page).to have_css("input[name='items[0][label]'][aria-label='Label for page']")
+      expect(page).to have_css("input[name='items[0][label]'][aria-label='Label for page']", visible: :all)
     end
 
     it "includes aria-label on the label input for item_email" do
-      expect(page).to have_css("input[name='items[1][label]'][aria-label='Label for entity']")
+      expect(page).to have_css("input[name='items[1][label]'][aria-label='Label for entity']", visible: :all)
     end
   end
 
@@ -211,19 +199,19 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
 
   describe "description textarea inputs" do
     it "renders a description textarea for item_page with correct name" do
-      expect(page).to have_css("textarea[name='items[0][description]']")
+      expect(page).to have_css("textarea[name='items[0][description]']", visible: :all)
     end
 
     it "renders the description value for item_page" do
-      expect(page).to have_css("textarea[name='items[0][description]']", text: "Published pages")
+      expect(page).to have_css("textarea[name='items[0][description]']", text: "Published pages", visible: :all)
     end
 
     it "renders a description textarea for item_email with correct name" do
-      expect(page).to have_css("textarea[name='items[1][description]']")
+      expect(page).to have_css("textarea[name='items[1][description]']", visible: :all)
     end
 
     it "includes aria-label on description textarea for item_page" do
-      expect(page).to have_css("textarea[name='items[0][description]'][aria-label='Description for page']")
+      expect(page).to have_css("textarea[name='items[0][description]'][aria-label='Description for page']", visible: :all)
     end
   end
 
@@ -231,15 +219,15 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
 
   describe "unit text inputs" do
     it "renders a unit input for item_page with correct name and value" do
-      expect(page).to have_field("items[0][unit]", with: "pages")
+      expect(page).to have_field("items[0][unit]", with: "pages", visible: :all)
     end
 
     it "renders a unit input for item_email with correct name and value" do
-      expect(page).to have_field("items[1][unit]", with: "emails")
+      expect(page).to have_field("items[1][unit]", with: "emails", visible: :all)
     end
 
     it "includes aria-label on unit input" do
-      expect(page).to have_css("input[name='items[0][unit]'][aria-label='Unit for page']")
+      expect(page).to have_css("input[name='items[0][unit]'][aria-label='Unit for page']", visible: :all)
     end
   end
 
@@ -247,33 +235,35 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
 
   describe "category select inputs" do
     it "renders a category select for item_page" do
-      expect(page).to have_css("select[name='items[0][category]']")
+      expect(page).to have_css("select[name='items[0][category]']", visible: :all)
     end
 
     it "has exactly 6 category options for item_page" do
-      expect(page).to have_css("select[name='items[0][category]'] option", count: 6)
+      expect(page).to have_css("select[name='items[0][category]'] option", count: 6, visible: :all)
     end
 
     it "includes all six expected category options" do
       %w[Content Communications Commerce Platform Storage Support].each do |cat|
-        expect(page).to have_css("select[name='items[0][category]'] option[value='#{cat}']")
+        expect(page).to have_css("select[name='items[0][category]'] option[value='#{cat}']", visible: :all)
       end
     end
 
     it "preselects the item's current category (Content for item_page)" do
       expect(page).to have_css(
-        "select[name='items[0][category]'] option[value='Content'][selected]"
+        "select[name='items[0][category]'] option[value='Content'][selected]",
+        visible: :all
       )
     end
 
     it "preselects the item's current category (Communications for item_email)" do
       expect(page).to have_css(
-        "select[name='items[1][category]'] option[value='Communications'][selected]"
+        "select[name='items[1][category]'] option[value='Communications'][selected]",
+        visible: :all
       )
     end
 
     it "includes aria-label on category select" do
-      expect(page).to have_css("select[name='items[0][category]'][aria-label='Category for page']")
+      expect(page).to have_css("select[name='items[0][category]'][aria-label='Category for page']", visible: :all)
     end
   end
 
@@ -281,32 +271,38 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
 
   describe "period select inputs" do
     it "renders a period select for item_page" do
-      expect(page).to have_css("select[name='items[0][period]']")
+      expect(page).to have_css("select[name='items[0][period]']", visible: :all)
     end
 
     it "has exactly 2 period options" do
-      expect(page).to have_css("select[name='items[0][period]'] option", count: 2)
+      expect(page).to have_css("select[name='items[0][period]'] option", count: 2, visible: :all)
     end
 
     it "includes both period options (total and monthly)" do
-      expect(page).to have_css("select[name='items[0][period]'] option[value='total']")
-      expect(page).to have_css("select[name='items[0][period]'] option[value='monthly']")
+      expect(page).to have_css("select[name='items[0][period]'] option[value='total']", visible: :all)
+      expect(page).to have_css("select[name='items[0][period]'] option[value='monthly']", visible: :all)
     end
 
     it "preselects 'total' for item_page" do
       expect(page).to have_css(
-        "select[name='items[0][period]'] option[value='total'][selected]"
+        "select[name='items[0][period]'] option[value='total'][selected]",
+        visible: :all
       )
     end
 
     it "preselects 'monthly' for item_email" do
       expect(page).to have_css(
-        "select[name='items[1][period]'] option[value='monthly'][selected]"
+        "select[name='items[1][period]'] option[value='monthly'][selected]",
+        visible: :all
       )
     end
 
     it "includes aria-label on period select" do
-      expect(page).to have_css("select[name='items[0][period]'][aria-label='Period for page']")
+      expect(page).to have_css("select[name='items[0][period]'][aria-label='Period for page']", visible: :all)
+    end
+
+    it "keeps the period select enabled so it still submits" do
+      expect(page).to have_css("select[name='items[0][period]']:not([disabled])", visible: :all)
     end
   end
 
@@ -346,7 +342,49 @@ RSpec.describe Billing::Admin::CountableItemsFormComponent, type: :component do
     end
 
     it "dims disabled row fields" do
-      expect(page).to have_css("li[data-countable-items-reorder-target='row'] .item-fields.opacity-60", count: 2)
+      expect(page).to have_css(
+        "li[data-countable-items-reorder-target='row'] .item-fields.opacity-60",
+        count: 2,
+        visible: :all
+      )
+    end
+  end
+
+  describe "catalog badges" do
+    it "renders display-only category and period badges for each item" do
+      expect(page).to have_css("span.badge", text: "Content")
+      expect(page).to have_css("span.badge", text: "Total")
+      expect(page).to have_css("span.badge", text: "Communications")
+      expect(page).to have_css("span.badge", text: "Monthly")
+    end
+  end
+
+  describe "edit disclosure" do
+    it "wraps each item's editable fields in a closed details element" do
+      expect(page).to have_css("details", count: 2)
+      expect(page).to have_css("details:not([open])", count: 2)
+      expect(page).to have_css("details .item-fields", count: 2, visible: :all)
+    end
+
+    it "uses a summary Edit toggle with a chevron" do
+      expect(page).to have_css("summary", text: I18n.t("common.actions.edit"), count: 2)
+      expect(page).to have_css("summary svg", count: 2)
+    end
+
+    it "does not put the enabled switch inside the summary" do
+      expect(page).not_to have_css("summary input[type='checkbox']")
+      expect(page).to have_css("input[type='checkbox'][name='items[0][enabled]']")
+    end
+  end
+
+  describe "empty catalog" do
+    it "renders the form chrome with a zero count and no rows" do
+      render_inline(described_class.new(items: [], customer_id: "81721200"))
+
+      expect(page).to have_css("form#countable-items-form")
+      expect(page).to have_text("0 items")
+      expect(page).not_to have_css("li[data-countable-items-reorder-target='row']")
+      expect(page).to have_button("Save Changes")
     end
   end
 

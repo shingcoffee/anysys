@@ -18,6 +18,7 @@
         billing_request_key: "须为有效的计费请求 UUID"
         change_requires_active_subscription: "须有有效或试用中的订阅"
         default_plan_must_be_free: "须处于启用状态、两种币种均免费且不含试用"
+        default_plan_must_be_active_free: "须处于启用状态，且两种币种均免费"
         default_plan_required: "须保留有效的免费默认套餐"
         free_limits_required: "须为每项受管资源设置有限的非负额度"
         countable_item_invalid: "须包含名称、整数排序，且周期为总量或每月"
@@ -128,8 +129,12 @@
         saved:            "会员界面设置已保存"
       billing:
         no_active_subscription: "未找到有效订阅。"
+        free_trial_ended: "免费试用已结束，请选择付费套餐以继续使用工作区。"
         command_invalid: "当前计费状态不允许此操作。"
         invalid_filters: "部分计费筛选条件无效，请检查更正后的条件。"
+        checkout:
+          add_payment_method: "请先添加支付方式以完成购买，设置完成后将自动返回付款页面。"
+          method_ready: "支付方式已就绪，请确认支付套餐费用。"
         collection:
           succeeded: "账单已付款。"
           pending: "账单付款处理中，请先查看状态，再决定是否重试。"
@@ -182,6 +187,7 @@
           not_zero_invoice: "仅总额为零的账单可免付款结清。"
           default_plan_required: "归档此套餐前，须保留一个有效且额度有限的免费默认套餐。"
           fallback_configuration_invalid: "免费套餐额度暂不可用，请联系平台管理员。"
+          free_trial_unavailable: "免费试用仅在创建工作区时提供一次，请选择付费套餐。"
           already_applied: "此订阅已兑换优惠券。"
           not_redeemable: "此优惠券目前不可兑换。"
           subscription_ended: "此订阅已结束，使用付费服务须重新订阅。"

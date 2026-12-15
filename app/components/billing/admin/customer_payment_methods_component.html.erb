@@ -19,7 +19,7 @@
 
     <% method_row = ->(pm) { capture do %>
       <% retry_auth = pm.status.in?(%w[failed removed]) && eligible_provider?(pm.provider) %>
-      <li data-payment-method-id="<%= pm.id %>" class="flex min-w-0 flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
+      <li data-payment-method-id="<%= pm.id %>" class="flex min-w-0 flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6 sm:px-6">
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <p class="font-medium text-text-primary"><%= humanized_provider(pm.provider) %></p>
@@ -30,19 +30,18 @@
               <%= render BadgeComponent.new(variant: status_variant(pm.status), size: :sm) do %><%= status_label(pm.status) %><% end %>
             <% end %>
           </div>
-          <dl class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-body-sm">
-            <div class="flex min-w-0 items-center gap-1.5">
-              <dt class="text-text-tertiary"><%= t("comp_billing.payment_method.account") %></dt>
-              <dd class="break-all text-text-secondary"><%= pm.display_label.presence || t("common.labels.em_dash") %></dd>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <dt class="text-text-tertiary"><%= t("comp_billing.payment_method.authorized") %></dt>
-              <dd class="tabular-nums text-text-secondary"><%= formatted_authorized_at(pm) %></dd>
-            </div>
-          </dl>
-          <p class="mt-1 text-caption"><%= t(readiness_key(pm), currency: currency) %></p>
-          <% if pm.is_default %><p class="text-caption"><%= t("settings_billing.payment_methods.remove_default_hint") %></p><% end %>
-          <% if fact(pm, :revocation_state).to_s.in?(%w[pending failed]) %><p class="text-caption"><%= t("settings_billing.payment_methods.revocation_pending") %></p><% end %>
+          <div class="mt-1 space-y-0.5">
+            <p class="min-w-0 text-caption">
+              <span class="text-text-tertiary"><%= t("comp_billing.payment_method.account") %></span>
+              <span class="break-all text-text-secondary"> <%= pm.display_label.presence || t("common.labels.em_dash") %></span>
+              <span class="text-text-muted" aria-hidden="true"> · </span>
+              <span class="text-text-tertiary"><%= t("comp_billing.payment_method.authorized") %></span>
+              <span class="tabular-nums text-text-secondary"> <%= formatted_authorized_at(pm) %></span>
+            </p>
+            <p class="text-caption"><%= t(readiness_key(pm), currency: currency) %></p>
+            <% if pm.is_default %><p class="text-caption"><%= t("settings_billing.payment_methods.remove_default_hint") %></p><% end %>
+            <% if fact(pm, :revocation_state).to_s.in?(%w[pending failed]) %><p class="text-caption"><%= t("settings_billing.payment_methods.revocation_pending") %></p><% end %>
+          </div>
         </div>
         <% if actionable?(pm) || retry_auth %>
           <div class="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
@@ -50,8 +49,7 @@
               <%= link_to t("settings_billing.payment_methods.continue_authorization"), authorization_path(pm), class: "btn btn-primary btn-sm" %>
             <% elsif retry_auth %>
               <%= link_to t("settings_billing.payment_methods.retry_authorization"), "#authorize-payment-method", data: { action: "click->modal-dialog#open:prevent" }, class: "btn btn-secondary btn-sm" %>
-            <% end %>
-            <% if actionable?(pm) && !pm.is_default && ready?(pm) && fact(readiness(pm), :default_eligible) != false %>
+            <% elsif actionable?(pm) && !pm.is_default && ready?(pm) && fact(readiness(pm), :default_eligible) != false %>
               <%= button_to t("comp_billing.payment_method.make_default"), make_default_path(pm), method: :patch, class: "btn btn-secondary btn-sm" %>
             <% end %>
             <% if actionable?(pm) %>
@@ -64,6 +62,12 @@
     <% end } %>
 
     <% if has_methods? %>
+      <% if no_ready_methods? %>
+        <p class="flex items-start gap-2 border-b border-border-subtle px-4 py-3 text-caption text-text-secondary sm:px-6" role="status">
+          <%= render Billing::Admin::IconComponent.new(name: :info, class_name: "mt-0.5 size-4 text-text-muted") %>
+          <span><%= t("settings_billing.payment_methods.empty") %></span>
+        </p>
+      <% end %>
       <% if active_methods.any? %>
         <ul class="divide-y divide-border-subtle" role="list">
           <% active_methods.each do |pm| %><%= method_row.call(pm) %><% end %>
@@ -89,9 +93,6 @@
             </ul>
           <% end %>
         </div>
-      <% end %>
-      <% if no_ready_methods? %>
-        <p class="border-t border-border-subtle px-4 py-3 text-caption sm:px-6" role="status"><%= t("settings_billing.payment_methods.empty") %></p>
       <% end %>
     <% else %>
       <div class="px-4 py-4 sm:px-6">

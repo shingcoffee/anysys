@@ -52,6 +52,9 @@ zh-CN:
       browse_plans: "浏览套餐"
       change_plan: "更换套餐"
       usage_title: "用量"
+      usage_badges:
+        over: "已超限"
+        full: "已达上限"
       plans_hint: "选择适合本组织的套餐。确认前可先核对相关费用。"
       settings_title: "订阅设置"
       coupon_row_title: "优惠券"
@@ -66,11 +69,33 @@ zh-CN:
         manage_short: "管理"
         unrestricted_badge: "无上限"
         active_coupon: "生效优惠券"
+      hero:
+        trial_ended_title: "免费试用已结束"
+        trial_ended_body: "选择付费套餐即可解锁工作区。页面、数据和设置均已保留，订阅后即可继续使用。"
+        choose_plan: "选择套餐"
+        upgrade: "升级套餐"
+        trial_days_left:
+          one: "免费试用剩余 %{count} 天"
+          other: "免费试用剩余 %{count} 天"
+        trial_ends_today: "免费试用今天结束"
+        trial_body: "请在 %{date} 前选择付费套餐，以免业务中断。"
+        trial_progress: "免费试用进度"
+      plan_cards:
+        free_trial_used: "免费试用已使用"
+        includes: "包含"
+        purchase: "购买"
+      checkout:
+        title: "购买 %{plan}"
+        summary: "订单摘要"
+        due_today: "今日应付"
+        continue: "前往付款"
+        trial_note: "购买后免费试用将立即结束，付款确认后即启用付费套餐额度。"
       entitlement_sources:
         purchased: "当前权益按已购买套餐的快照计算。"
         trial: "当前权益按试用套餐的快照计算。"
         grace: "账单保存的宽限期内，仍可使用已购买的额度。"
         free: "当前适用免费套餐的有限额度；现有记录仍可查看。"
+        free_trial_ended: "免费试用已结束。订阅付费套餐后即可继续创建记录；现有记录仍可查看。"
         platform: "平台账号不受用量上限限制。"
       states:
         pending: "首期账单待付款。结清前适用免费套餐的有限额度。"
@@ -180,6 +205,12 @@ zh-CN:
       amount_due: "应付金额"
       choose_provider: "选择支付服务商"
       preferred_provider: "选择支付服务商"
+      saved_method:
+        title: "使用已保存的支付方式付款"
+        hint: "将立即从默认支付方式扣款。"
+        other_provider: "或使用其他方式单次付款"
+        charging_title: "正在从已保存的支付方式扣款"
+        charging_body: "正在通过默认支付方式收取本账单款项，请稍后刷新查看结果。"
       complete_payment: "完成付款"
       pay_once_caption: "单次支付此账单"
       note_short: "本次付款仅结算当前账单，已保存的定期自动扣款方式保持不变。"

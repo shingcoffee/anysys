@@ -56,7 +56,32 @@ RSpec.describe Billing::Admin::CustomerPaymentMethodsComponent, type: :component
     render_methods([method_row(1, "removed", revocation_state: "pending")])
     expect(page).to have_text("Removed locally")
     expect(page).to have_text("No authorized billing payment methods")
-    expect(page).to have_css("dd", text: "—")
+    expect(page).to have_text("Account")
+    expect(page).to have_text("—")
+  end
+
+  it "lists the default method first among actives, then charge-ready methods" do
+    render_methods(
+      [method_row(1, "active"), method_row(2, "active"), method_row(3, "active", is_default: true), method_row(4, "pending")],
+      payment_method_readiness: {
+        1 => { charge_ready: false },
+        2 => { charge_ready: true, default_eligible: true },
+        3 => { charge_ready: false }
+      }
+    )
+    expect(page.all("[data-payment-method-id]").map { |row| row["data-payment-method-id"] }).to eq(%w[3 2 1 4])
+  end
+
+  it "renders the charge-readiness notice before the lists when none is ready" do
+    render_methods([method_row(1, "pending"), method_row(2, "failed")])
+    within("#billing-payment-methods") do
+      expect(page).to have_css("p[role=status]", text: I18n.t("settings_billing.payment_methods.empty"), count: 1)
+      order = page.all("p[role=status], [data-payment-method-id]").map { |node| node["data-payment-method-id"] || :notice }
+      expect(order).to eq([:notice, "1", "2"])
+    end
+
+    render_methods([method_row(1, "active")], payment_method_readiness: { 1 => { charge_ready: true } })
+    within("#billing-payment-methods") { expect(page).not_to have_css("p[role=status]") }
   end
 
   it "localizes provider and blockers and renders a truthful empty state" do
@@ -89,6 +114,17 @@ RSpec.describe Billing::Admin::CustomerPaymentMethodsComponent, type: :component
     expect(page).to have_css('#inactive-payment-methods[data-controller="billing-disclosure"][data-billing-disclosure-open-value="true"]')
 
     render_methods([method_row(1, "active"), method_row(2, "failed")])
+    expect(page).to have_css('#inactive-payment-methods[data-controller="billing-disclosure"][data-billing-disclosure-open-value="true"]')
+  end
+
+  it "keeps the inactive disclosure closed for removed-only history and open when a method needs action" do
+    render_methods([method_row(1, "removed")])
+    expect(page).to have_css('#inactive-payment-methods[data-controller="billing-disclosure"][data-billing-disclosure-open-value="false"]')
+
+    render_methods([method_row(1, "pending")])
+    expect(page).to have_css('#inactive-payment-methods[data-controller="billing-disclosure"][data-billing-disclosure-open-value="true"]')
+
+    render_methods([method_row(1, "failed")])
     expect(page).to have_css('#inactive-payment-methods[data-controller="billing-disclosure"][data-billing-disclosure-open-value="true"]')
   end
 

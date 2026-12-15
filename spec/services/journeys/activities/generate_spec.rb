@@ -344,12 +344,16 @@ RSpec.describe Journeys::Activities::Generate do
   end
 
   it "rolls back pages already created when a later page fails" do
-    allowed = Billing::Quota::Guard.check(customer: customer, item_key: "page")
-    denied = allowed.class.new(**allowed.to_h, allowed: false)
-    allow(Billing::Quota::Guard).to receive(:check).and_return(allowed, denied)
+    saves = 0
+    allow_any_instance_of(Page).to receive(:save!).and_wrap_original do |original, *args, **kwargs|
+      next original.call(*args, **kwargs) if (saves += 1) == 1
+
+      original.receiver.errors.add(:base, "Second page refused")
+      raise ActiveRecord::RecordInvalid, original.receiver
+    end
 
     expect { @result = generate }.not_to(change { counts })
-    expect([@result.ok, @result.errors]).to eq([false, [denied.message]])
+    expect([@result.ok, @result.errors]).to eq([false, ["Second page refused"]])
   end
 
   context "when the customer already has pages" do

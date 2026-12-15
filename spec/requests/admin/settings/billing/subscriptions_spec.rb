@@ -19,11 +19,6 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
     it_behaves_like "an admin-guarded GET"
   end
 
-  describe "plan preview guards" do
-    let(:guard_path) { plan_change_preview_admin_settings_billing_subscription_path(customer.id) }
-    it_behaves_like "an admin-guarded GET"
-  end
-
   describe "authorized commands" do
     before { sign_in admin }
 
@@ -73,15 +68,37 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
     context "with a live subscription" do
       let!(:subscription) { create(:billing_subscription, customer: customer, currency: "CNY") }
 
-      it "does not announce an unpaid asynchronous upgrade as applied" do
+      it "continues an unpaid upgrade straight to checkout for its proration invoice without applying it" do
         target = create(:billing_plan, amount_cny: "199.00", interval: "monthly", trial_days: 0)
         original_plan_id = subscription.billing_plan_id
         patch path, params: { billing_subscription: { plan_code: target.code, request_key: request_key } }
         expect(response).to have_http_status(:see_other)
         change = Billing::PlanChange.where(customer_id: customer.id, request_key: request_key).sole
         expect(change.status).to eq("awaiting_payment")
-        expect(change.proration_invoice.status).to eq("draft")
+        expect(change.proration_invoice.status).to eq("open")
+        expect(response).to redirect_to(
+          admin_settings_billing_invoice_one_time_payment_path(customer.id, change.proration_invoice)
+        )
         expect(subscription.reload.billing_plan_id).to eq(original_plan_id)
+        expect(flash[:notice]).not_to eq(I18n.t("admin_settings.flash.subscriptions.plan_changed", name: target.name))
+      end
+
+      it "sends an upgrade without a chargeable saved method through payment method setup first" do
+        Billing::Settings.current.update!(collection_mode: "gateway")
+        target = create(:billing_plan, amount_cny: "199.00", interval: "monthly", trial_days: 0)
+        patch path, params: { billing_subscription: { plan_code: target.code, request_key: request_key } }
+        change = Billing::PlanChange.where(customer_id: customer.id, request_key: request_key).sole
+        expect(response).to redirect_to(admin_settings_billing_payment_methods_path(customer.id))
+        expect(flash[:notice]).to eq(I18n.t("admin_settings.flash.billing.checkout.add_payment_method"))
+        expect(session[:billing_checkout]).to eq("customer_id" => customer.id.to_s, "invoice_id" => change.proration_invoice.id)
+      end
+
+      it "keeps the pending notice when the proration invoice cannot be paid one time" do
+        target = create(:billing_plan, amount_cny: "199.00", interval: "monthly", trial_days: 0)
+        allow(Billing::Activities::PrepareSubscriptionOneTimeInvoice).to receive(:call)
+          .and_return(Billing::Result.invalid(:invoice_not_payable))
+        patch path, params: { billing_subscription: { plan_code: target.code, request_key: request_key } }
+        expect(response).to redirect_to(admin_settings_billing_subscription_path(customer.id))
         expect(flash[:notice]).to eq(I18n.t("admin_settings.flash.subscriptions.plan_change_pending"))
       end
 
@@ -105,19 +122,6 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
         expect(response).to have_http_status(:conflict)
         expect(response.parsed_body["reason"]).to eq("pending_change_exists")
         expect(flash[:notice]).to be_nil
-      end
-
-      it "uses A's read-only preview, ignoring browser pricing and currency" do
-        at = subscription.current_period_end
-        expect(Billing::PlanChangePolicy).to receive(:preview).with(subscription: subscription, new_plan: plan)
-          .and_return(kind: :scheduled, effective_at: at, currency: "CNY", subtotal_cents: 9900,
-                      tax_cents: 0, total_cents: 9900, allowed: true, reason: nil, private_data: "hidden")
-        expect(Billing::Activities::ChangePlan).not_to receive(:call)
-        get plan_change_preview_admin_settings_billing_subscription_path(customer.id),
-            params: { plan_code: plan.code, amount_cents: 1, currency: "USD" }, as: :json
-        expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to include("currency" => "CNY", "total_cents" => 9900, "effective_at" => at.iso8601)
-        expect(response.parsed_body).not_to have_key("private_data")
       end
 
       it "keeps stored currency in the overview across locale changes" do
@@ -155,7 +159,7 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
         expect(@overview[:pending_plan_change]).to be_nil
         expect(@overview[:form]).to be_a(Billing::Contracts::Subscribe)
         expect(@overview[:entitlements].source).to eq(:free)
-        expect(response.body).to include(I18n.t("settings_billing.subscription.review_subscription"))
+        expect(response.body).to include(I18n.t("settings_billing.subscription.plan_cards.purchase"))
         expect(old.reload.attributes).to eq(stored)
       end
 
@@ -204,14 +208,6 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
         expect(@overview[:subscription]).to eq(old)
         expect(@overview[:entitlements].source).to eq(:free)
         expect(@overview[:form]).to be_a(Billing::Contracts::ChangePlan)
-      end
-
-      it "does not preview a scheduled change against a logically ended row" do
-        create(:billing_subscription, customer: customer, current_period_end: 20.days.ago)
-        expect(Billing::PlanChangePolicy).not_to receive(:preview)
-        get plan_change_preview_admin_settings_billing_subscription_path(customer.id), params: { plan_code: plan.code }, as: :json
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.parsed_body).to include("allowed" => false, "reason" => "no_active_subscription")
       end
 
       it "admits initial enrollment with finite Starter fallback when the default is absent" do

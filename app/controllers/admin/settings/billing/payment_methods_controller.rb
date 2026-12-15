@@ -17,6 +17,8 @@ module Admin
             return redirect_to authorization_admin_settings_billing_payment_method_path(current_customer_id, method),
                                status: :see_other
           end
+          return if request.format.html? && resume_checkout
+
           assign_index
         end
 
@@ -31,6 +33,8 @@ module Admin
         # The provider return is display-only. Query-string token/intent hints
         # cannot activate the method, and this GET never reconciles at the PSP.
         def authorization
+          return if request.format.html? && @payment_method.active? && resume_checkout
+
           @authorization_action = controlled_action(::Billing::PaymentAuthorization.action_for(
             payment_method: @payment_method,
             return_url: authorization_admin_settings_billing_payment_method_url(current_customer_id, @payment_method)

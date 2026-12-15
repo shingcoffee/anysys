@@ -153,14 +153,10 @@ RSpec.describe Pages::Activities::CreateFromEntityVersion do
     expect(result.page.name).to eq("Student")
   end
 
-  it "fails when page quota is exceeded" do
+  it "creates the page without consulting any plan limit" do
     entity = create(:entity, :with_name_status_schema, customer: customer)
-    allow(Billing::Quota::Guard).to receive(:check).and_return(
-      Billing::Quota::Guard::Result.new(allowed: false, item_key: "page", limit: 1, label: "pages")
-    )
-    result = create_from(entity, entity.current_version)
-    expect(result).not_to be_success
-    expect(result.error_code).to eq(:quota)
+    expect(Billing::Quota::Guard).not_to receive(:check)
+    expect(create_from(entity, entity.current_version)).to be_success
   end
 
   it "maps a uniqueness race to page_exists" do

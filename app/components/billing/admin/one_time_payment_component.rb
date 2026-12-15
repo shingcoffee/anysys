@@ -4,17 +4,22 @@ require "rqrcode"
 
 module Billing
   module Admin
-    # Dedicated one-time invoice checkout: provider selection plus the active
-    # Stripe / PayPal / QR / H5 / JSAPI completion mount.
+    # Dedicated one-time invoice checkout: pay with the chargeable saved method,
+    # or pick a provider and complete the active Stripe / PayPal / QR / H5 /
+    # JSAPI mount. While auto-collection charges the saved method, it shows that
+    # progress instead.
     class OneTimePaymentComponent < ApplicationComponent
       include Presentation
 
-      def initialize(invoice:, customer_id:, providers:, payment_action: nil, post_url: nil, status_url: nil,
+      def initialize(invoice:, customer_id:, providers:, payment_action: nil, saved_method: nil,
+                     saved_method_charging: false, post_url: nil, status_url: nil,
                      confirm_url: nil, result_url: nil, back_url: nil, error_message: nil)
         @invoice = invoice
         @customer_id = customer_id.to_s
         @providers = Array(providers)
         @payment_action = payment_action
+        @saved_method = saved_method
+        @saved_method_charging = saved_method_charging
         @post_url = post_url
         @status_url = status_url
         @confirm_url = confirm_url
@@ -23,8 +28,17 @@ module Billing
         @error_message = error_message
       end
 
-      attr_reader :invoice, :customer_id, :providers, :payment_action, :post_url, :status_url, :confirm_url,
-                  :result_url, :back_url, :error_message
+      attr_reader :invoice, :customer_id, :providers, :payment_action, :saved_method, :saved_method_charging,
+                  :post_url, :status_url, :confirm_url, :result_url, :back_url, :error_message
+
+      def saved_method_provider
+        key = saved_method.provider
+        I18n.t("settings_billing.payment_methods.providers.#{key}", default: key.to_s)
+      end
+
+      def saved_method_payment_path
+        helpers.admin_settings_billing_invoice_payment_path(customer_id, invoice)
+      end
 
       def action_kind
         fact(payment_action, :kind)&.to_sym

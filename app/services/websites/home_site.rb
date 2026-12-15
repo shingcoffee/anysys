@@ -209,7 +209,7 @@ module Websites
             "price" => copy("pricing.price", amount: format("%g", plan.fetch(:amount_usd))),
             "cadence" => copy("pricing.cadence"), "features" => features.join("\n"),
             "button_label" => copy("actions.start"), "button_href" => SIGNUP,
-            "highlight" => key == "starter" ? "featured" : "standard"
+            "highlight" => plan.fetch(:code) == Billing::StandardPlans::RECOMMENDED_CODE ? "featured" : "standard"
           )
         end
       end

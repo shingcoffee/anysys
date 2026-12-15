@@ -27,7 +27,7 @@ FactoryBot.define do
       amount_cny { 0 }
       trial_days { 0 }
       after(:create) do |plan|
-        Billing::AssignPlanLimits.call(plan: plan, limits: Billing::StandardPlans::CATALOG.first.fetch(:limits))
+        Billing::AssignPlanLimits.call(plan: plan, limits: Billing::StandardPlans.limits_for(Billing::StandardPlans::CATALOG.first))
       end
     end
 

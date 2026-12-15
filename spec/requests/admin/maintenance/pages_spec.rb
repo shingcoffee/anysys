@@ -1106,133 +1106,29 @@ RSpec.describe "Admin::Maintenance::Pages", type: :request do
 end
 
 # ---------------------------------------------------------------------------
-# Plan-limit enforcement on page creation
+# Pages are not a countable billing item
 # ---------------------------------------------------------------------------
-RSpec.describe "Admin::Maintenance::Pages — plan limit enforcement", type: :request do
-  def create_plan_with_page_limit(limit_value)
-    plan = create(:billing_plan)
-    Billing::PlanLimit.create!(plan: plan, item_key: "page", limit_value: limit_value)
-    plan
-  end
-
-  def live_sub_for(cust, plan)
-    create(:billing_subscription, customer: cust, plan: plan, status: "active")
-  end
-
-  def enable_countable_item!
-    Billing::CountableItem.find_or_create_by!(key: "page") do |i|
-      i.label    = "Pages"
-      i.enabled  = true
-      i.position = 1
-    end.tap { |i| i.update!(enabled: true) }
-  end
-
+RSpec.describe "Admin::Maintenance::Pages — no plan limit", type: :request do
   let(:customer) { create(:customer) }
-  let(:valid_params) { { page: { name: "Quota Test Page", entity_id: entity.id.to_s } } }
   let(:admin)    { create(:user, :admin, customer: customer) }
   let(:entity)   { create(:entity, customer: customer) }
 
   before do
     sign_in admin
-    enable_countable_item!
     Current.customer = customer
   end
 
   after { Current.customer = nil }
 
+  it "creates a page however tight the plan's limits are" do
+    set_free_plan_limits(Billing::Countable::Registry.keys.to_h { |key| [key, 0] })
+    create(:page, customer: customer, entity: entity, name: "Existing Page")
 
-  describe "with a plan limit of 1" do
-    before do
-      plan = create_plan_with_page_limit(1)
-      live_sub_for(customer, plan)
-    end
+    expect {
+      post "/#{customer.id}/admin/maintenance/pages", params: { page: { name: "Another Page", entity_id: entity.id.to_s } }
+    }.to change(Page, :count).by(1)
 
-    it "allows creating the first page (under limit)" do
-      expect {
-        post "/#{customer.id}/admin/maintenance/pages", params: valid_params
-      }.to change(Page, :count).by(1)
-
-      expect(response).to have_http_status(:redirect)
-    end
-
-    it "blocks creating when at the limit — returns 422 and does not persist the record" do
-      create(:page, customer: customer, entity: entity, name: "Existing Page")
-
-      expect {
-        post "/#{customer.id}/admin/maintenance/pages", params: valid_params
-      }.not_to change(Page, :count)
-
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.body).to include("Upgrade your plan")
-    end
-  end
-
-  describe "with an unlimited plan (-1)" do
-    before do
-      plan = create_plan_with_page_limit(Billing::PlanLimit::UNLIMITED)
-      live_sub_for(customer, plan)
-    end
-
-    it "allows creating past 1 page" do
-      create(:page, customer: customer, entity: entity, name: "Existing Page")
-
-      expect {
-        post "/#{customer.id}/admin/maintenance/pages", params: valid_params
-      }.to change(Page, :count).by(1)
-
-      expect(response).to have_http_status(:redirect)
-    end
-  end
-
-  describe "platform owner bypass (customer 81721200)" do
-    before { ensure_platform_customer }
-
-    it "bypasses limits even with a zero-limit plan" do
-      platform_customer = Customer.find(Authentication::User::PLATFORM_CUSTOMER_ID)
-      platform_entity = create(:entity, customer: platform_customer)
-      plan = create_plan_with_page_limit(0)
-      live_sub_for(platform_customer, plan)
-
-      platform_owner = find_or_create_platform_owner
-      sign_in platform_owner
-      Current.customer = platform_customer
-
-      expect {
-        post "/#{platform_customer.id}/admin/maintenance/pages",
-             params: { page: { name: "Owner Page", entity_id: platform_entity.id.to_s } }
-      }.to change(Page, :count).by(1)
-
-      expect(response).to have_http_status(:redirect)
-    end
-  end
-
-  describe "multi-tenant isolation" do
-    let(:customer_b) { create(:customer) }
-    let(:admin_b)    { create(:user, :admin, customer: customer_b) }
-    let(:entity_b)   { create(:entity, customer: customer_b) }
-
-    before do
-      # Customer A: limit of 1, already at limit
-      plan_a = create_plan_with_page_limit(1)
-      live_sub_for(customer, plan_a)
-      create(:page, customer: customer, entity: entity, name: "A Page")
-
-      # Customer B: limit of 5 (plenty of room)
-      plan_b = create_plan_with_page_limit(5)
-      live_sub_for(customer_b, plan_b)
-    end
-
-    it "customer A at limit does not block customer B" do
-      sign_in admin_b
-      Current.customer = customer_b
-
-      expect {
-        post "/#{customer_b.id}/admin/maintenance/pages",
-             params: { page: { name: "B Page", entity_id: entity_b.id.to_s } }
-      }.to change(Page, :count).by(1)
-
-      expect(response).to have_http_status(:redirect)
-    end
+    expect(response).to have_http_status(:redirect)
   end
 end
 

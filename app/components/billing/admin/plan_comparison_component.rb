@@ -13,7 +13,7 @@ module Billing
     #   - One limit row per enabled CountableItem ("Unlimited" when not set)
     #   - Trial info row
     #   - Current-plan highlight (badge + distinct styling)
-    #   - Server-rendered review and stable request-key submission
+    #   - Per-card purchase with a stable request-key submission
     #   - Inline coupon-redemption form
     #   - Cancel / uncancel control for the current subscription
     #
@@ -37,9 +37,10 @@ module Billing
 
       def initialize(plans:, current_subscription:, enabled_items:, currency:, customer_id:, customer_settings: false,
                      latest_subscription: nil, entitlements: nil, usage: {}, pending_plan_change: nil,
-                     plan_review: nil, coupon_benefit: nil, recovery: nil, form: nil, request_key: nil,
+                     coupon_benefit: nil, recovery: nil, form: nil, request_key: nil,
                      coupon_code: nil, errors: {}, subscription_actions: nil, can_cancel: nil, can_resume: nil,
-                     default_payment_method: nil, one_time_payment: nil, one_time_open: false, one_time_error: nil)
+                     default_payment_method: nil, one_time_payment: nil, one_time_open: false, one_time_error: nil,
+                     checkout_tax_bps: 0)
         @plans                = Array(plans)
         @current_subscription = current_subscription
         @enabled_items        = Array(enabled_items)
@@ -47,20 +48,21 @@ module Billing
         @customer_id          = customer_id.to_s
         @customer_settings    = customer_settings
         @latest_subscription, @entitlements, @usage = latest_subscription, entitlements, usage || {}
-        @pending_plan_change, @plan_review, @coupon_benefit, @recovery = pending_plan_change, plan_review, coupon_benefit, recovery
+        @pending_plan_change, @coupon_benefit, @recovery = pending_plan_change, coupon_benefit, recovery
         @form = form
         @coupon_code, @submitted_errors = coupon_code, errors || {}
         @subscription_actions, @can_cancel, @can_resume = subscription_actions || {}, can_cancel, can_resume
         @default_payment_method = default_payment_method
         @one_time_payment, @one_time_open, @one_time_error = one_time_payment, one_time_open, one_time_error
+        @checkout_tax_bps = checkout_tax_bps.to_i
         @request_key = request_key.presence || form_value(:request_key).presence || SecureRandom.uuid
       end
 
       attr_reader :plans, :current_subscription, :enabled_items, :currency, :customer_id, :customer_settings
-      attr_reader :latest_subscription, :entitlements, :usage, :pending_plan_change, :plan_review, :coupon_benefit, :recovery, :form, :request_key
+      attr_reader :latest_subscription, :entitlements, :usage, :pending_plan_change, :coupon_benefit, :recovery, :form, :request_key
       attr_reader :coupon_code, :submitted_errors
       attr_reader :subscription_actions, :can_cancel, :can_resume, :default_payment_method
-      attr_reader :one_time_payment, :one_time_open, :one_time_error
+      attr_reader :one_time_payment, :one_time_open, :one_time_error, :checkout_tax_bps
 
       # ---- subscription helpers ----
 
@@ -119,12 +121,8 @@ module Billing
 
       def selectable?(plan)
         resolved_change = pending_plan_change.nil? || fact(pending_plan_change, :status).to_s.in?(%w[applied cancelled expired])
-        catalog_currency? && !current_plan?(plan) && resolved_change &&
+        catalog_currency? && !current_plan?(plan) && !plan.free_trial? && resolved_change &&
           (!subscription_live? || (current_subscription.status.in?(%w[active trialing]) && !current_subscription.cancel_at_period_end?))
-      end
-
-      def review_path(plan)
-        helpers.plan_change_preview_admin_settings_billing_subscription_path(customer_id, plan_code: plan.code, locale: I18n.locale, anchor: "plan-review")
       end
 
       def interval_label(plan)

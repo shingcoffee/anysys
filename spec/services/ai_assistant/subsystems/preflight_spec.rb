@@ -19,70 +19,62 @@ RSpec.describe AiAssistant::Subsystems::Preflight do
 
   it "passes a build that fits the plan and the workspace settings" do
     authentication!(customer, signup: true)
-    result = check(plan(entities: room("entity"), pages: room("page"), logins: true, signup: true))
+    result = check(plan(domains: room("domain"), logins: true, signup: true))
 
     expect(result.ok).to be(true)
     expect([result.blockers, result.warnings]).to eq([[], []])
   end
 
-  it "blocks a build that needs more entities than the plan has room for" do
-    needed = room("entity") + 1
-    blocker = check(plan(entities: needed)).blockers.sole
-
-    expect(blocker.code).to eq("entity_quota")
-    expect(blocker.message).to eq(I18n.t("ai_assistant.subsystems.preflight.quota_exceeded",
-                                         needed: needed, unit: I18n.t("comp_billing.countable_items.entity.unit"),
-                                         remaining: needed - 1, limit: Billing::Quota.for(customer).limit("entity")))
-  end
-
-  it "blocks a build that needs more pages than the plan has room for" do
-    result = check(plan(entities: 1, pages: room("page") + 1))
-
-    expect(result.ok).to be(false)
-    expect(codes(result.blockers)).to eq(["page_quota"])
-  end
-
   it "blocks a build that needs a new domain when the plan has no domain left" do
     set_free_plan_limits("domain" => 0)
+    blocker = check(plan(domains: 1)).blockers.sole
 
-    expect(codes(check(plan(domains: 1)).blockers)).to eq(["domain_quota"])
+    expect(blocker.code).to eq("domain_quota")
+    expect(blocker.message).to eq(I18n.t("ai_assistant.subsystems.preflight.quota_exceeded",
+                                         needed: 1, unit: I18n.t("comp_billing.countable_items.domain.unit"),
+                                         remaining: 0, limit: 0))
     expect(check(plan(domains: 0)).ok).to be(true)
+  end
+
+  it "never limits the entities and pages a build writes" do
+    expect(described_class::Plan.members).to eq(%i[domains logins signup])
   end
 
   it "never blocks the platform owner's workspace on quota" do
     platform = ensure_platform_customer
+    set_free_plan_limits("domain" => 0)
 
-    expect(check(plan(entities: 10_000, pages: 10_000), tenant: platform).ok).to be(true)
+    expect(check(plan(domains: 10_000), tenant: platform).ok).to be(true)
   end
 
   it "blocks logins the workspace cannot give, and only when the build asks for them" do
     authentication!(customer, status: :suspended)
 
-    expect(codes(check(plan(entities: 1, logins: true)).blockers)).to eq(["logins_unavailable"])
-    expect(check(plan(entities: 1)).ok).to be(true)
+    expect(codes(check(plan(logins: true)).blockers)).to eq(["logins_unavailable"])
+    expect(check(plan).ok).to be(true)
   end
 
   it "warns, without blocking, that a sign-up journey stays a draft while sign-up is off" do
     authentication!(customer, signup: false)
-    result = check(plan(entities: 1, logins: true, signup: true))
+    result = check(plan(logins: true, signup: true))
 
     expect(result.ok).to be(true)
     expect(result.warnings.map { |issue| [issue.code, issue.message] })
       .to eq([["signup_disabled", I18n.t("operations.journeys.sign_up_disabled")]])
-    expect(check(plan(entities: 1, logins: true)).warnings).to be_empty
+    expect(check(plan(logins: true)).warnings).to be_empty
   end
 
   it "judges a workspace by its own usage and settings, never another customer's" do
-    entity_room = room("entity")
-    create_list(:entity, 2, customer: other)
+    domain_room = room("domain")
+    create_list(:entity_domain, 2, customer: other)
     authentication!(other, signup: true)
     authentication!(customer, signup: false, status: :suspended)
 
-    result = check(plan(entities: entity_room, logins: true, signup: true))
+    result = check(plan(domains: domain_room, logins: true, signup: true))
 
     expect(codes(result.blockers)).to eq(["logins_unavailable"])
-    expect(check(plan(entities: entity_room)).ok).to be(true)
-    expect(check(plan(entities: 1, logins: true, signup: true), tenant: other).ok).to be(true)
+    expect(check(plan(domains: domain_room)).ok).to be(true)
+    expect(check(plan(logins: true, signup: true), tenant: other).ok).to be(true)
   end
 
   it "keeps the en and zh-CN messages in parity" do

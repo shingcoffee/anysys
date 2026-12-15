@@ -26,11 +26,6 @@ module Pages
           return failure(:page_exists, I18n.t("maint_core.errors.versions.page_exists"))
         end
 
-        unless @shared
-          guard = Billing::Quota::Guard.check(customer: @customer, item_key: "page")
-          return failure(:quota, guard.message) unless guard.allowed?
-        end
-
         page = build_page
 
         Pages::ConfigurationComposer.call(

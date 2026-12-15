@@ -3,7 +3,7 @@
 module EntityDefinitions
   module Api
     # Cross-field and reference rules for entity operations. Structural
-    # checks belong to JSON Schema; policy/quota/role belong here too.
+    # checks belong to JSON Schema; policy/role belong here too.
     class SemanticValidator
       MAX_VIOLATIONS = Operations::Schema::MAX_VIOLATIONS
       RESERVED_SLUGS = %w[id user_id].freeze
@@ -78,7 +78,6 @@ module EntityDefinitions
         @pointer_base = "/entities"
         index_specs!
         check_refs
-        check_quota
         check_person_entity
         @specs.each_with_index do |spec, index|
           validate_spec(spec, index)
@@ -126,13 +125,6 @@ module EntityDefinitions
 
           add("/entities/#{index}/ref", "entity.duplicate_ref", "ref" => ref)
         end
-      end
-
-      def check_quota
-        return if @specs.empty?
-        return if Billing::Quota.for(customer).allow?("entity", by: @specs.size)
-
-        add("/entities", "quota.exceeded")
       end
 
       # A create call extends the person model at most once, lists that

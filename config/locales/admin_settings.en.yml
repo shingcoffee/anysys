@@ -18,6 +18,7 @@ en:
         billing_request_key: "must be a valid billing request UUID"
         change_requires_active_subscription: "requires an active or trialing subscription"
         default_plan_must_be_free: "must be active, free in both currencies, and have no trial"
+        default_plan_must_be_active_free: "must be active and free in both currencies"
         default_plan_required: "must retain a valid free default plan"
         free_limits_required: "must specify finite nonnegative limits for every enforced resource"
         countable_item_invalid: "must include a label, a whole-number position, and a period of total or monthly"
@@ -128,8 +129,12 @@ en:
         saved:            "Member surface settings saved."
       billing:
         no_active_subscription: "No active subscription found."
+        free_trial_ended: "Your free trial has ended. Choose a paid plan to keep using your workspace."
         command_invalid: "This action is not available in the current billing state."
         invalid_filters: "Some billing filters were invalid. Review the corrected filters."
+        checkout:
+          add_payment_method: "Add a payment method to finish your purchase. You'll return to payment as soon as it's ready."
+          method_ready: "Your payment method is ready. Confirm to pay for your plan."
         collection:
           succeeded: "Invoice payment completed."
           pending: "Invoice payment is processing. Check its status before retrying."
@@ -182,6 +187,7 @@ en:
           not_zero_invoice: "Only a zero-total invoice can be settled without payment."
           default_plan_required: "Keep a valid finite free default plan before archiving this plan."
           fallback_configuration_invalid: "Free-plan limits are unavailable. Contact the platform administrator."
+          free_trial_unavailable: "The free trial is available once, when the workspace is created. Choose a paid plan."
           already_applied: "This subscription already has an accepted coupon."
           not_redeemable: "This coupon is not available for redemption."
           subscription_ended: "This subscription has ended. New enrollment is required for paid service."

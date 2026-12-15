@@ -12,6 +12,8 @@
     customer_id: current_customer_id,
     providers: @providers,
     payment_action: @payment_action,
+    saved_method: @saved_method,
+    saved_method_charging: @saved_method_charging,
     post_url: admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice),
     status_url: (@payment_action ? status_admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice, out_trade_no: @payment_action[:out_trade_no]) : nil),
     confirm_url: confirm_admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice),

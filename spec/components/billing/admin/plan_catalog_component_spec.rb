@@ -67,6 +67,9 @@ RSpec.describe Billing::Admin::PlanCatalogComponent, type: :component do
     )
   end
 
+  let(:domain_item) { instance_double(Billing::CountableItem, key: "domain", label: "Domains") }
+  let(:website_page_item) { instance_double(Billing::CountableItem, key: "website_page", label: "Website pages") }
+
   before do
     stub_helpers = double(
       "helpers",
@@ -86,6 +89,15 @@ RSpec.describe Billing::Admin::PlanCatalogComponent, type: :component do
     render_inline(build_component(plans, **opts))
   end
 
+  describe "presenters" do
+    subject(:component) { build_component([active_plan, inactive_plan, default_plan]) }
+
+    it "splits the given page's plans by active?" do
+      expect(component.active_plans).to eq([active_plan, default_plan])
+      expect(component.archived_plans).to eq([inactive_plan])
+    end
+  end
+
   describe "zero state" do
     before { render_catalog([]) }
 
@@ -96,6 +108,11 @@ RSpec.describe Billing::Admin::PlanCatalogComponent, type: :component do
         expect(page).to have_link("Create the first plan.")
         expect(page).to have_css("svg[aria-hidden='true']", visible: :all)
       end
+    end
+
+    it "does not render a limits table or archived disclosure" do
+      expect(page).not_to have_css("table")
+      expect(page).not_to have_css("#archived-plans")
     end
   end
 
@@ -136,8 +153,9 @@ RSpec.describe Billing::Admin::PlanCatalogComponent, type: :component do
       expect(page).to have_text("/yr")
     end
 
-    it "renders trial info when present" do
+    it "renders trial info when present and omits it when zero" do
       expect(page).to have_text("14-day trial")
+      expect(page).not_to have_text("0-day trial")
     end
 
     it "renders Active status for active plans" do
@@ -169,8 +187,20 @@ RSpec.describe Billing::Admin::PlanCatalogComponent, type: :component do
       expect(page).not_to have_css("a.btn-primary")
     end
 
-    it "mutes inactive plan cards" do
+    it "mutes inactive plan cards and leaves active cards unmuted" do
       expect(page).to have_css("li.opacity-60", text: "Legacy")
+      expect(page).not_to have_css("li.opacity-60", text: "Pro Monthly")
+    end
+
+    it "does not render a limits table when countable items are empty" do
+      expect(page).not_to have_css("table")
+    end
+
+    it "places archived plans in the collapsed disclosure and omits them from the active grid" do
+      expect(page).to have_css("section#archived-plans[data-billing-disclosure-open-value='false']")
+      expect(page).to have_css("#archived-plans", text: "Archived")
+      expect(page).to have_css("#archived-plans li", text: "Legacy")
+      expect(page).not_to have_css("section#archived-plans li", text: "Pro Monthly")
     end
   end
 
@@ -181,23 +211,71 @@ RSpec.describe Billing::Admin::PlanCatalogComponent, type: :component do
     end
   end
 
-  describe "limits" do
-    let(:plan) { Billing::Plan.create!(code: "pro", name: "Pro", amount_usd: 29.00, amount_cny: 199.00, interval: "monthly") }
-    let(:entity_item) { Billing::CountableItem.create!(key: "entity", label: "Entities", enabled: true) }
-    let(:item_page) { Billing::CountableItem.create!(key: "page", label: "Pages", enabled: true) }
-
-    before { Billing::PlanLimit.create!(billing_plan_id: plan.id, item_key: "entity", limit_value: 3) }
+  describe "limits comparison table" do
+    before do
+      allow(active_plan).to receive(:limit_for).with("domain").and_return(3)
+      allow(active_plan).to receive(:limit_for).with("website_page").and_return(Billing::PlanLimit::UNLIMITED)
+      allow(default_plan).to receive(:limit_for).and_return(Billing::PlanLimit::UNLIMITED)
+      allow(inactive_plan).to receive(:limit_for).and_return(1)
+    end
 
     it "renders an enforced limit and unlimited capacity when no limit row exists" do
-      render_catalog([plan], items: [entity_item, item_page], customer_id: "81721200")
-      expect(page.find("dt", text: "Entities", exact_text: true).find(:xpath, "..").find("dd").text.strip).to eq("3")
-      expect(page.find("dt", text: "Pages", exact_text: true).find(:xpath, "..").find("dd").text.strip).to eq("Unlimited")
+      render_catalog([active_plan], items: [domain_item, website_page_item], customer_id: "81721200")
+      expect(page).to have_css("h2", text: "Limits")
+      expect(page).to have_css("table caption", text: "Limits", visible: :all)
+      expect(page.find("tbody th", text: "Domains", exact_text: true).find(:xpath, "..").find("td").text.strip).to eq("3")
+      expect(page.find("tbody th", text: "Website pages", exact_text: true).find(:xpath, "..").find("td").text.strip).to eq("Unlimited")
     end
 
     it "still displays explicitly unlimited purchased catalog capacity" do
-      Billing::PlanLimit.create!(billing_plan_id: plan.id, item_key: "page", limit_value: Billing::PlanLimit::UNLIMITED)
-      render_catalog([plan], items: [item_page])
-      expect(page.find("dt", text: "Pages", exact_text: true).find(:xpath, "..").find("dd").text.strip).to eq("Unlimited")
+      render_catalog([active_plan], items: [website_page_item])
+      cell = page.find("tbody th", text: "Website pages", exact_text: true).find(:xpath, "..").find("td")
+      expect(cell.text.strip).to eq("Unlimited")
+      expect(cell[:class]).to include("text-text-muted")
+    end
+
+    it "shows one column per active plan and one row per item" do
+      render_catalog([active_plan, default_plan, inactive_plan], items: [domain_item, website_page_item])
+
+      aggregate_failures do
+        expect(page).to have_css("table thead th", text: "Pro Monthly")
+        expect(page).to have_css("table thead th", text: "Starter")
+        expect(page).not_to have_css("table thead th", text: "Legacy")
+        expect(page).to have_css("table thead th[scope='col']", count: 3)
+        expect(page).to have_css("table tbody tr", count: 2)
+        expect(page).to have_css("table tbody th[scope='row']", text: "Domains")
+        expect(page).to have_css("table tbody th[scope='row']", text: "Website pages")
+      end
+    end
+
+    it "keeps archived plans in the disclosure and out of the table" do
+      render_catalog([active_plan, inactive_plan], items: [domain_item])
+
+      expect(page).to have_css("#archived-plans li", text: "Legacy")
+      expect(page).not_to have_css("table thead th", text: "Legacy")
+      expect(page).not_to have_css("table tbody td", text: "1")
+    end
+  end
+
+  describe "archived-only page" do
+    it "omits the limits table and shows only the archived disclosure" do
+      allow(inactive_plan).to receive(:limit_for).and_return(2)
+      render_catalog([inactive_plan], items: [domain_item])
+
+      aggregate_failures do
+        expect(page).not_to have_css("table")
+        expect(page).to have_css("section#archived-plans")
+        expect(page).to have_css("#archived-plans li", count: 1, text: "Legacy")
+        expect(page).not_to have_text("No plans yet.")
+      end
+    end
+  end
+
+  describe "without archived plans" do
+    it "does not render the archived disclosure" do
+      render_catalog([active_plan, default_plan, free_plan])
+      expect(page).not_to have_css("#archived-plans")
+      expect(page).not_to have_text("Archived")
     end
   end
 

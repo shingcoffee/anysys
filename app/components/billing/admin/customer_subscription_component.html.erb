@@ -1,112 +1,163 @@
-<div class="flex min-w-0 flex-col gap-6 text-body"<% if show_one_time_payment? %> data-controller="modal-dialog" data-modal-dialog-open-value="<%= one_time_dialog_open? %>"<% end %>>
+<div class="flex min-w-0 flex-col gap-8 text-body"<% if show_one_time_payment? %> data-controller="modal-dialog" data-modal-dialog-open-value="<%= one_time_dialog_open? %>"<% end %>>
   <% if form && form_errors.any? %>
     <div role="alert"><%= render AlertComponent.new(message: form_errors.full_messages.to_sentence, type: :error, auto_dismiss: false) %></div>
   <% end %>
 
   <% if recovery.present? %>
-    <div class="flex flex-col gap-3 rounded-lg border border-border-subtle bg-canvas-elevated px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6" aria-labelledby="billing-recovery-heading" role="alert">
-      <div class="min-w-0">
-        <h2 id="billing-recovery-heading" class="text-sm font-medium text-text-primary"><%= t("settings_billing.subscription.recovery_heading") %></h2>
-        <p class="mt-0.5 text-caption"><%= t(fact(recovery, :reason_key).presence || "settings_billing.subscription.recovery_hint") %></p>
-        <% if fact(recovery, :grace_deadline) %><p class="mt-0.5 text-caption"><%= t("settings_billing.subscription.grace_until", date: billing_date(fact(recovery, :grace_deadline))) %></p><% end %>
+    <div class="flex flex-col gap-4 rounded-xl border border-warning/30 bg-warning-subtle px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5" aria-labelledby="billing-recovery-heading" role="alert">
+      <div class="flex min-w-0 gap-3">
+        <span class="mt-0.5 text-warning"><%= render Billing::Admin::IconComponent.new(name: :alert) %></span>
+        <div class="min-w-0">
+          <h2 id="billing-recovery-heading" class="text-sm font-semibold text-text-primary"><%= t("settings_billing.subscription.recovery_heading") %></h2>
+          <p class="mt-0.5 text-body-sm"><%= t(fact(recovery, :reason_key).presence || "settings_billing.subscription.recovery_hint") %></p>
+          <% if fact(recovery, :grace_deadline) %><p class="mt-0.5 text-body-sm"><%= t("settings_billing.subscription.grace_until", date: billing_date(fact(recovery, :grace_deadline))) %></p><% end %>
+        </div>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2">
+      <div class="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
         <% if show_one_time_payment? %>
           <button type="button" data-action="modal-dialog#open" aria-haspopup="dialog" aria-controls="one-time-payment-dialog" class="btn btn-primary btn-sm"><%= t("settings_billing.one_time_payment.cta") %></button>
         <% end %>
-        <%= link_to t("settings_navigation.items.invoices"), helpers.admin_settings_billing_invoices_path(customer_id), class: "btn btn-ghost btn-sm" %>
+        <%= link_to t("settings_navigation.items.invoices"), helpers.admin_settings_billing_invoices_path(customer_id), class: "btn btn-secondary btn-sm" %>
       </div>
     </div>
   <% end %>
 
-  <%= render ::Admin::Settings::SectionComponent.new(
-    id: "current-subscription",
-    title: has_subscription? ? snapshot_name(current_subscription) : t("settings_billing.subscription.none_title"),
-    description: has_subscription? ? nil : t("settings_billing.subscription.none"),
-    flush: true
-  ) do |section| %>
-    <% section.with_actions do %>
-      <% if has_subscription? %>
-        <%= render BadgeComponent.new(variant: status_variant, size: :sm) do %><%= status_label %><% end %>
-        <% if cancelling? %>
-          <%= render BadgeComponent.new(variant: :warning, size: :sm) do %><%= t("comp_billing.plan_comparison.cancelling_badge") %><% end %>
-        <% end %>
-      <% end %>
-      <span data-subscription-actions class="flex flex-wrap gap-2">
+  <section id="current-subscription" class="card min-w-0 overflow-hidden <%= hero_tone[:card] %>" aria-labelledby="current-subscription-title">
+    <p id="current-subscription-heading" class="<%= visually_hidden_class %>"><%= t("comp_billing.plan_comparison.current_subscription") %></p>
+    <div class="flex flex-col gap-5 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+      <div class="flex min-w-0 gap-4">
+        <span class="flex size-11 shrink-0 items-center justify-center rounded-xl <%= hero_tone[:tile] %>" aria-hidden="true">
+          <%= render Billing::Admin::IconComponent.new(name: hero_tone[:icon]) %>
+        </span>
+        <div class="min-w-0">
+          <% case hero_state %>
+          <% when :locked %>
+            <h2 id="current-subscription-title" class="text-heading"><%= t("settings_billing.subscription.hero.trial_ended_title") %></h2>
+            <p class="mt-1 max-w-2xl text-body-sm"><%= t("settings_billing.subscription.hero.trial_ended_body") %></p>
+          <% when :none %>
+            <h2 id="current-subscription-title" class="text-heading"><%= t("settings_billing.subscription.none_title") %></h2>
+            <p class="mt-1 max-w-2xl text-body-sm"><%= t("settings_billing.subscription.none") %></p>
+          <% else %>
+            <p class="text-caption"><%= t("comp_billing.plan_comparison.current_plan_badge") %></p>
+            <div class="mt-0.5 flex flex-wrap items-center gap-2">
+              <h2 id="current-subscription-title" class="min-w-0 text-heading break-words"><%= snapshot_name(current_subscription) %></h2>
+              <%= render BadgeComponent.new(variant: status_variant, size: :sm) do %><%= status_label %><% end %>
+              <% if cancelling? %>
+                <%= render BadgeComponent.new(variant: :warning, size: :sm) do %><%= t("comp_billing.plan_comparison.cancelling_badge") %><% end %>
+              <% end %>
+            </div>
+            <% if hero_state == :trial %>
+              <p class="mt-1 max-w-2xl text-body-sm"><%= t("settings_billing.subscription.hero.trial_body", date: billing_date(current_subscription.trial_end)) %></p>
+            <% elsif state_note_key && recovery.blank? %>
+              <p class="mt-1 max-w-2xl text-body-sm"><%= t(state_note_key) %></p>
+            <% end %>
+          <% end %>
+        </div>
+      </div>
+      <div data-subscription-actions class="flex shrink-0 flex-wrap gap-2 sm:justify-end">
         <% if show_one_time_payment? && recovery.blank? %>
           <button type="button" data-action="modal-dialog#open" aria-haspopup="dialog" aria-controls="one-time-payment-dialog" class="btn btn-primary btn-sm"><%= t("settings_billing.one_time_payment.cta") %></button>
         <% end %>
         <% if plans.any? %>
-          <%= link_to t(has_subscription? ? "settings_billing.subscription.change_plan" : "settings_billing.subscription.browse_plans"), "#compare-plans", class: "btn #{has_subscription? ? 'btn-secondary' : 'btn-primary'} btn-sm" %>
+          <% case hero_state %>
+          <% when :locked %>
+            <%= link_to t("settings_billing.subscription.hero.choose_plan"), "#compare-plans", class: "btn btn-primary" %>
+          <% when :none %>
+            <%= link_to t("settings_billing.subscription.browse_plans"), "#compare-plans", class: "btn btn-primary" %>
+          <% when :trial %>
+            <%= link_to t("settings_billing.subscription.hero.upgrade"), "#compare-plans", class: "btn btn-primary" %>
+          <% else %>
+            <%= link_to t("settings_billing.subscription.change_plan"), "#compare-plans", class: "btn btn-secondary btn-sm" %>
+          <% end %>
         <% end %>
-      </span>
+      </div>
+    </div>
+
+    <% if hero_state == :trial %>
+      <% progress = trial_progress_percent %>
+      <div class="px-5 pb-5 sm:px-6">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <span class="text-sm font-medium text-text-primary"><%= trial_headline %></span>
+          <span class="text-caption tabular-nums"><%= t("settings_billing.subscription.trial_end") %> · <%= billing_date(current_subscription.trial_end) %></span>
+        </div>
+        <div class="mt-2 h-2 overflow-hidden rounded-full bg-surface-active" role="progressbar" aria-label="<%= t('settings_billing.subscription.hero.trial_progress') %>" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= progress %>">
+          <div class="h-full rounded-full bg-info" style="width: <%= progress %>%"></div>
+        </div>
+      </div>
     <% end %>
 
-    <% if has_subscription? %>
-      <p id="current-subscription-heading" class="<%= visually_hidden_class %>"><%= t("comp_billing.plan_comparison.current_subscription") %></p>
-      <% if state_note_key && recovery.blank? %>
-        <p class="border-b border-border-subtle px-4 py-3 text-body-sm text-text-secondary sm:px-6"><%= t(state_note_key) %></p>
-      <% end %>
-      <dl class="grid divide-y divide-border-subtle sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div class="min-w-0 px-4 py-4 sm:px-6">
-          <dt class="text-caption"><%= t("settings_billing.subscription.price") %></dt>
-          <dd class="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
-            <span class="font-medium text-text-primary tabular-nums"><%= subscription_price %></span>
+    <% if has_subscription? && hero_state != :trial %>
+      <dl class="grid grid-cols-1 divide-y divide-border-subtle border-t border-border-subtle bg-canvas-elevated sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div class="min-w-0 px-5 py-4 sm:px-6">
+          <dt class="flex items-center gap-1.5 text-caption">
+            <%= render Billing::Admin::IconComponent.new(name: :banknotes, class_name: "size-4") %>
+            <%= t("settings_billing.subscription.price") %>
+          </dt>
+          <dd class="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+            <span class="text-lg font-semibold tabular-nums text-text-primary"><%= subscription_price %></span>
             <span class="text-body-sm text-text-tertiary"><%= interval_label(current_subscription) %></span>
             <% if coupon_summary? %>
-              <span class="font-mono text-caption font-medium text-text-secondary" title="<%= t("settings_billing.subscription.overview.active_coupon") %>"><%= active_coupon_code %></span>
+              <span class="rounded-md bg-success-subtle px-1.5 py-0.5 font-mono text-caption font-medium text-success" title="<%= t("settings_billing.subscription.overview.active_coupon") %>"><%= active_coupon_code %></span>
             <% end %>
           </dd>
         </div>
-        <div class="min-w-0 px-4 py-4 sm:px-6">
-          <dt class="text-caption"><%= t(subscription_date_key) %></dt>
-          <dd class="mt-1 font-medium text-text-primary tabular-nums"><%= subscription_date %></dd>
+        <div class="min-w-0 px-5 py-4 sm:px-6">
+          <dt class="flex items-center gap-1.5 text-caption">
+            <%= render Billing::Admin::IconComponent.new(name: :calendar, class_name: "size-4") %>
+            <%= t(subscription_date_key) %>
+          </dt>
+          <dd class="mt-1.5 text-lg font-semibold tabular-nums text-text-primary"><%= subscription_date %></dd>
         </div>
-        <div class="min-w-0 px-4 py-4 sm:px-6">
-          <dt class="flex items-baseline justify-between gap-3 text-caption">
-            <span><%= t("settings_billing.subscription.overview.payment_method") %></span>
+        <div class="min-w-0 px-5 py-4 sm:px-6">
+          <dt class="flex items-center justify-between gap-3 text-caption">
+            <span class="flex items-center gap-1.5">
+              <%= render Billing::Admin::IconComponent.new(name: :credit_card, class_name: "size-4") %>
+              <%= t("settings_billing.subscription.overview.payment_method") %>
+            </span>
             <%= link_to t("settings_billing.subscription.overview.manage_short"), helpers.admin_settings_billing_payment_methods_path(customer_id), class: "link text-body-sm" %>
           </dt>
           <% if default_payment_method %>
-            <dd class="mt-1 min-w-0 font-medium text-text-primary">
+            <dd class="mt-1.5 min-w-0 font-medium text-text-primary">
               <span class="block truncate"><%= default_method_provider %></span>
               <% if default_payment_method.display_label.present? %><span class="block truncate text-body-sm font-normal text-text-tertiary"><%= default_payment_method.display_label %></span><% end %>
             </dd>
           <% else %>
-            <dd class="mt-1 text-body-sm text-text-tertiary"><%= t("settings_billing.subscription.overview.no_payment_method") %></dd>
+            <dd class="mt-1.5 text-body-sm text-text-tertiary"><%= t("settings_billing.subscription.overview.no_payment_method") %></dd>
           <% end %>
         </div>
       </dl>
-    <% else %>
-      <p id="current-subscription-heading" class="<%= visually_hidden_class %>"><%= t("comp_billing.plan_comparison.current_subscription") %></p>
-      <% if latest_subscription %>
-        <div class="border-t border-border-subtle px-4 py-4 sm:px-6">
+    <% elsif latest_subscription %>
+      <div class="flex flex-col gap-1 border-t border-border-subtle bg-canvas-elevated px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+        <div class="min-w-0">
           <h3 class="text-caption"><%= t("settings_billing.subscription.latest_ended") %></h3>
-          <p class="mt-1 font-medium text-text-primary"><%= snapshot_name(latest_subscription) %> <span class="font-normal text-text-tertiary tabular-nums">· <%= billing_amount(latest_subscription.amount_cents, latest_subscription.currency) %> <%= interval_label(latest_subscription) %></span></p>
-          <p class="text-body-sm text-text-secondary"><%= t("settings_billing.subscription.ended_on", date: billing_date(latest_subscription.ended_at)) %></p>
+          <p class="mt-0.5 text-body-sm font-medium text-text-primary"><%= snapshot_name(latest_subscription) %> <span class="font-normal text-text-tertiary tabular-nums">· <%= billing_amount(latest_subscription.amount_cents, latest_subscription.currency) %> <%= interval_label(latest_subscription) %></span></p>
         </div>
-      <% end %>
+        <p class="shrink-0 text-body-sm text-text-muted"><%= t("settings_billing.subscription.ended_on", date: billing_date(latest_subscription.ended_at)) %></p>
+      </div>
     <% end %>
 
     <% if pending_plan_change %>
       <% target = fact(pending_plan_change, :target_snapshot) %>
-      <div class="flex flex-col gap-3 border-t border-border-subtle px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6" aria-labelledby="pending-change-heading" role="status">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <h3 id="pending-change-heading" class="text-sm font-medium text-text-primary"><%= t("settings_billing.subscription.pending_change", plan: fact(target, :name)) %></h3>
-            <%= render BadgeComponent.new(variant: :default, size: :sm) do %><%= t("comp_billing.plan_change.statuses.#{fact(pending_plan_change, :status)}") %><% end %>
+      <div class="flex flex-col gap-3 border-t border-border-subtle px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6" aria-labelledby="pending-change-heading" role="status">
+        <div class="flex min-w-0 gap-3">
+          <span class="mt-0.5 text-accent"><%= render Billing::Admin::IconComponent.new(name: :refresh, class_name: "size-4") %></span>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 id="pending-change-heading" class="text-sm font-medium text-text-primary"><%= t("settings_billing.subscription.pending_change", plan: fact(target, :name)) %></h3>
+              <%= render BadgeComponent.new(variant: :default, size: :sm) do %><%= t("comp_billing.plan_change.statuses.#{fact(pending_plan_change, :status)}") %><% end %>
+            </div>
+            <p class="mt-0.5 text-body-sm text-text-muted tabular-nums">
+              <%= billing_amount(fact(target, :amount_cents), fact(target, :currency)) %> <%= t("comp_billing.plan_form.intervals.#{fact(target, :interval)}") %> ·
+              <% if fact(pending_plan_change, :status).to_s == "scheduled" %>
+                <%= t("settings_billing.subscription.effective_on", date: billing_date(fact(pending_plan_change, :effective_at))) %>
+              <% elsif fact(pending_plan_change, :status).to_s == "applied" %>
+                <%= t("settings_billing.subscription.effective_on", date: billing_date(fact(pending_plan_change, :applied_at))) %>
+              <% else %>
+                <%= t("settings_billing.subscription.effective_on_collection") %>
+              <% end %>
+            </p>
+            <% if outstanding_change? %><p class="mt-1 text-caption"><%= t("settings_billing.subscription.cancel_change_hint") %></p><% end %>
           </div>
-          <p class="mt-0.5 text-body-sm text-text-secondary tabular-nums">
-            <%= billing_amount(fact(target, :amount_cents), fact(target, :currency)) %> <%= t("comp_billing.plan_form.intervals.#{fact(target, :interval)}") %> ·
-            <% if fact(pending_plan_change, :status).to_s == "scheduled" %>
-              <%= t("settings_billing.subscription.effective_on", date: billing_date(fact(pending_plan_change, :effective_at))) %>
-            <% elsif fact(pending_plan_change, :status).to_s == "applied" %>
-              <%= t("settings_billing.subscription.effective_on", date: billing_date(fact(pending_plan_change, :applied_at))) %>
-            <% else %>
-              <%= t("settings_billing.subscription.effective_on_collection") %>
-            <% end %>
-          </p>
-          <% if outstanding_change? %><p class="mt-1 text-caption"><%= t("settings_billing.subscription.cancel_change_hint") %></p><% end %>
         </div>
         <% if fact(pending_plan_change, :proration_invoice) || outstanding_change? %>
           <div class="flex shrink-0 flex-wrap items-center gap-2">
@@ -114,172 +165,143 @@
               <%= link_to t("common.actions.view"), helpers.admin_settings_billing_invoice_path(customer_id, fact(pending_plan_change, :proration_invoice)), class: "btn btn-ghost btn-sm" %>
             <% end %>
             <% if outstanding_change? %>
-              <%= button_to t("settings_billing.subscription.cancel_change"), helpers.admin_settings_billing_subscription_plan_change_path(customer_id), method: :delete, class: "btn btn-ghost btn-sm" %>
+              <%= button_to t("settings_billing.subscription.cancel_change"), helpers.admin_settings_billing_subscription_plan_change_path(customer_id), method: :delete, class: "btn btn-secondary btn-sm" %>
             <% end %>
           </div>
         <% end %>
       </div>
     <% end %>
-  <% end %>
 
-  <% if entitlements %>
-    <% meters = usage_meters %>
-    <%= render ::Admin::Settings::SectionComponent.new(
-      id: "billing-usage",
-      title: t("settings_billing.subscription.usage_title"),
-      description: [t("settings_billing.subscription.entitlement_sources.#{fact(entitlements, :source)}"),
-                    (t("settings_billing.subscription.access_until", date: billing_date(fact(entitlements, :expires_at))) if fact(entitlements, :expires_at))].compact.join(" ")
-    ) do %>
-      <h2 id="billing-usage-heading" class="<%= visually_hidden_class %>"><%= t("settings_billing.subscription.usage_title") %></h2>
-      <% if meters.any? %>
-        <dl class="grid gap-x-8 gap-y-5 sm:grid-cols-3">
-          <% meters.each do |meter| %>
-            <div class="min-w-0">
-              <div class="flex items-baseline justify-between gap-3">
-                <dt class="min-w-0 truncate text-body-sm text-text-secondary"><%= meter[:label] %></dt>
-                <dd class="shrink-0 text-body-sm font-medium tabular-nums <%= meter[:state] == :over ? 'text-danger' : 'text-text-primary' %>"><%= meter[:value] %></dd>
-              </div>
-              <% if meter[:percent] %>
-                <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-active" aria-hidden="true">
-                  <div class="h-full rounded-full <%= METER_BAR_CLASSES.fetch(meter[:state]) %>" style="width: <%= meter[:percent] %>%"></div>
+    <% if entitlements %>
+      <% groups = usage_meter_groups %>
+      <% if groups.any? %>
+        <div class="border-t border-border-subtle">
+          <%= render Billing::Admin::DisclosureComponent.new(
+            id: "billing-usage", title: t("settings_billing.subscription.usage_title"), description: usage_description,
+            card: false, bordered: false, heading_tag: :h3, heading_class: "text-sm font-medium text-text-primary"
+          ) do |disclosure| %>
+            <% if usage_alert_state %>
+              <% disclosure.with_summary do %>
+                <%= render BadgeComponent.new(variant: usage_alert_state == :over ? :danger : :warning, size: :sm) do %><%= t("settings_billing.subscription.usage_badges.#{usage_alert_state}") %><% end %>
+              <% end %>
+            <% end %>
+            <div class="flex flex-col gap-4">
+              <% groups.each do |group| %>
+                <div class="grid gap-x-6 gap-y-2 lg:grid-cols-[5.5rem_minmax(0,1fr)] lg:items-start">
+                  <p class="text-caption lg:pt-0.5"><%= group[:label] %></p>
+                  <dl class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <% group[:meters].each do |meter| %>
+                      <div class="min-w-0">
+                        <div class="flex items-baseline justify-between gap-3">
+                          <dt class="min-w-0 truncate text-body-sm text-text-secondary"><%= meter[:label] %></dt>
+                          <dd class="shrink-0 text-sm font-semibold tabular-nums <%= meter_value_class(meter) %>"><%= meter[:value] %></dd>
+                        </div>
+                        <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-active" aria-hidden="true">
+                          <% if meter[:percent] %>
+                            <div class="h-full rounded-full <%= METER_BAR_CLASSES.fetch(meter[:state]) %>" style="width: <%= meter[:percent] %>%"></div>
+                          <% end %>
+                        </div>
+                      </div>
+                    <% end %>
+                  </dl>
                 </div>
               <% end %>
             </div>
           <% end %>
-        </dl>
+        </div>
+      <% else %>
+        <div id="billing-usage" class="border-t border-border-subtle px-5 py-4 sm:px-6">
+          <h3 class="text-sm font-medium text-text-primary"><%= t("settings_billing.subscription.usage_title") %></h3>
+          <p class="mt-0.5 text-caption"><%= usage_description %></p>
+        </div>
       <% end %>
     <% end %>
-  <% end %>
+  </section>
 
   <section id="compare-plans" class="flex min-w-0 scroll-mt-28 flex-col gap-5" aria-labelledby="compare-plans-heading" <% if interval_toggle? %>data-controller="billing-plan-catalog" data-billing-plan-catalog-interval-value="<%= default_interval %>"<% end %>>
-    <%= render ::Admin::Settings::SectionComponent.new(
-      title: t("comp_billing.plan_comparison.compare_plans"),
-      description: t("settings_billing.subscription.plans_hint")
-    ) do |section| %>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div class="min-w-0">
+        <h2 id="compare-plans-heading" class="text-heading"><%= t("comp_billing.plan_comparison.compare_plans") %></h2>
+        <p class="mt-1 text-body-sm"><%= t("settings_billing.subscription.plans_hint") %></p>
+      </div>
       <% if plans.any? && interval_toggle? %>
-        <% section.with_actions do %>
-          <div class="inline-flex w-fit shrink-0 rounded-lg bg-surface-active p-1" role="radiogroup" aria-label="<%= t('settings_billing.subscription.intervals.aria_label') %>">
-            <button type="button" role="radio" aria-checked="<%= default_interval == 'monthly' %>" data-billing-plan-catalog-target="button" data-action="billing-plan-catalog#selectInterval keydown->billing-plan-catalog#keydown" data-billing-plan-catalog-interval-param="monthly" class="<%= interval_button_class('monthly') %>"><%= t("settings_billing.subscription.intervals.monthly") %></button>
-            <button type="button" role="radio" aria-checked="<%= default_interval == 'yearly' %>" data-billing-plan-catalog-target="button" data-action="billing-plan-catalog#selectInterval keydown->billing-plan-catalog#keydown" data-billing-plan-catalog-interval-param="yearly" class="<%= interval_button_class('yearly') %>"><%= t("settings_billing.subscription.intervals.yearly") %></button>
-          </div>
-        <% end %>
+        <div class="inline-flex w-fit shrink-0 rounded-lg bg-surface-active p-1" role="radiogroup" aria-label="<%= t('settings_billing.subscription.intervals.aria_label') %>">
+          <button type="button" role="radio" aria-checked="<%= default_interval == 'monthly' %>" data-billing-plan-catalog-target="button" data-action="billing-plan-catalog#selectInterval keydown->billing-plan-catalog#keydown" data-billing-plan-catalog-interval-param="monthly" class="<%= interval_button_class('monthly') %>"><%= t("settings_billing.subscription.intervals.monthly") %></button>
+          <button type="button" role="radio" aria-checked="<%= default_interval == 'yearly' %>" data-billing-plan-catalog-target="button" data-action="billing-plan-catalog#selectInterval keydown->billing-plan-catalog#keydown" data-billing-plan-catalog-interval-param="yearly" class="<%= interval_button_class('yearly') %>"><%= t("settings_billing.subscription.intervals.yearly") %></button>
+        </div>
       <% end %>
-      <h2 id="compare-plans-heading" class="<%= visually_hidden_class %>"><%= t("comp_billing.plan_comparison.compare_plans") %></h2>
+    </div>
 
-      <% if plan_review && review_plan %>
-        <section id="plan-review" class="scroll-mt-28 rounded-lg border border-border-subtle bg-canvas-elevated p-4 sm:p-5" aria-labelledby="plan-review-heading">
-          <% unless review_allowed? %>
-            <div role="alert"><%= render AlertComponent.new(message: t(fact(plan_review, :reason_key).presence || "settings_billing.subscription.change_blocked"), type: :warning, auto_dismiss: false) %></div>
-          <% end %>
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 id="plan-review-heading" class="text-sm font-medium text-text-primary"><%= t("settings_billing.subscription.change_review_title", plan: review_plan.name) %></h3>
-            <p class="text-text-secondary tabular-nums"><span class="font-semibold text-text-primary"><%= formatted_price(review_plan) %></span> <%= interval_label(review_plan) %></p>
-          </div>
-          <% if review_allowed? %>
-            <div class="mt-4 flex flex-col gap-2">
-              <% if fact(plan_review, :kind).to_s == "immediate" %>
-                <% if fact(plan_review, :subtotal_cents).present? %>
-                  <div class="flex justify-between gap-4 text-body-sm">
-                    <span class="text-text-secondary"><%= t("settings_billing.subscription.review_breakdown.subtotal") %></span>
-                    <span class="tabular-nums text-text-primary"><%= billing_amount(fact(plan_review, :subtotal_cents), fact(plan_review, :currency)) %></span>
-                  </div>
-                  <% if fact(plan_review, :tax_cents).to_i.positive? %>
-                    <div class="flex justify-between gap-4 text-body-sm">
-                      <span class="text-text-secondary"><%= t("settings_billing.subscription.review_breakdown.tax") %></span>
-                      <span class="tabular-nums text-text-primary"><%= billing_amount(fact(plan_review, :tax_cents), fact(plan_review, :currency)) %></span>
-                    </div>
-                  <% end %>
-                <% end %>
-                <p class="<%= 'border-t border-border-subtle pt-2 ' if fact(plan_review, :subtotal_cents).present? %>font-semibold text-text-primary tabular-nums"><%= t("settings_billing.subscription.charge_now", amount: billing_amount(fact(plan_review, :total_cents), fact(plan_review, :currency))) %></p>
-                <p class="text-body-sm text-text-secondary"><%= t("settings_billing.subscription.effective_on_collection") %></p>
-              <% elsif subscription_live? %>
-                <p class="font-semibold text-text-primary"><%= t("settings_billing.subscription.effective_on", date: billing_date(fact(plan_review, :effective_at))) %></p>
-              <% else %>
-                <p class="text-text-primary"><%= t("settings_billing.subscription.enrollment_hint") %></p>
-              <% end %>
-              <% if fact(plan_review, :calculated_at) %><p class="text-caption"><%= t("settings_billing.subscription.proration_estimate_hint", time: billing_time(fact(plan_review, :calculated_at))) %></p><% end %>
-              <% unless subscription_live? %><p class="text-caption"><%= t("settings_billing.subscription.trial_policy_hint") %></p><% end %>
-            </div>
-            <%= form_with url: helpers.admin_settings_billing_subscription_path(customer_id), method: :patch, scope: :billing_subscription, class: "mt-4 flex flex-col gap-4", data: review_confirm_data do |f| %>
-              <%= f.hidden_field :plan_code, value: review_plan.code %>
-              <%= f.hidden_field :request_key, value: request_key %>
-              <% unless subscription_live? %>
-                <div class="max-w-md">
-                  <%= f.label :coupon_code, t("comp_billing.plan_comparison.coupon_code_label"), class: "form-label" %>
-                  <%= f.text_field :coupon_code, value: coupon_code_value, class: "input-field", **field_options(:coupon_code) %>
-                  <%= field_error(:coupon_code) %>
-                </div>
-              <% end %>
-              <div class="flex flex-col-reverse gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-end">
-                <%= link_to t("common.actions.back"), helpers.admin_settings_billing_subscription_path(customer_id), class: "btn btn-ghost" %>
-                <%= f.submit t(subscription_live? ? "comp_billing.plan_comparison.switch" : "comp_billing.plan_comparison.subscribe"), class: "btn btn-primary" %>
-              </div>
+    <% unless catalog_currency? %><%= render AlertComponent.new(message: t("settings_billing.subscription.currency_unavailable", currency: currency.presence || t("common.labels.em_dash")), type: :warning, auto_dismiss: false) %><% end %>
+
+    <% if changes_blocked? %>
+      <p class="text-body-sm text-text-secondary" data-plan-changes-blocked><%= t("settings_billing.subscription.change_blocked") %></p>
+    <% end %>
+
+    <% if plans.empty? %>
+      <%= render Billing::Admin::EmptyStateComponent.new(icon: :sparkles, title: t("comp_billing.plan_comparison.no_plans")) %>
+    <% else %>
+      <ul class="grid grid-cols-1 gap-5 pt-3 <%= plan_grid_class %>" role="list" aria-label="<%= t('comp_billing.plan_comparison.compare_plans') %>">
+        <% plans.each do |plan| %>
+          <% current = current_plan?(plan) %>
+          <% recommended = recommended?(plan) %>
+          <li class="relative flex min-w-0 flex-col rounded-xl border p-5 <%= plan_card_class(plan) %>" data-plan-code="<%= plan.code %>" data-billing-plan-catalog-target="card" data-interval="<%= plan.interval %>" data-free="<%= catalog_free?(plan) %>">
+            <% if recommended %>
+              <span class="absolute -top-3 left-5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm"><%= t("website.home_site.pricing.recommended") %></span>
             <% end %>
-          <% else %>
-            <%= link_to t("common.actions.back"), helpers.admin_settings_billing_subscription_path(customer_id), class: "btn btn-secondary btn-sm mt-4 w-fit" %>
-          <% end %>
-        </section>
-      <% end %>
-
-      <% unless catalog_currency? %><%= render AlertComponent.new(message: t("settings_billing.subscription.currency_unavailable", currency: currency.presence || t("common.labels.em_dash")), type: :warning, auto_dismiss: false) %><% end %>
-
-      <% if changes_blocked? %>
-        <p class="text-body-sm text-text-secondary" data-plan-changes-blocked><%= t("settings_billing.subscription.change_blocked") %></p>
-      <% end %>
-
-      <% if plans.empty? %>
-        <%= render Billing::Admin::EmptyStateComponent.new(icon: :sparkles, title: t("comp_billing.plan_comparison.no_plans")) %>
-      <% else %>
-        <ul class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" role="list" aria-label="<%= t('comp_billing.plan_comparison.compare_plans') %>">
-          <% plans.each do |plan| %>
-            <% current = current_plan?(plan) %>
-            <li class="relative flex min-w-0 flex-col rounded-lg border bg-surface p-4 sm:p-5 <%= current ? 'border-border-strong' : 'border-border-subtle' %>" data-plan-code="<%= plan.code %>" data-billing-plan-catalog-target="card" data-interval="<%= plan.interval %>" data-free="<%= catalog_free?(plan) %>">
-              <div class="flex items-start justify-between gap-2">
-                <h3 class="min-w-0 font-medium text-text-primary break-words"><%= plan.name %></h3>
-                <% if current %>
-                  <%= render BadgeComponent.new(variant: :primary, size: :sm) do %><%= t("comp_billing.plan_comparison.current_badge") %><% end %>
-                <% elsif trial_offer?(plan) %>
-                  <%= render BadgeComponent.new(variant: :info, size: :sm) do %><%= plan_trial(plan) %><% end %>
-                <% end %>
-              </div>
-              <% if plan.description.present? %><p class="mt-1 text-body-sm text-text-secondary break-words"><%= plan.description %></p><% end %>
-              <div class="mt-4">
-                <p class="flex flex-wrap items-baseline gap-x-1.5">
-                  <span class="<%= visually_hidden_class %>"><%= t("settings_billing.subscription.billed_price") %></span>
-                  <span class="text-heading tabular-nums"><%= plan_price(plan) %></span>
-                  <span class="text-body-sm text-text-tertiary"><%= interval_label(plan) %></span>
-                </p>
-                <% if yearly?(plan) %>
-                  <p class="mt-1 text-caption tabular-nums"><%= t("settings_billing.subscription.monthly_equivalent") %> · <%= monthly_equivalent(plan) %> <%= t("comp_billing.plan_comparison.interval_month") %></p>
-                <% end %>
-              </div>
-              <% if enabled_items.any? %>
-                <dl class="mt-4 flex flex-col gap-2 border-t border-border-subtle pt-4 text-body-sm">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="min-w-0 text-subheading font-semibold break-words"><%= plan.name %></h3>
+              <% if current %>
+                <%= render BadgeComponent.new(variant: :primary, size: :sm) do %><%= t("comp_billing.plan_comparison.current_badge") %><% end %>
+              <% elsif trial_offer?(plan) %>
+                <%= render BadgeComponent.new(variant: :info, size: :sm) do %><%= plan_trial(plan) %><% end %>
+              <% end %>
+            </div>
+            <% if plan.description.present? %><p class="mt-1 text-body-sm break-words"><%= plan.description %></p><% end %>
+            <p class="mt-5 flex flex-wrap items-baseline gap-x-1.5">
+              <span class="<%= visually_hidden_class %>"><%= t("settings_billing.subscription.billed_price") %></span>
+              <span class="text-title tabular-nums"><%= headline_price(plan) %></span>
+              <span class="text-body-sm text-text-tertiary"><%= price_caption(plan) %></span>
+            </p>
+            <% if yearly?(plan) %>
+              <p class="mt-1 text-caption tabular-nums"><%= t("settings_billing.subscription.monthly_equivalent") %> · <%= monthly_equivalent(plan) %> <%= t("comp_billing.plan_comparison.interval_month") %></p>
+            <% end %>
+            <div class="mt-5">
+              <% if current %>
+                <button type="button" disabled class="btn btn-secondary w-full"><%= t("comp_billing.plan_comparison.current_plan_btn") %></button>
+              <% elsif purchasable?(plan) %>
+                <%= render Billing::Admin::EnrollmentDialogComponent.new(plan: plan, catalog: self, primary: recommended) %>
+              <% elsif selectable?(plan) %>
+                <%= button_to t("settings_billing.subscription.plan_cards.purchase"), helpers.admin_settings_billing_subscription_path(customer_id),
+                              method: :patch, params: { billing_subscription: { plan_code: plan.code, request_key: request_key } },
+                              form: { data: { turbo: false } }, class: "btn #{recommended ? 'btn-primary' : 'btn-secondary'} w-full" %>
+              <% elsif plan.free_trial? %>
+                <button type="button" disabled class="btn btn-secondary w-full"><%= t("settings_billing.subscription.plan_cards.free_trial_used") %></button>
+              <% else %>
+                <button type="button" disabled class="btn btn-secondary w-full"><%= t("settings_billing.subscription.plan_cards.purchase") %></button>
+              <% end %>
+            </div>
+            <% if enabled_items.any? %>
+              <div class="mt-6 border-t border-border-subtle pt-5">
+                <p class="text-caption"><%= t("settings_billing.subscription.plan_cards.includes") %></p>
+                <dl class="mt-3 flex flex-col gap-2.5 text-body-sm">
                   <% enabled_items.each do |item| %>
-                    <div class="flex items-center justify-between gap-3">
-                      <dt class="min-w-0 break-words text-text-secondary"><%= item.label %></dt>
-                      <dd class="text-right tabular-nums <%= unlimited?(plan, item) ? 'text-text-tertiary' : 'font-medium text-text-primary' %>"><%= limit_display(plan, item) %></dd>
+                    <div class="flex items-start justify-between gap-3">
+                      <dt class="flex min-w-0 items-start gap-2 text-text-secondary">
+                        <span class="mt-0.5 text-success"><%= render Billing::Admin::IconComponent.new(name: :check, class_name: "size-4") %></span>
+                        <span class="break-words"><%= item.label %></span>
+                      </dt>
+                      <dd class="shrink-0 text-right tabular-nums <%= unlimited?(plan, item) ? 'text-text-tertiary' : 'font-medium text-text-primary' %>"><%= feature_value(plan, item) %></dd>
                     </div>
                   <% end %>
                 </dl>
-              <% end %>
-              <div class="mt-auto pt-5">
-                <% if current %>
-                  <button type="button" disabled class="btn btn-secondary w-full"><%= t("comp_billing.plan_comparison.current_plan_btn") %></button>
-                <% elsif !subscription_live? && catalog_currency? && plan_review.nil? %>
-                  <%= render Billing::Admin::EnrollmentDialogComponent.new(plan: plan, catalog: self) %>
-                <% elsif selectable?(plan) %>
-                  <%= link_to t("settings_billing.subscription.review_change"), review_path(plan), class: "btn btn-secondary w-full" %>
-                <% else %>
-                  <button type="button" disabled class="btn btn-secondary w-full"><%= t("settings_billing.subscription.review_change") %></button>
-                <% end %>
               </div>
-            </li>
-          <% end %>
-        </ul>
-        <% unless subscription_live? || plan_review || !enrollment_error_unmatched? %><%= field_error(:coupon_code) %><% end %>
-        <p class="text-caption"><%= t("settings_billing.subscription.prices_note", currency: currency) %></p>
-      <% end %>
+            <% end %>
+          </li>
+        <% end %>
+      </ul>
+      <% unless subscription_live? || !enrollment_error_unmatched? %><%= field_error(:coupon_code) %><% end %>
+      <p class="text-caption"><%= t("settings_billing.subscription.prices_note", currency: currency) %></p>
     <% end %>
   </section>
 

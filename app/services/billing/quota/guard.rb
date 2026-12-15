@@ -22,12 +22,6 @@ module Billing
                    period: definition&.period)
       end
 
-      # One write that spends several quotas (a member is also a user).
-      def self.check_all(customer:, item_keys:)
-        results = item_keys.map { |key| check(customer: customer, item_key: key) }
-        results.find { |result| !result.allowed? } || results.last
-      end
-
       # Callers that refuse by raising pick their own module's error class.
       def self.check!(customer:, item_key:, error:)
         check(customer: customer, item_key: item_key).tap do |guard|

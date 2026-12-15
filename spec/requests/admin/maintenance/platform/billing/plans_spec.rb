@@ -144,9 +144,9 @@ RSpec.describe "admin/maintenance/platform/billing/plans", type: :request do
     end
 
     describe "plan limits persistence" do
-      let!(:page_item) do
-        Billing::CountableItem.find_or_create_by!(key: "page") do |i|
-          i.label = "Pages"
+      let!(:domain_item) do
+        Billing::CountableItem.find_or_create_by!(key: "domain") do |i|
+          i.label = "Domains"
           i.enabled = true
         end
       end
@@ -156,19 +156,19 @@ RSpec.describe "admin/maintenance/platform/billing/plans", type: :request do
           billing_plan: {
             code: "starter", name: "Starter", amount_usd: "9.00", amount_cny: "69.00",
             interval: "monthly", trial_days: 0, position: 1, active: "1",
-            limits: { "page" => "10" }
+            limits: { "domain" => "10" }
           }
         }
         created = Billing::Plan.find_by!(code: "starter")
         expect(created.amount_usd).to eq(9.00)
-        expect(created.limit_for("page")).to eq(10)
+        expect(created.limit_for("domain")).to eq(10)
       end
 
       it "update changes limits" do
         patch admin_maintenance_platform_billing_plan_path(platform_cid, plan.id), params: {
-          billing_plan: { name: "Pro", limits: { "page" => "-1" } }
+          billing_plan: { name: "Pro", limits: { "domain" => "-1" } }
         }
-        expect(plan.reload.limit_for("page")).to eq(Billing::PlanLimit::UNLIMITED)
+        expect(plan.reload.limit_for("domain")).to eq(Billing::PlanLimit::UNLIMITED)
       end
     end
 

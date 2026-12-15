@@ -8,10 +8,11 @@ module Billing
     #   items:       Collection of Billing::CountableItem records
     #   customer_id: Platform owner customer_id for route helpers
     #
-    # Items render as separate cards in position order. Each card keeps its
-    # identity (key, order, enabled) in the header and its editable fields below.
-    # The Stimulus controller `countable-items-reorder` manages drag-and-drop
-    # and Up/Down button reordering, updating hidden position inputs in real time.
+    # Items render as compact catalog rows in one card, in position order.
+    # Editable fields stay in the DOM inside a closed <details> so the form
+    # still submits them. The Stimulus controller `countable-items-reorder`
+    # manages drag-and-drop and Up/Down button reordering, updating hidden
+    # position inputs in real time.
     #
     # Submitted field names per row (stable idx = render-time index in sorted order):
     #   items[<idx>][id]          — record id (hidden)

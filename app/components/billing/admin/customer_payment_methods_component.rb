@@ -15,26 +15,26 @@ module Billing
 
       def formatted_authorized_at(payment_method) = billing_date(payment_method.authorized_at)
 
-      def ordered_methods
-        payment_methods.sort_by { |method| %w[active pending failed removed].index(method.status) || 4 }
-      end
-
       def active_methods
-        ordered_methods.select { |method| method.status == "active" }
+        rank_methods(payment_methods.select { |method| method.status == "active" }) do |method, index|
+          [method.is_default ? 0 : 1, ready?(method) ? 0 : 1, index]
+        end
       end
 
       def inactive_methods
-        ordered_methods.reject { |method| method.status == "active" }
+        rank_methods(payment_methods.reject { |method| method.status == "active" }) do |method, index|
+          [%w[pending failed removed].index(method.status) || 3, index]
+        end
       end
 
       def inactive_methods_open?
-        inactive_methods.any? { |method| method.status.in?(%w[pending failed]) } || active_methods.empty?
+        inactive_methods.any? { |method| method.status.in?(%w[pending failed]) }
       end
 
-      # [[heading or nil, methods]] — active methods lead without a heading.
-      def method_groups
-        [[nil, active_methods], [I18n.t("settings_billing.payment_methods.other_methods"), inactive_methods]].reject { |_, methods| methods.empty? }
+      def rank_methods(methods)
+        methods.each_with_index.sort_by { |method, index| yield(method, index) }.map(&:first)
       end
+      private :rank_methods
 
       def no_ready_methods?
         has_methods? && (pagination.nil? || fact(pagination, :total) == payment_methods.length) &&

@@ -372,9 +372,9 @@ Rails.application.routes.draw do
           # billing resources so SubscriptionsController wins the collection root.
           get "/", to: "subscriptions#show"
           resource :subscription, only: %i[show update], controller: "subscriptions" do
-            get :plan_change_preview, on: :member
             resource :plan_change, only: :destroy, controller: "plan_changes"
             resource :one_time_payment, only: :create, controller: "subscription_one_time_payments"
+            resource :purchase, only: :create, controller: "purchases"
           end
           resource  :cancellation,      only: %i[create destroy]
           resource  :coupon_redemption, only: :create

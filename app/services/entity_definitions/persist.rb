@@ -119,8 +119,6 @@ module EntityDefinitions
         unless @domain&.customer_id == tenant_id
           fail!(I18n.t("ai_assistant.assistant.apply_errors.domain_required", name: name))
         end
-        guard = Billing::Quota::Guard.check(customer: @customer, item_key: "entity")
-        fail!(guard.message) unless guard.allowed?
 
         record = Entity.new
         assign_identity(record, definition, name)

@@ -911,27 +911,9 @@ RSpec.describe "Admin::Maintenance::Entities", type: :request do
 end
 
 # ---------------------------------------------------------------------------
-# Plan-limit enforcement on entity creation
+# Entity creation (entities are not a countable billing item) and sharing
 # ---------------------------------------------------------------------------
-RSpec.describe "Admin::Maintenance::Entities — plan limit enforcement", type: :request do
-  def create_plan_with_entity_limit(limit_value)
-    plan = create(:billing_plan)
-    Billing::PlanLimit.create!(plan: plan, item_key: "entity", limit_value: limit_value)
-    plan
-  end
-
-  def live_sub_for(cust, plan)
-    create(:billing_subscription, customer: cust, plan: plan, status: "active")
-  end
-
-  def enable_countable_item!
-    Billing::CountableItem.find_or_create_by!(key: "entity") do |i|
-      i.label    = "Entities"
-      i.enabled  = true
-      i.position = 2
-    end.tap { |i| i.update!(enabled: true) }
-  end
-
+RSpec.describe "Admin::Maintenance::Entities — creation and sharing", type: :request do
   let_it_be(:customer) { create(:customer) }
   let(:entity_domain) { create(:entity_domain, customer: customer) }
   let(:valid_params) { { entity_domain_id: entity_domain.id, entity: { name: "Quota Test Entity" } } }
@@ -940,116 +922,21 @@ RSpec.describe "Admin::Maintenance::Entities — plan limit enforcement", type: 
 
   before do
     sign_in platform_owner
-    enable_countable_item!
     Current.customer = customer
   end
 
   after { Current.customer = nil }
 
 
-  describe "with accepted capacity for one additional entity" do
-    before do
-      # Provisioning owns an Authentication::User entity. Its real usage counts;
-      # accept one additional slot rather than weakening the production counter.
-      plan = create_plan_with_entity_limit(Billing::Countable::Registry.count_for("entity", customer) + 1)
-      live_sub_for(customer, plan)
-    end
+  it "creates an entity however tight the plan's limits are" do
+    set_free_plan_limits(Billing::Countable::Registry.keys.to_h { |key| [key, 0] })
+    create(:entity, customer: customer, name: "Existing Entity")
 
-    it "allows creating the first entity (under limit)" do
-      expect {
-        post "/#{customer.id}/admin/maintenance/entities", params: valid_params
-      }.to change(Entity, :count).by_at_least(1)
+    expect {
+      post "/#{customer.id}/admin/maintenance/entities.json", params: valid_params
+    }.to change(Entity, :count).by_at_least(1)
 
-      expect(response).to have_http_status(:redirect)
-    end
-
-    it "blocks creating when at the limit — HTML returns 422 and does not persist the record" do
-      create(:entity, customer: customer, name: "Existing Entity")
-
-      expect {
-        post "/#{customer.id}/admin/maintenance/entities", params: valid_params
-      }.not_to change(Entity, :count)
-
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.body).to include("Upgrade your plan")
-    end
-
-    it "blocks creating when at the limit — JSON returns 422 with error key" do
-      create(:entity, customer: customer, name: "Existing Entity")
-
-      expect {
-        post "/#{customer.id}/admin/maintenance/entities.json", params: valid_params
-      }.not_to change(Entity, :count)
-
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.parsed_body["error"]).to include("Upgrade your plan")
-    end
-  end
-
-  describe "with an unlimited plan (-1)" do
-    before do
-      plan = create_plan_with_entity_limit(Billing::PlanLimit::UNLIMITED)
-      live_sub_for(customer, plan)
-    end
-
-    it "allows creating past 1 entity" do
-      create(:entity, customer: customer, name: "Existing Entity")
-
-      expect {
-        post "/#{customer.id}/admin/maintenance/entities", params: valid_params
-      }.to change(Entity, :count).by_at_least(1)
-
-      expect(response).to have_http_status(:redirect)
-    end
-  end
-
-  describe "platform owner bypass (customer 81721200)" do
-    before { ensure_platform_customer }
-
-    it "bypasses limits even with a zero-limit plan" do
-      platform_customer = Customer.find(Authentication::User::PLATFORM_CUSTOMER_ID)
-      plan = create_plan_with_entity_limit(0)
-      live_sub_for(platform_customer, plan)
-
-      platform_owner = find_or_create_platform_owner
-      sign_in platform_owner
-      Current.customer = platform_customer
-
-      expect {
-        post "/#{platform_customer.id}/admin/maintenance/entities",
-             params: { entity_domain_id: create(:entity_domain, customer: platform_customer).id,
-                       entity: { name: "Owner Entity" } }
-      }.to change(Entity, :count).by_at_least(1)
-
-      expect(response).to have_http_status(:redirect)
-    end
-  end
-
-  describe "multi-tenant isolation" do
-    let(:customer_b) { create(:customer) }
-
-    before do
-      # Customer A: limit of 1, already at limit
-      plan_a = create_plan_with_entity_limit(Billing::Countable::Registry.count_for("entity", customer) + 1)
-      live_sub_for(customer, plan_a)
-      create(:entity, customer: customer, name: "A Entity")
-
-      # Customer B: limit of 5 (plenty of room)
-      plan_b = create_plan_with_entity_limit(Billing::Countable::Registry.count_for("entity", customer_b) + 5)
-      live_sub_for(customer_b, plan_b)
-    end
-
-    it "customer A at limit does not block customer B" do
-      Current.customer = customer_b
-
-      expect {
-        post "/#{customer_b.id}/admin/maintenance/entities",
-             params: { entity_domain_id: create(:entity_domain, customer: customer_b).id,
-                       entity: { name: "B Entity" } }
-      }.to change(Entity, :count).by_at_least(1)
-
-      expect(response).to have_http_status(:redirect)
-    end
+    expect(response).to have_http_status(:success)
   end
 
   # ---------------------------------------------------------------------------

@@ -97,14 +97,6 @@ module Maintenance
         theme_preset_key: params.dig(:page, :theme_preset)
       )
 
-      guard = Billing::Quota::Guard.check(customer: current_customer, item_key: "page")
-      unless skip_quota_for_shared_create?(@page) || guard.allowed?
-        @page.errors.add(:base, guard.message)
-        flash.now[:alert] = guard.message
-        load_entity_options
-        return render :new, status: :unprocessable_entity
-      end
-
       @page.commit_based_on_version_id = params[:based_on_version_id]
       if @page.save
         # v1 snapshot is created automatically by Versionable's after_save auto-commit.

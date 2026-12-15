@@ -64,6 +64,48 @@ RSpec.describe "admin/settings/billing/one_time_payments", type: :request do
       expect(response).to have_http_status(:ok).or have_http_status(:see_other)
     end
 
+    it "offers the default saved method when it can collect the invoice" do
+      sign_in admin
+      allow_any_instance_of(Admin::Settings::Billing::OneTimePaymentsController)
+        .to receive(:billing_invoice_collection).and_return({ can_pay_one_time: true })
+      allow_any_instance_of(Billing::Invoice).to receive(:effective_collection_mode).and_return("gateway")
+      create(:billing_payment_method, :active, customer: customer)
+      allow(Billing::Providers).to receive(:readiness_reason).and_return(nil)
+
+      get guard_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("settings_billing.one_time_payment.saved_method.title"))
+      expect(response.body).to include(%(action="#{admin_settings_billing_invoice_payment_path(customer.id, invoice)}"))
+    end
+
+    it "hides the saved method when it cannot collect the invoice" do
+      sign_in admin
+      allow_any_instance_of(Admin::Settings::Billing::OneTimePaymentsController)
+        .to receive(:billing_invoice_collection).and_return({ can_pay_one_time: true })
+      allow_any_instance_of(Billing::Invoice).to receive(:effective_collection_mode).and_return("gateway")
+      create(:billing_payment_method, :active, customer: customer)
+      allow(Billing::Providers).to receive(:readiness_reason).and_return(:currency_mismatch)
+
+      get guard_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include(I18n.t("settings_billing.one_time_payment.saved_method.title"))
+    end
+
+    it "shows an in-flight saved-method charge instead of sending the admin back to the invoice" do
+      sign_in admin
+      allow_any_instance_of(Admin::Settings::Billing::OneTimePaymentsController)
+        .to receive(:billing_invoice_collection).and_return({ can_pay_one_time: false, reason: :collection_in_flight })
+      allow_any_instance_of(Admin::Settings::Billing::OneTimePaymentsController)
+        .to receive(:saved_method_charging?).and_return(true)
+
+      get guard_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("settings_billing.one_time_payment.saved_method.charging_title"))
+    end
+
     it "forbids a cross-tenant admin" do
       sign_in other_admin
       get admin_settings_billing_invoice_one_time_payment_path(customer.id, invoice), as: :json

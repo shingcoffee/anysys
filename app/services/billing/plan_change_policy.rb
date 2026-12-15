@@ -63,6 +63,7 @@ module Billing
 
     def rejection(subscription, plan, at)
       return :plan_not_active unless plan.active? && plan.archived_at.nil?
+      return :free_trial_unavailable if plan.free_trial?
       return :currency_not_supported unless %w[USD CNY].include?(subscription.currency)
       return :change_requires_active_subscription unless %w[active trialing].include?(subscription.status)
       return :cancellation_scheduled if subscription.cancel_at_period_end?
@@ -129,6 +130,7 @@ module Billing
       end
       boundary = period_boundary(subscription)
       return boundary if subscription.cancel_at_period_end? && boundary && at >= boundary
+      return boundary if free_trial_ending?(subscription) && boundary && at >= boundary
 
       deadline = access_deadline(subscription)
       invoice = subscription.status == "pending" ? initial : renewal_invoice(subscription)
@@ -147,6 +149,13 @@ module Billing
       end
       return unless deadline && at >= deadline
       deadline
+    end
+
+    # A free trial never renews into another free period; only a paid plan the
+    # customer scheduled during the trial carries the subscription on.
+    def free_trial_ending?(subscription)
+      subscription.status == "trialing" && subscription.amount_cents.zero? &&
+        subscription.pending_plan_change&.status != "scheduled"
     end
 
     def unresolved?(invoice)

@@ -94,8 +94,6 @@ module AiAssistant
       # those are built first.
       def build_order = journeys.sort_by { |row| public?(row) ? 1 : 0 }
 
-      def page_count = journeys.sum { |row| steps(row).size }
-
       # Every step that works on +object+, with its journey.
       def steps_on(object)
         journeys.flat_map { |journey| steps(journey).filter_map { |step| [journey, step] if same?(step["object"], object["name"]) } }

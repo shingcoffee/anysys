@@ -57,10 +57,6 @@ module Admin
         raise ActiveRecord::RecordNotFound unless can_copy_definition?(record)
       end
 
-      def skip_quota_for_shared_create?(record)
-        shared_record?(record)
-      end
-
       def publishing_editable?(record)
         !shared_record?(record) || shared_resources_mode?
       end

@@ -83,10 +83,8 @@ RSpec.describe "billing payment method + standard plans routing", type: :routing
       expect(post: "/#{cid}/admin/settings/billing").not_to be_routable
     end
 
-    it "routes the read-only preview and pending-change cancellation" do
-      expect(get: "/#{cid}/admin/settings/billing/subscription/plan_change_preview").to route_to(
-        controller: "admin/settings/billing/subscriptions", action: "plan_change_preview", customer_id: cid
-      )
+    it "routes pending-change cancellation and no plan-change review page" do
+      expect(get: "/#{cid}/admin/settings/billing/subscription/plan_change_preview").not_to be_routable
       expect(delete: "/#{cid}/admin/settings/billing/subscription/plan_change").to route_to(
         controller: "admin/settings/billing/plan_changes", action: "destroy", customer_id: cid
       )

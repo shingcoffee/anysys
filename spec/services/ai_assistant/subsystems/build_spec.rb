@@ -399,23 +399,6 @@ RSpec.describe AiAssistant::Subsystems::Build do
     expect(build_messages.last.body).not_to include(I18n.t("ai_assistant.subsystems.report.entity_reused", name: "Room"))
   end
 
-  it "counts only the objects the flows matched to one of the domain's entities against the entity quota" do
-    venue = in_domain(create(:entity, customer: customer, name: "Venue"))
-    elsewhere = in_domain(create(:entity, customer: customer, name: "Guest"), "Facilities")
-    plans = []
-    allow(AiAssistant::Subsystems::Preflight).to receive(:call).and_wrap_original do |original, **kwargs|
-      plans << kwargs[:plan]
-      original.call(**kwargs)
-    end
-    build = start
-    build.update!(stage: "entities", results: build.results_json.merge("domain_id" => EntityDomain.find_by_name(customer.id, "Venue Bookings").id,
-                                                                       "flows" => flows_matching(Venue: venue.id, Guest: elsewhere.id)))
-
-    run(build, "not json", "not json", "not json")
-
-    expect(plans.last.entities).to eq(2)
-  end
-
   it "creates a new entity beside one that only shares its name" do
     other = create(:entity, customer: customer, name: "Venue", display_label: "Venue",
                             property_schema: [{ "name" => "Venue name", "name_slug" => "venue_name", "html_type" => "text", "type" => "String" }].to_json)

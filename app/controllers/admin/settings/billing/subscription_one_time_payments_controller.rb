@@ -28,35 +28,12 @@ module Admin
           end
           return render_one_time_subscription_failure(prepared) unless prepared.status == :ready && prepared.invoice
 
-          result = ::Billing::Activities::StartOneTimePayment.call(
-            invoice: prepared.invoice,
-            provider: permitted[:provider],
-            openid: permitted[:openid],
-            request: request
-          )
-          case result.status
-          when :succeeded
-            redirect_to admin_settings_billing_invoice_path(current_customer_id, prepared.invoice),
-                        status: :see_other,
-                        notice: t("admin_settings.flash.billing.collection.succeeded")
-          when :action_required
-            redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, prepared.invoice),
-                        status: :see_other
-          when :pending
-            redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, prepared.invoice),
-                        status: :see_other,
-                        notice: t("admin_settings.flash.billing.collection.pending")
-          else
-            render_one_time_subscription_failure(result)
-          end
+          failure = redirect_to_one_time_payment(invoice: prepared.invoice, provider: permitted[:provider],
+                                                 openid: permitted[:openid])
+          render_one_time_subscription_failure(failure) if failure
         end
 
         private
-
-        def set_private_headers
-          response.headers["Cache-Control"] = "no-store, private"
-          response.headers["Referrer-Policy"] = "no-referrer"
-        end
 
         def one_time_payment_params
           nested = params[:one_time_payment]

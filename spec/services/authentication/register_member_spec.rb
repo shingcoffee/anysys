@@ -84,15 +84,18 @@ RSpec.describe Authentication::RegisterMember do
     expect(Authentication::User.exists?(email: "full@example.com")).to eq(false)
   end
 
-  it "refuses sign-up once the plan's user limit is spent, even with member room left" do
+  it "signs a member up when the staff-user limit is spent, and refuses once the member limit is" do
     allow(Billing::Quota::Guard).to receive(:check).and_call_original
-    set_free_plan_limits("user" => Billing::Countable::Registry.count_for("user", customer), "member" => 100)
+    staff = Billing::Countable::Registry.count_for("user", customer)
+    set_free_plan_limits("user" => 0, "member" => Billing::Countable::Registry.count_for("member", customer) + 1)
 
-    result = register(email: "users-full@example.com")
+    expect(register(email: "member-room@example.com").status).to eq(:created)
+    expect(Billing::Countable::Registry.count_for("user", customer)).to eq(staff)
 
+    result = register(email: "members-full@example.com")
     expect(result.status).to eq(:quota_exceeded)
-    expect(result.errors[:base].join).to include("Users")
-    expect(Authentication::User.exists?(email: "users-full@example.com")).to eq(false)
+    expect(result.errors[:base].join).to include("Members")
+    expect(Authentication::User.exists?(email: "members-full@example.com")).to eq(false)
   end
 
   it "returns :invalid with errors and no role row when attributes are invalid" do
@@ -158,9 +161,9 @@ RSpec.describe Authentication::RegisterMember do
 
     allow(Billing::Quota::Guard).to receive(:check) do |**kwargs|
       expect(kwargs[:customer]).to eq(customer)
-      expect(kwargs[:item_key]).to be_in(%w[user member])
+      expect(kwargs[:item_key]).to eq("member")
       checked_inside_lock << inside_lock
-      checked_inside_lock.size <= 2 ? allow_guard : deny_guard
+      checked_inside_lock.size == 1 ? allow_guard : deny_guard
     end
 
     first = register(email: "first@example.com")
@@ -173,7 +176,7 @@ RSpec.describe Authentication::RegisterMember do
     }.not_to change { Authentication::User.exists?(email: "second@example.com") }
 
     expect(second.status).to eq(:quota_exceeded)
-    expect(checked_inside_lock).to eq([true, true, true, true])
+    expect(checked_inside_lock).to eq([true, true])
   end
 
   it "creates the user under the given customer only" do

@@ -33,6 +33,10 @@ module Billing
             form.errors.add(:base, I18n.t("admin_settings.flash.billing.reasons.fallback_configuration_invalid"))
             next Result.invalid(:fallback_configuration_invalid, form: form, errors: form.errors.messages)
           end
+          if plan.free_trial? && customer.trial_used_at
+            form.errors.add(:base, I18n.t("admin_settings.flash.billing.reasons.free_trial_unavailable"))
+            next Result.invalid(:free_trial_unavailable, form: form, errors: form.errors.messages)
+          end
           # Expiry cannot erase uncertain money. Project locally recorded
           # captures through B; an unknown/submitting/SCA historical attempt
           # must reconcile before a new enrollment can prepare another charge.
@@ -54,7 +58,7 @@ module Billing
           next conflict if conflict
           now = Time.current
           snapshot = PlanChangePolicy.snapshot(plan: plan.reload, currency: currency)
-          trial = snapshot.fetch("amount_cents").positive? && plan.trial_days.positive? && customer.trial_used_at.nil?
+          trial = plan.trial_days.positive? && customer.trial_used_at.nil?
           finish = trial ? now + plan.trial_days.days : PlanChangePolicy.period_end(now, interval: plan.interval)
           subscription = scope.create!(billing_plan_id: plan.id, request_key: request_key,
             plan_snapshot: snapshot, amount_cents: snapshot.fetch("amount_cents"), currency: currency,

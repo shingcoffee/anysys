@@ -73,8 +73,8 @@ module Billing
       def valid_default
         boolean = ::ActiveModel::Type::Boolean.new
         return unless boolean.cast(is_default)
-        unless boolean.cast(active) && amount_usd.to_s.to_d.zero? && amount_cny.to_s.to_d.zero? && trial_days.to_i.zero? && model.try(:archived_at).nil?
-          errors.add(:is_default, I18n.t("admin_settings.errors.validations.default_plan_must_be_free"))
+        unless boolean.cast(active) && amount_usd.to_s.to_d.zero? && amount_cny.to_s.to_d.zero? && model.try(:archived_at).nil?
+          errors.add(:is_default, I18n.t("admin_settings.errors.validations.default_plan_must_be_active_free"))
         end
         return if errors[:limits].present?
         map = normalized_limits

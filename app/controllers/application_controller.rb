@@ -14,6 +14,7 @@ class ApplicationController < ActionController::Base
   # Registers `before_action :enforce_mfa!`. Included last so the gate runs
   # after RouteAuthorization has authenticated and authorized the request.
   include Authentication::EnforcesMfa
+  include Billing::EnforcesPaidAccess
 
   # Only allow modern browsers supporting webp images, web push, badges, import maps, CSS nesting, and CSS :has.
   allow_browser versions: :modern

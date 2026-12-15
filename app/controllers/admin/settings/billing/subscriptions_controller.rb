@@ -8,45 +8,11 @@ module Admin
           assign_subscription_overview
         end
 
-        def plan_change_preview
-          @subscription = live_subscription
-          unless @subscription
-            result = ::Billing::Result.new(status: :invalid, reason: :no_active_subscription)
-            return respond_to do |format|
-              format.json { render json: { allowed: false, reason: "no_active_subscription" }, status: :unprocessable_entity }
-              format.html { render_subscription_failure(result) }
-            end
-          end
-          @review_plan = ::Billing::Plan.active.find_by(code: params.permit(:plan_code)[:plan_code])
-          unless @review_plan
-            result = ::Billing::Result.new(status: :invalid, reason: :plan_not_active)
-            return respond_to do |format|
-              format.json { render json: { allowed: false, reason: "plan_not_active" }, status: :unprocessable_entity }
-              format.html { render_subscription_failure(result) }
-            end
-          end
-
-          @review_preview = ::Billing::PlanChangePolicy.preview(subscription: @subscription, new_plan: @review_plan)
-          respond_to do |format|
-            format.json do
-              payload = @review_preview.slice(:kind, :effective_at, :currency, :subtotal_cents, :tax_cents,
-                                              :total_cents, :allowed, :reason)
-              payload[:effective_at] = payload[:effective_at]&.iso8601
-              render json: payload
-            end
-            format.html do
-              assign_subscription_overview
-              render :show
-            end
-          end
-        end
-
         def update
           attributes = subscription_params.to_h.symbolize_keys
           @request_key = attributes[:request_key]
           @form = subscription_form(attributes)
           plan = ::Billing::Plan.find_by(code: attributes[:plan_code])
-          @review_plan = plan
           coupon = ::Billing::Coupon.find_by(code: attributes[:coupon_code]) if attributes[:coupon_code].present?
 
           @form.errors.add(:plan_code, t("admin_settings.errors.validations.plan_not_active")) unless plan
@@ -77,8 +43,7 @@ module Admin
           when :scheduled
             redirect_subscription("plan_change_scheduled", date: l(result.plan_change.effective_at, format: :long))
           when :awaiting_payment
-            key = result.plan_change ? "plan_change_pending" : "subscription_pending"
-            redirect_subscription(key)
+            result.plan_change ? collect_plan_change_payment(result) : redirect_subscription("subscription_pending")
           when :unchanged
             redirect_subscription("unchanged")
           else
@@ -88,13 +53,27 @@ module Admin
 
         private
 
-        def redirect_subscription(key, **values)
-          redirect_to admin_settings_billing_subscription_path(current_customer_id), status: :see_other,
-                      notice: t("admin_settings.flash.subscriptions.#{key}", **values)
-        end
-
         def subscription_params
           params.require(:billing_subscription).permit(:plan_code, :coupon_code, :request_key)
+        end
+
+        # An upgrade charged now continues to checkout for its proration invoice.
+        def collect_plan_change_payment(result)
+          invoice = result.plan_change.proration_invoice
+          return redirect_subscription("plan_change_pending") unless invoice
+
+          prepared = ::Billing::Activities::PrepareSubscriptionOneTimeInvoice.call(
+            customer: current_customer, subscription: result.subscription, invoice_id: invoice.id
+          )
+          case prepared.status
+          when :succeeded
+            redirect_to admin_settings_billing_invoice_path(current_customer_id, prepared.invoice),
+                        status: :see_other, notice: t("admin_settings.flash.billing.collection.succeeded")
+          when :ready
+            redirect_to_checkout(prepared.invoice)
+          else
+            redirect_subscription("plan_change_pending")
+          end
         end
       end
     end

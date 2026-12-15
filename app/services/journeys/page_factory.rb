@@ -194,12 +194,6 @@ module Journeys
     def version_page?(version) = Page.with_deleted.where(customer_id: @customer.id, entity_version_id: version.id).exists?
 
     def composed_page(entity, version)
-      guard = Billing::Quota::Guard.check(customer: @customer, item_key: "page")
-      unless guard.allowed?
-        @errors << guard.message
-        return
-      end
-
       page = Page.new_with_defaults(customer: @customer, name: (entity.display_label.presence || entity.name).first(100))
       page.entity_id = entity.id
       Pages::ConfigurationComposer.call(page: page, template_key: "default", theme_preset_key: nil,

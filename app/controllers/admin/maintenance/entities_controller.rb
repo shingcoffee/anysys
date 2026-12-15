@@ -111,17 +111,6 @@ module Maintenance
       @entity.commit_based_on_version_id = params[:based_on_version_id]
       domain = prepare_domain_choice(params[:entity_domain_id])
 
-      guard = Billing::Quota::Guard.check(customer: current_customer, item_key: "entity")
-      unless skip_quota_for_shared_create?(@entity) || guard.allowed?
-        @entity.errors.add(:base, guard.message)
-        flash.now[:alert] = guard.message
-        respond_to do |format|
-          format.html { render :new, status: :unprocessable_entity }
-          format.json { render json: { error: guard.message }, status: :unprocessable_entity }
-        end
-        return
-      end
-
       saved = false
       if entity_domain_choice? && domain.nil?
         @entity.errors.add(:base, t("maint_core.entity_domains.errors.domain_required"))

@@ -3,8 +3,10 @@ require "rails_helper"
 
 RSpec.describe Billing::Countable::Registry do
   it "publishes only authoritative quotas" do
-    expect(described_class.keys).to eq(%w[page entity member domain email sms payment user ai_conversation website_page])
-    expect { described_class.count_for("storage", create(:customer)) }.to raise_error(ArgumentError)
+    expect(described_class.keys).to eq(%w[user member payment email sms ai_conversation domain website_page])
+    %w[storage page entity].each do |key|
+      expect { described_class.count_for(key, create(:customer)) }.to raise_error(ArgumentError)
+    end
   end
 
   it "counts usage-based items per calendar month and resources as totals" do
@@ -34,27 +36,24 @@ RSpec.describe Billing::Countable::Registry do
     expect(described_class.count_for("member", customer)).to eq(baseline + 1)
   end
 
-  it "counts live users of every role within the tenant" do
+  it "counts live staff users, never members, trashed users or other tenants" do
     customer = create(:customer)
     baseline = described_class.count_for("user", customer)
     create(:user, :member, customer: customer)
     create(:user, :admin, customer: customer)
-    create(:user, :member, customer: customer, status: :trashed)
-    create(:user, :member, customer: create(:customer))
-    expect(described_class.count_for("user", customer)).to eq(baseline + 2)
+    create(:user, :admin, customer: customer, status: :trashed)
+    create(:user, :admin, customer: create(:customer))
+    expect(described_class.count_for("user", customer)).to eq(baseline + 1)
   end
 
-  it "counts pages/entities within the requested tenant regardless of Current" do
+  it "counts within the requested tenant regardless of Current" do
     customer = create(:customer)
     other = create(:customer)
-    baseline = %w[page entity].to_h { |key| [key, described_class.count_for(key, customer)] }
-    create(:page, customer: customer)
-    # The page factory also creates its backing entity in this tenant.
-    entity_count = described_class.count_for("entity", customer)
-    create(:entity, customer: other)
+    baseline = described_class.count_for("domain", customer)
+    create(:entity_domain, customer: customer)
+    create(:entity_domain, customer: other)
     Current.set(customer: other) do
-      expect(described_class.count_for("page", customer)).to eq(baseline["page"] + 1)
-      expect(described_class.count_for("entity", customer)).to eq(entity_count)
+      expect(described_class.count_for("domain", customer)).to eq(baseline + 1)
     end
   end
 

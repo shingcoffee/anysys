@@ -23,7 +23,7 @@ module Billing
           return purchased(subscription, :grace, deadline)
         end
       end
-      fallback
+      fallback(customer: customer, at: at)
     end
 
     def current_subscription(customer:, at: Time.current)
@@ -32,7 +32,9 @@ module Billing
       subscription unless PlanChangePolicy.expiration_at(subscription: subscription, at: at)
     end
 
-    def fallback
+    # Without a customer this only checks the configured free plan. With one, a
+    # time-limited free plan (Plan#free_trial?) lasts trial_days from signup.
+    def fallback(customer: nil, at: Time.current)
       plan = Plan.default_plan
       unless plan
         # Absence is ordinary before the platform configures billing. Do not
@@ -44,11 +46,17 @@ module Billing
         end
       end
       limits = Countable::Registry.keys.to_h { |key| [key, plan ? plan.limit_for(key) : 0] }
-      valid = plan && plan.free? && plan.trial_days.zero? && limits.values.all? { |value| value >= 0 }
+      valid = plan && plan.free? && limits.values.all? { |value| value >= 0 }
       unless valid
         return state(:free, {}, nil, Countable::Registry.keys.to_h { |key| [key, 0] }, :fallback_configuration_invalid)
       end
-      state(:free, { "plan_id" => plan.id, "code" => plan.code, "name" => plan.name, "limits" => limits }, nil, limits)
+      snapshot = { "plan_id" => plan.id, "code" => plan.code, "name" => plan.name, "limits" => limits }
+      return state(:free, snapshot, nil, limits) unless customer && plan.free_trial?
+
+      ends_at = customer.created_at + plan.trial_days.days
+      return state(:free, snapshot, ends_at, limits) if at < ends_at
+
+      state(:free, snapshot, nil, Countable::Registry.keys.to_h { |key| [key, 0] }, :free_trial_ended)
     end
 
     def purchased(subscription, source, deadline)

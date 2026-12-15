@@ -164,16 +164,12 @@ RSpec.describe AiAssistant::Assistant::GeneratePage do
     expect(shared.reload.current_version_id).to eq(head)
   end
 
-  it "keeps page generation denied by the accepted snapshot after a catalog increase" do
+  it "generates the page however tight the plan's limits are" do
     entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
-    plan = create(:billing_plan)
-    Billing::AssignPlanLimits.call(plan: plan, limits: { "page" => 0, "entity" => 5, "member" => 1 })
-    subscription = create(:billing_subscription, customer: customer, plan: plan)
-    Billing::AssignPlanLimits.call(plan: plan, limits: { "page" => 10 })
+    set_free_plan_limits(Billing::Countable::Registry.keys.to_h { |key| [key, 0] })
 
     result = nil
-    expect { result = call_for(entity) }.not_to change(Page, :count)
-    expect(result).to have_attributes(ok: false, skipped: :quota)
-    expect(subscription.reload.plan_snapshot.dig("limits", "page")).to eq(0)
+    expect { result = call_for(entity) }.to change(Page, :count).by(1)
+    expect(result.ok).to be(true)
   end
 end

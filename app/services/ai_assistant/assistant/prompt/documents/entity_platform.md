@@ -36,8 +36,8 @@ and a well-specified one produces a usable system on the first turn.
 - **Versioning.** Every save writes a new version of the definition, so changes are recoverable and
   an update never destroys earlier work.
 
-Entity creation is quota-guarded per tenant, so prefer one well-modelled entity plus the supporting
-entities the process genuinely needs — never a scatter of near-duplicates.
+Prefer one well-modelled entity plus the supporting entities the process genuinely needs — never a
+scatter of near-duplicates.
 
 New entities and their association bridges are active immediately; there is no separate entity
 launch step. Report form creation only when generation and launch succeed. Website marketing pages

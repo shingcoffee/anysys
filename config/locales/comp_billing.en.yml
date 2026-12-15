@@ -50,9 +50,9 @@ en:
         unit: "payments"
         category: "Commerce"
       user:
-        label: "Users"
-        description: "All active users within this customer, of any role."
-        unit: "users"
+        label: "Staff users"
+        description: "Active users within this customer who are not members."
+        unit: "staff users"
         category: "Platform"
       ai_conversation:
         label: "AI Assistant conversations"

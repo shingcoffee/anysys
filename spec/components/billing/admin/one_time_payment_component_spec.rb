@@ -46,6 +46,42 @@ RSpec.describe Billing::Admin::OneTimePaymentComponent, type: :component do
     expect(page).not_to have_css('[data-payments--stripe-card-billing-setup-value]')
   end
 
+  it "offers to pay with the chargeable saved method ahead of the one-time providers" do
+    method = double(provider: "alipay", display_label: "buyer@example.com")
+    render_checkout(saved_method: method)
+    within("[data-saved-method-checkout]") do
+      expect(page).to have_text("Alipay (China)")
+      expect(page).to have_text("buyer@example.com")
+      form = page.find("form[action='/12345678/admin/settings/billing/invoices/11/payment'][method='post']")
+      expect(form["data-turbo"]).to eq("false")
+      expect(page).to have_button("Pay $49.50 USD")
+    end
+    expect(page).to have_text(I18n.t("settings_billing.one_time_payment.saved_method.title"))
+    expect(page).to have_text(I18n.t("settings_billing.one_time_payment.saved_method.other_provider"))
+    expect(page).not_to have_text("Preferred payment provider")
+    expect(page).to have_css('input[name="one_time_payment[provider]"][value="stripe"]', visible: :all)
+  end
+
+  it "shows the saved-method charge in progress instead of payment choices" do
+    render_checkout(saved_method_charging: true)
+    within("[data-saved-method-charging][role='status']") do
+      expect(page).to have_text(I18n.t("settings_billing.one_time_payment.saved_method.charging_body"))
+      expect(page).to have_link(I18n.t("settings_billing.payment_methods.refresh_status"), href: urls[:post_url])
+    end
+    expect(page).not_to have_css('input[name="one_time_payment[provider]"]', visible: :all)
+    expect(page).not_to have_css("[data-saved-method-checkout]")
+  end
+
+  it "localizes the saved-method checkout without missing translations" do
+    I18n.with_locale(:"zh-CN") do
+      render_checkout(saved_method: double(provider: "alipay", display_label: nil))
+      expect(page).to have_text(I18n.t("settings_billing.one_time_payment.saved_method.title"))
+      render_checkout(saved_method_charging: true)
+      expect(page).to have_text(I18n.t("settings_billing.one_time_payment.saved_method.charging_title"))
+      expect(page).not_to have_css(".translation_missing")
+    end
+  end
+
   it "mounts Stripe PaymentIntent checkout without billing setup or save-card" do
     render_checkout(payment_action: {
       kind: :stripe_card, provider: "stripe", publishable_key: "pk_test", client_secret: "pi_secret"

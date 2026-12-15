@@ -27,11 +27,11 @@ RSpec.describe Billing::Quota::Guard do
       .to eq(I18n.t("comp_billing.quota.limit_reached_monthly", limit: 0, label: "Emails"))
   end
 
-  it "returns the first refusal among several quotas" do
-    set_free_plan_limits("user" => 0, "member" => 10)
-    guard = described_class.check_all(customer: customer, item_keys: %w[user member])
-    expect(guard).to have_attributes(allowed?: false, item_key: "user")
-    expect(described_class.check_all(customer: customer, item_keys: %w[member])).to have_attributes(allowed?: true, item_key: "member")
+  it "admits anything that is not a countable item, such as pages and entities" do
+    set_free_plan_limits("domain" => 0)
+    %w[page entity].each do |key|
+      expect(described_class.check(customer: customer, item_key: key)).to have_attributes(allowed?: true, period: nil)
+    end
   end
 
   it "raises the caller's error with the refusal message" do

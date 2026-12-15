@@ -52,8 +52,8 @@ RSpec.describe Billing::StandardPlans do
     it "creates PlanLimit rows for the free plan" do
       described_class.seed!
       free_plan = Billing::Plan.find_by!(code: "free")
-      expect(free_plan.limit_for("page")).to eq(10)
-      expect(free_plan.limit_for("entity")).to eq(5)
+      expect(free_plan.limit_for("user")).to eq(3)
+      expect(free_plan.limit_for("domain")).to eq(2)
       expect(free_plan.limit_for("member")).to eq(1)
       expect(free_plan.limit_for("email")).to eq(500)
       expect(free_plan.limit_for("ai_conversation")).to eq(20)
@@ -69,15 +69,22 @@ RSpec.describe Billing::StandardPlans do
     it "creates PlanLimit rows for the pro-monthly plan" do
       described_class.seed!
       pro = Billing::Plan.find_by!(code: "pro-monthly")
-      expect(pro.limit_for("page")).to eq(500)
-      expect(pro.limit_for("entity")).to eq(200)
+      expect(pro.limit_for("domain")).to eq(50)
+      expect(pro.limit_for("website_page")).to eq(200)
       expect(pro.limit_for("member")).to eq(25)
+    end
+
+    it "keeps the home-site page and entity figures out of plan limits" do
+      described_class.seed!
+      expect(Billing::PlanLimit.where(item_key: %w[page entity])).to be_empty
+      expect(described_class::CATALOG.first.fetch(:limits)).to include("page" => 10, "entity" => 5)
+      expect(described_class.starter_limits.keys).to eq(Billing::Countable::Registry.keys)
     end
 
     it "sets unlimited (-1) limits for the enterprise plan" do
       described_class.seed!
       enterprise = Billing::Plan.find_by!(code: "enterprise-monthly")
-      expect(enterprise.limit_for("page")).to eq(Billing::PlanLimit::UNLIMITED)
+      expect(enterprise.limit_for("domain")).to eq(Billing::PlanLimit::UNLIMITED)
       expect(enterprise.limit_for("member")).to eq(Billing::PlanLimit::UNLIMITED)
     end
 
@@ -85,20 +92,19 @@ RSpec.describe Billing::StandardPlans do
       described_class.seed!
       enabled_keys = Billing::CountableItem.enabled.pluck(:key)
       expect(enabled_keys).to match_array(Billing::Countable::Registry.keys)
-      expect(enabled_keys).to contain_exactly("page", "entity", "member", "domain", "email", "sms", "payment",
-                                              "user", "ai_conversation", "website_page")
+      expect(enabled_keys).to contain_exactly("user", "member", "domain", "website_page", "ai_conversation",
+                                              "email", "sms", "payment")
       expect(enabled_keys).not_to include("flowchart")
     end
 
-    it "creates paid plans with trial_days > 0" do
+    it "creates paid plans without a trial" do
       described_class.seed!
-      paid_plans = Billing::Plan.where.not(code: "free")
-      expect(paid_plans.all? { |p| p.trial_days > 0 }).to be true
+      expect(Billing::Plan.where.not(code: "free").pluck(:trial_days).uniq).to eq([0])
     end
 
-    it "creates the free plan with trial_days = 0" do
+    it "creates the default free plan as a 7-day free trial" do
       described_class.seed!
-      expect(Billing::Plan.find_by!(code: "free").trial_days).to eq(0)
+      expect(Billing::Plan.find_by!(code: "free")).to have_attributes(trial_days: 7, is_default: true, free_trial?: true)
     end
 
     context "idempotency" do

@@ -1473,21 +1473,66 @@ RSpec.describe "Authentication::Admin::Users", type: :request do
       end
     end
 
-    context "when the plan's user limit is spent, whatever the role" do
+    context "when the plan's staff-user limit is spent" do
       before do
         plan = create(:billing_plan)
         snapshot = Billing::PlanChangePolicy.snapshot(plan: plan, currency: "USD")
         snapshot["limits"]["user"] = Billing::Countable::Registry.count_for("user", customer)
+        snapshot["limits"]["member"] = Billing::PlanLimit::UNLIMITED
         create(:billing_subscription, customer: customer, plan: plan, status: "active", plan_snapshot: snapshot)
       end
 
-      it "refuses an admin account with the user limit message" do
+      it "refuses an admin account with the staff-user limit message" do
         params = quota_valid_params.deep_merge(authentication_user: { role: "admin" })
         expect { post users_index_path, params: params }.not_to change(::Authentication::User, :count)
 
         expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.body).to include("limit of")
-        expect(response.body).to include("Users")
+        expect(response.body).to include(ERB::Util.html_escape(I18n.t("comp_billing.quota.limit_reached",
+                                                limit: Billing::Countable::Registry.count_for("user", customer), label: "Staff users")))
+      end
+
+      it "still creates a member account" do
+        params = quota_valid_params.deep_merge(authentication_user: { role: "member" })
+        expect { post users_index_path, params: params }.to change(::Authentication::User, :count).by(1)
+      end
+
+      it "refuses promoting a member to admin" do
+        member = create(:user, :member, customer: customer)
+
+        patch admin_modules_authentication_user_path(customer.id, member), params: { authentication_user: { first_name: "Promoted", role: "admin" } }
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include("Staff users")
+        expect(member.reload.primary_role_key).to eq("member")
+        expect(member.first_name).not_to eq("Promoted")
+      end
+
+      it "still updates a staff user without changing their role" do
+        staff = create(:user, :admin, customer: customer)
+
+        patch admin_modules_authentication_user_path(customer.id, staff), params: { authentication_user: { first_name: "Renamed", role: "admin" } }
+
+        expect(response).to have_http_status(:redirect)
+        expect(staff.reload.first_name).to eq("Renamed")
+      end
+    end
+
+    context "when the plan's member limit is spent" do
+      before do
+        plan = create(:billing_plan)
+        snapshot = Billing::PlanChangePolicy.snapshot(plan: plan, currency: "USD")
+        snapshot["limits"]["user"] = Billing::PlanLimit::UNLIMITED
+        snapshot["limits"]["member"] = Billing::Countable::Registry.count_for("member", customer)
+        create(:billing_subscription, customer: customer, plan: plan, status: "active", plan_snapshot: snapshot)
+      end
+
+      it "refuses demoting a staff user to member" do
+        staff = create(:user, :admin, customer: customer)
+
+        patch admin_modules_authentication_user_path(customer.id, staff), params: { authentication_user: { role: "member" } }
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(staff.reload.primary_role_key).to eq("admin")
       end
     end
 

@@ -24,14 +24,14 @@ module Admin
           end
 
           @collection = billing_invoice_collection(@invoice)
-          unless @collection[:can_pay_one_time]
+          @saved_method_charging = saved_method_charging?
+          unless @collection[:can_pay_one_time] || @saved_method_charging
             return redirect_to admin_settings_billing_invoice_path(current_customer_id, @invoice),
                                status: :see_other,
                                alert: billing_failure_message(::Billing::Result.new(status: :blocked, reason: @collection[:reason]))
           end
 
-          @providers = billing_one_time_provider_options(@invoice.currency)
-          @payment_action = ::Billing::OneTimePaymentAction.for(invoice: @invoice)
+          assign_checkout
           render :show
         end
 
@@ -63,6 +63,17 @@ module Admin
 
         def set_invoice
           @invoice = ::Billing::Invoice.for_current_customer.find(params[:invoice_id])
+        end
+
+        def assign_checkout
+          @providers = billing_one_time_provider_options(@invoice.currency)
+          @payment_action = ::Billing::OneTimePaymentAction.for(invoice: @invoice)
+          @saved_method = chargeable_payment_method(@invoice) unless @saved_method_charging || @payment_action
+        end
+
+        # Auto-collection may already be charging the saved method off-session.
+        def saved_method_charging?
+          @invoice.collection_attempts.inflight.where.not(billing_payment_method_id: nil).exists?
         end
 
         def set_private_headers
@@ -112,8 +123,8 @@ module Admin
         def respond_with_failure(result)
           @invoice.reload
           @collection = billing_invoice_collection(@invoice)
-          @providers = billing_one_time_provider_options(@invoice.currency)
-          @payment_action = ::Billing::OneTimePaymentAction.for(invoice: @invoice)
+          @saved_method_charging = saved_method_charging?
+          assign_checkout
           @one_time_error = billing_failure_message(result)
           respond_to do |format|
             format.html do

@@ -13,15 +13,6 @@ RSpec.describe EntityDefinitions::Persist do
     end
   end
 
-  # Limits are accepted before the subscription is created. Later catalog
-  # edits deliberately cannot rewrite this customer's entitlement receipt.
-  def accept_entity_limit(limit)
-    plan = create(:billing_plan)
-    Billing::AssignPlanLimits.call(plan: plan, limits: { "entity" => limit, "page" => 10, "member" => 1 })
-    subscription = create(:billing_subscription, customer: customer, plan: plan)
-    [plan, subscription]
-  end
-
   def course_link(**overrides)
     { "associated_entity_ref" => "course", "display_field" => "name", "display_field_label" => "Name" }.merge(overrides)
   end
@@ -79,7 +70,6 @@ RSpec.describe EntityDefinitions::Persist do
     end
 
     it "persists valid partial generator fields with derived slugs" do
-      accept_entity_limit(1)
       result = apply([{ "name" => "Student", "property_schema" => [{ "name" => "Email address", "html_type" => "email" }] }])
 
       expect(result).to be_ok, result.errors.inspect
@@ -89,7 +79,6 @@ RSpec.describe EntityDefinitions::Persist do
     end
 
     it "rejects explicit invalid slugs and rolls back the complete generated set" do
-      accept_entity_limit(2)
       result = apply([
         { "name" => "ValidFirst", "property_schema" => [{ "name" => "Email", "html_type" => "email" }] },
         { "name" => "InvalidSecond", "property_schema" => [{ "name" => "Notes", "name_slug" => "notes.bad", "html_type" => "textarea" }] }
@@ -100,27 +89,12 @@ RSpec.describe EntityDefinitions::Persist do
       expect(Entity.where(customer_id: customer.id, name: %w[ValidFirst InvalidSecond])).not_to exist
     end
 
-    it "enforces the accepted quota when the current catalog limit is increased" do
-      plan, subscription = accept_entity_limit(1)
-      Billing::AssignPlanLimits.call(plan: plan, limits: { "entity" => 10 })
-
-      expect(apply([{ "name" => "First" }])).to be_ok
-      result = apply([{ "name" => "Second" }])
-      expect(result).not_to be_ok
-      expect(subscription.reload.plan_snapshot.dig("limits", "entity")).to eq(1)
-      expect(result.errors).to eq([Billing::Quota::Guard.check(customer: customer, item_key: "entity").message])
-      expect(Entity.where(customer_id: customer.id, name: "Second")).not_to exist
-    end
-
-    it "keeps accepted capacity when the current catalog limit is decreased" do
-      plan, subscription = accept_entity_limit(2)
-      Billing::AssignPlanLimits.call(plan: plan, limits: { "entity" => 0 })
+    it "creates entities however tight the plan's limits are" do
+      set_free_plan_limits(Billing::Countable::Registry.keys.to_h { |key| [key, 0] })
 
       result = apply([{ "name" => "First" }, { "name" => "Second" }])
       expect(result).to be_ok, result.errors.inspect
-      expect(subscription.reload.plan_snapshot.dig("limits", "entity")).to eq(2)
       expect(result.created.size).to eq(2)
-      expect(apply([{ "name" => "Third" }])).not_to be_ok
     end
 
     it "persists LLM-supplied attribute groups on create" do

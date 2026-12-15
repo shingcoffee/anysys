@@ -103,12 +103,12 @@ module Admin
           return render :new, status: :unprocessable_entity
         end
 
-        # Member quota is not an accepted TOCTOU: two creates that both see
+        # The member / staff-user quota is not an accepted TOCTOU: two creates that both see
         # usage < limit would both persist. Re-check under the customer row lock.
         guard = nil
         saved = false
         current_customer.with_lock do
-          guard = ::Billing::Quota::Guard.check_all(customer: current_customer, item_keys: %w[user member])
+          guard = ::Billing::Quota::Guard.check(customer: current_customer, item_key: seat_item_key(role_key))
           if guard.allowed?
             @user.skip_confirmation!
             saved = persist_with_role(role_key) { @user.save && issue_journey_run }
@@ -151,7 +151,23 @@ module Admin
           return render :edit, status: :unprocessable_entity
         end
 
-        if persist_with_role(role_key) { @user.update(update_params) }
+        # Moving a user between member and staff takes a seat from the other quota, so it is
+        # checked under the same customer row lock as create.
+        guard = nil
+        saved = false
+        current_customer.with_lock do
+          seat_key = seat_item_key(role_key) if role_key.present?
+          guard = ::Billing::Quota::Guard.check(customer: current_customer, item_key: seat_key) if seat_key && seat_key != seat_item_key(@user.primary_role_key)
+          saved = persist_with_role(role_key) { @user.update(update_params) } if guard.nil? || guard.allowed?
+        end
+        if guard && !guard.allowed?
+          @user.assign_attributes(update_params)
+          @user.errors.add(:base, guard.message)
+          flash.now[:alert] = guard.message
+          return render :edit, status: :unprocessable_entity
+        end
+
+        if saved
           redirect_to admin_modules_authentication_user_path(current_customer_id, @user), notice: t("admin_modules.flash.users.updated", name: @user.display_name)
         else
           render :edit, status: :unprocessable_entity
@@ -276,6 +292,8 @@ module Admin
 
         resolve_system_role(user, role_key).present?
       end
+
+      def seat_item_key(role_key) = role_key.to_s == "member" ? "member" : "user"
 
       def persist_with_role(role_key)
         ok = false

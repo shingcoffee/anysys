@@ -5,6 +5,86 @@ module Billing
     # Customer presentation shares the existing eligibility and route contracts.
     class CustomerSubscriptionComponent < PlanComparisonComponent
       METER_BAR_CLASSES = { over: "bg-danger", full: "bg-warning", normal: "bg-accent" }.freeze
+      USAGE_PERIODS = %w[total monthly].freeze
+      HERO_TONES = {
+        locked: { card: "border-warning/40 bg-linear-to-r from-warning-subtle to-surface", tile: "bg-surface text-warning shadow-xs", icon: :lock },
+        trial: { card: "", tile: "bg-info-subtle text-info", icon: :clock },
+        live: { card: "", tile: "bg-accent-subtle text-accent", icon: :sparkles },
+        none: { card: "", tile: "bg-surface-active text-text-secondary", icon: :credit_card }
+      }.freeze
+      PLAN_GRID_CLASSES = { 1 => "md:max-w-sm", 2 => "md:grid-cols-2", 3 => "md:grid-cols-3" }.freeze
+
+      # ---- hero ----
+
+      # Free access has ended and nothing live replaces it: the admin is held
+      # on this page (Billing::EnforcesPaidAccess) until a paid plan starts.
+      def access_locked?
+        !subscription_live? && fact(entitlements, :reason).to_s == "free_trial_ended"
+      end
+
+      def free_trial_subscription?
+        subscription_live? && current_subscription.status == "trialing" && current_subscription.amount_cents.to_i.zero?
+      end
+
+      def hero_state
+        return :locked if access_locked?
+        return :trial if free_trial_subscription?
+
+        has_subscription? ? :live : :none
+      end
+
+      def hero_tone = HERO_TONES.fetch(hero_state)
+
+      def trial_headline
+        days = ((current_subscription.trial_end - Time.current) / 1.day).ceil
+        return I18n.t("settings_billing.subscription.hero.trial_ends_today") unless days.positive?
+
+        I18n.t("settings_billing.subscription.hero.trial_days_left", count: days)
+      end
+
+      def trial_progress_percent
+        start = current_subscription.current_period_start || current_subscription.started_at
+        total = current_subscription.trial_end - start
+        return 100 unless total.positive?
+
+        ((Time.current - start) * 100 / total).round.clamp(0, 100)
+      end
+
+      # ---- plan cards ----
+
+      def plan_grid_class = PLAN_GRID_CLASSES.fetch(plans.size, "md:grid-cols-2 xl:grid-cols-4")
+
+      def recommended?(plan)
+        plan.code == Billing::StandardPlans::RECOMMENDED_CODE && !current_plan?(plan) && !plan.free_trial?
+      end
+
+      def plan_card_class(plan)
+        if current_plan?(plan) then "border-border-strong bg-canvas-elevated"
+        elsif recommended?(plan) then "border-accent bg-surface shadow-md ring-1 ring-accent"
+        else "border-border-subtle bg-surface shadow-xs"
+        end
+      end
+
+      def headline_price(plan)
+        return I18n.t("comp_billing.plan_comparison.free") if catalog_free?(plan)
+        return I18n.t("common.labels.em_dash") unless catalog_currency?
+
+        Billing::CurrencyResolver.format(plan.price_cents_for(currency), currency).delete_suffix(".00")
+      end
+
+      def price_caption(plan)
+        return I18n.t("comp_billing.plan_catalog.trial", days: plan.trial_days) if plan.free_trial?
+
+        catalog_free?(plan) ? interval_label(plan) : "#{currency} #{interval_label(plan)}"
+      end
+
+      def feature_value(plan, item)
+        limit = plan.limit_for(item.key).to_i
+        return I18n.t("comp_billing.plan_comparison.unlimited") if limit == Billing::PlanLimit::UNLIMITED
+
+        amount = number_with_delimiter(limit)
+        meter_period(item) == "monthly" ? "#{amount} #{I18n.t('comp_billing.plan_catalog.interval_month')}" : amount
+      end
 
       def subscription_price
         billing_amount(current_subscription.amount_cents, current_subscription.currency)
@@ -43,14 +123,6 @@ module Billing
         end
       end
 
-      def review_plan
-        fact(plan_review, :plan) || plans.find { |plan| plan.code == fact(plan_review, :plan_code) }
-      end
-
-      def review_allowed?
-        review_plan.present? && fact(plan_review, :allowed) == true && selectable?(review_plan)
-      end
-
       def form_record = current_subscription || Billing::Subscription.new
       def form_scope = "billing_subscription"
 
@@ -76,15 +148,29 @@ module Billing
         I18n.t("comp_billing.plan_comparison.trial_days_free", days: plan.trial_days)
       end
 
-      def trial_offer?(plan) = !subscription_live? && plan.trial_days.to_i.positive?
+      def trial_offer?(plan) = !subscription_live? && plan.trial_days.to_i.positive? && !plan.free_trial?
+
+      # Customers without a paid subscription buy a plan through checkout
+      # (PurchasesController); paid subscribers change plans from the card instead.
+      # Onboarding starts the free trial; it can never be bought again.
+      def purchasable?(plan)
+        (!subscription_live? || free_trial_subscription?) && catalog_currency? &&
+          !plan.free_trial? && !current_plan?(plan)
+      end
+
+      def entitlement_source_key
+        return "settings_billing.subscription.entitlement_sources.free_trial_ended" if fact(entitlements, :reason).to_s == "free_trial_ended"
+
+        "settings_billing.subscription.entitlement_sources.#{fact(entitlements, :source)}"
+      end
       def yearly?(plan) = plan.interval == "yearly"
 
       def changes_blocked?
-        catalog_currency? && subscription_live? && plan_review.nil? &&
-          plans.any? { |plan| !current_plan?(plan) && !selectable?(plan) }
+        catalog_currency? && subscription_live? &&
+          plans.any? { |plan| !current_plan?(plan) && !plan.free_trial? && !purchasable?(plan) && !selectable?(plan) }
       end
 
-      def coupon_card? = subscription_live?
+      def coupon_card? = subscription_live? && !free_trial_subscription?
       def manage_card? = can_cancel? || can_resume?
       def coupon_summary? = coupon_benefit.present? || current_subscription&.coupon.present?
 
@@ -98,7 +184,7 @@ module Billing
       end
 
       def default_interval
-        (review_plan&.interval || (subscription_live? && current_subscription&.interval)).presence_in(%w[monthly yearly]) || "monthly"
+        (subscription_live? && current_subscription&.interval).presence_in(%w[monthly yearly]) || "monthly"
       end
 
       def enrollment_open?(plan)
@@ -118,18 +204,6 @@ module Billing
         active = default_interval == interval
         base = "rounded-md px-3 py-1.5 text-body-sm font-medium transition-colors"
         active ? "#{base} bg-surface text-text-primary shadow-xs" : "#{base} text-text-secondary hover:text-text-primary"
-      end
-
-      def review_confirm_data
-        return {} unless subscription_live?
-
-        {
-          controller: "billing-plan-compare",
-          action: "submit->billing-plan-compare#confirmSwitch",
-          billing_plan_compare_confirm_switch_format_value: I18n.t("settings_billing.subscription.confirm_switch"),
-          billing_plan_compare_fallback_plan_label_value: I18n.t("comp_billing.plan_comparison.confirm_switch_fallback_plan"),
-          billing_plan_compare_plan_name_param: review_plan.name
-        }
       end
 
       def cancelling?
@@ -163,13 +237,54 @@ module Billing
           limit = fact(limits, item.key).to_i
           used = fact(usage, item.key)
           unlimited = limit == Billing::PlanLimit::UNLIMITED
-          value = I18n.t("settings_billing.subscription.usage_value", used: used || I18n.t("common.labels.em_dash"),
-                         limit: unlimited ? I18n.t("comp_billing.plan_comparison.unlimited") : limit)
-          { label: item.label, value: value }.merge(meter(used, limit, unlimited))
+          value = if access_locked?
+                    used.nil? ? I18n.t("common.labels.em_dash") : number_with_delimiter(used)
+                  else
+                    I18n.t("settings_billing.subscription.usage_value",
+                           used: used.is_a?(Numeric) ? number_with_delimiter(used) : I18n.t("common.labels.em_dash"),
+                           limit: unlimited ? I18n.t("comp_billing.plan_comparison.unlimited") : number_with_delimiter(limit))
+                  end
+          { label: item.label, value: value, period: meter_period(item) }.merge(meter(used, limit, unlimited))
         end
       end
 
+      def usage_meter_groups
+        grouped = usage_meters.group_by { |meter| meter[:period].to_s }
+        USAGE_PERIODS.filter_map do |period|
+          meters = grouped[period]
+          next if meters.blank?
+
+          { period: period, label: I18n.t("comp_billing.countable_items_form.period.#{period}"), meters: meters }
+        end
+      end
+
+      def usage_description
+        expires_at = fact(entitlements, :expires_at)
+        [I18n.t(entitlement_source_key),
+         (I18n.t("settings_billing.subscription.access_until", date: billing_date(expires_at)) if expires_at)].compact.join(" ")
+      end
+
+      # Usage is folded by default, so its header flags the worst quota state.
+      def usage_alert_state
+        return @usage_alert_state if defined?(@usage_alert_state)
+
+        states = usage_meters.map { |meter| meter[:state] }
+        @usage_alert_state = %i[over full].find { |state| states.include?(state) }
+      end
+
+      def meter_value_class(meter)
+        return "text-danger" if meter[:state] == :over
+        return "text-text-muted" if meter[:percent].nil?
+
+        "text-text-primary"
+      end
+
       private
+
+      def meter_period(item)
+        raw = item.respond_to?(:period) ? item.period : fact(item, :period)
+        raw.presence&.to_s.presence || "total"
+      end
 
       def meter(used, limit, unlimited)
         return { percent: nil, state: :normal } if unlimited || !used.is_a?(Numeric) || limit <= 0

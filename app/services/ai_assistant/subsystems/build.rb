@@ -144,11 +144,7 @@ module AiAssistant
       end
 
       def preflight
-        reused = flows.objects.filter_map { |object| object["entity_id"] }
-        known = domain ? domain.entities.non_bridge.where(id: reused).pluck(:id) : []
-        fresh = flows.objects.count { |object| !known.include?(object["entity_id"]) }
-        Preflight.call(customer: customer,
-                       plan: Preflight::Plan.new(entities: fresh, pages: flows.page_count, logins: brief.logins?, signup: brief.signup?))
+        Preflight.call(customer: customer, plan: Preflight::Plan.new(logins: brief.logins?, signup: brief.signup?))
       end
 
       def run_pages

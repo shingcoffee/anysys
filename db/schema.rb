@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_15_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_15_130000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -431,7 +431,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_120000) do
     t.index ["is_default"], name: "billing_one_default_plan", unique: true, where: "is_default = 1"
     t.index ["position"], name: "index_billing_plans_on_position"
     t.check_constraint "amount_usd >= 0 AND amount_cny >= 0 AND trial_days >= 0", name: "billing_plans_integrity_0"
-    t.check_constraint "is_default = 0 OR (active = 1 AND archived_at IS NULL AND amount_usd = 0 AND amount_cny = 0 AND trial_days = 0)", name: "billing_plans_integrity_1"
+    t.check_constraint "is_default = 0 OR (active = 1 AND archived_at IS NULL AND amount_usd = 0 AND amount_cny = 0)", name: "billing_plans_integrity_1"
   end
 
   create_table "billing_settings", force: :cascade do |t|

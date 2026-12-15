@@ -20,6 +20,8 @@ module Admin
         include ::Billing::Pagination
         include ::Billing::ControllerPresentation
 
+        CHECKOUT_SESSION_KEY = :billing_checkout
+
         dashboard_menu_item :settings
 
         private
@@ -55,13 +57,13 @@ module Admin
                                                     entitlements: @entitlements, actions: @subscription_actions)
           @one_time_payment = billing_subscription_one_time_payment(@subscription, invoices: recovery_invoices)
           @one_time_open ||= false
+          @checkout_tax_bps = ::Billing::PlanChangePolicy.settings.tax_rate_bps
           assign_billing_methods
           unless instance_variable_defined?(:@request_key)
             @request_key = params.permit(:request_key)[:request_key] || @pending_plan_change&.request_key || SecureRandom.uuid
           end
-          @form ||= subscription_form(plan_code: @review_plan&.code, coupon_code: nil, request_key: @request_key)
+          @form ||= subscription_form(plan_code: nil, coupon_code: nil, request_key: @request_key)
           @contract = @form
-          assign_plan_review if @review_plan
         end
 
         def assign_billing_methods
@@ -76,16 +78,6 @@ module Admin
         def assign_provider_options
           @provider_options = ::Billing::PresentationFacts.provider_options(customer: current_customer, currency: @currency)
           @available_providers = @provider_options.select { |option| option.fetch(:enabled) }.map { |option| option.fetch(:key) }
-        end
-
-        def assign_plan_review
-          return unless @subscription
-          preview = @review_preview || ::Billing::PlanChangePolicy.preview(subscription: @subscription, new_plan: @review_plan)
-          @plan_review = preview.slice(:kind, :effective_at, :currency, :subtotal_cents, :tax_cents,
-                                       :total_cents, :allowed, :reason).merge(
-            plan: @review_plan, plan_code: @review_plan.code, interval: @review_plan.interval,
-            calculated_at: Time.current, reason_key: billing_reason_key(preview[:reason])
-          )
         end
 
         def pending_plan_change
@@ -129,6 +121,78 @@ module Admin
                      status: billing_failure_status(result)
             end
           end
+        end
+
+        def redirect_subscription(key, **values)
+          redirect_to admin_settings_billing_subscription_path(current_customer_id), status: :see_other,
+                      notice: t("admin_settings.flash.subscriptions.#{key}", **values)
+        end
+
+        def set_private_headers
+          response.headers["Cache-Control"] = "no-store, private"
+          response.headers["Referrer-Policy"] = "no-referrer"
+        end
+
+        # Starts a one-time payment for a prepared invoice and redirects to its
+        # outcome. Returns the failed Result, without responding, for the caller.
+        def redirect_to_one_time_payment(invoice:, provider:, openid: nil)
+          result = ::Billing::Activities::StartOneTimePayment.call(invoice: invoice, provider: provider,
+                                                                   openid: openid, request: request)
+          case result.status
+          when :succeeded
+            redirect_to admin_settings_billing_invoice_path(current_customer_id, invoice), status: :see_other,
+                        notice: t("admin_settings.flash.billing.collection.succeeded")
+          when :action_required
+            redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, invoice), status: :see_other
+          when :pending
+            redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, invoice), status: :see_other,
+                        notice: t("admin_settings.flash.billing.collection.pending")
+          else
+            return result
+          end
+          nil
+        end
+
+        # The default saved method, when it can collect this invoice now.
+        # Manual-collection invoices are never charged to a saved method.
+        def chargeable_payment_method(invoice)
+          return if invoice.effective_collection_mode == "manual"
+
+          method = ::Billing::PaymentMethod.for_current_customer.default_method.first
+          method if method && ::Billing::Providers.readiness_reason(payment_method: method, invoice: invoice).nil?
+        end
+
+        # A purchase continues to the invoice's one-time payment page. Without a
+        # chargeable saved method it detours through payment method setup, and
+        # resume_checkout brings the admin back once a method is ready.
+        def redirect_to_checkout(invoice)
+          if invoice.effective_collection_mode != "manual" && !chargeable_payment_method(invoice)
+            session[CHECKOUT_SESSION_KEY] = { "customer_id" => current_customer_id.to_s, "invoice_id" => invoice.id }
+            return redirect_to admin_settings_billing_payment_methods_path(current_customer_id), status: :see_other,
+                               notice: t("admin_settings.flash.billing.checkout.add_payment_method")
+          end
+
+          redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, invoice), status: :see_other
+        end
+
+        # Returns true after redirecting to the remembered checkout. The memo is
+        # dropped once its invoice is settled or gone, and kept while no method
+        # can collect it yet.
+        def resume_checkout
+          memo = session[CHECKOUT_SESSION_KEY]
+          return false unless memo.is_a?(Hash) && memo["customer_id"] == current_customer_id.to_s
+
+          invoice = ::Billing::Invoice.for_current_customer.find_by(id: memo["invoice_id"])
+          unless invoice&.status.in?(%w[open uncollectible])
+            session.delete(CHECKOUT_SESSION_KEY)
+            return false
+          end
+          return false unless chargeable_payment_method(invoice)
+
+          session.delete(CHECKOUT_SESSION_KEY)
+          redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, invoice), status: :see_other,
+                      notice: t("admin_settings.flash.billing.checkout.method_ready")
+          true
         end
 
         def valid_billing_request_key?(value)

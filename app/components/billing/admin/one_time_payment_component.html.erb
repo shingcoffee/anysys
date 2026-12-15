@@ -35,8 +35,39 @@
     <p class="border-t border-border-subtle px-4 py-3 text-caption sm:px-6"><%= t("settings_billing.one_time_payment.note_long") %></p>
   <% end %>
 
-  <% if payment_action.blank? %>
-    <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.one_time_payment.preferred_provider")) do %>
+  <% if saved_method_charging %>
+    <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.one_time_payment.saved_method.charging_title")) do %>
+      <div class="flex flex-col gap-4" role="status" data-saved-method-charging>
+        <p class="flex items-center gap-2 text-body-sm text-text-secondary">
+          <span class="size-2.5 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true"></span>
+          <span><%= t("settings_billing.one_time_payment.saved_method.charging_body") %></span>
+        </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <%= link_to t("settings_billing.payment_methods.refresh_status"), resolved_post_url, class: "btn btn-secondary btn-sm" %>
+          <%= link_to t("settings_billing.one_time_payment.back_to_invoice"), resolved_back_url, class: "btn btn-ghost btn-sm" %>
+        </div>
+      </div>
+    <% end %>
+  <% elsif payment_action.blank? %>
+    <% if saved_method %>
+      <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.one_time_payment.saved_method.title")) do %>
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between" data-saved-method-checkout>
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-subtle text-accent" aria-hidden="true">
+              <%= render Billing::Admin::IconComponent.new(name: :credit_card, class_name: "size-5") %>
+            </span>
+            <div class="min-w-0">
+              <p class="truncate font-medium text-text-primary"><%= saved_method_provider %></p>
+              <% if saved_method.display_label.present? %><p class="truncate text-body-sm text-text-tertiary"><%= saved_method.display_label %></p><% end %>
+              <p class="mt-0.5 text-caption"><%= t("settings_billing.one_time_payment.saved_method.hint") %></p>
+            </div>
+          </div>
+          <%= button_to "#{t('comp_payments.widget_checkout.pay')} #{formatted_total}", saved_method_payment_path, method: :post,
+                        form: { data: { turbo: false }, class: "shrink-0" }, class: "btn btn-primary w-full sm:w-auto" %>
+        </div>
+      <% end %>
+    <% end %>
+    <%= render ::Admin::Settings::SectionComponent.new(title: t(saved_method ? "settings_billing.one_time_payment.saved_method.other_provider" : "settings_billing.one_time_payment.preferred_provider")) do %>
       <%= render Billing::Admin::OneTimeProviderTilesComponent.new(
         providers: providers, currency: invoice.currency, post_url: resolved_post_url, columns: 3
       ) %>

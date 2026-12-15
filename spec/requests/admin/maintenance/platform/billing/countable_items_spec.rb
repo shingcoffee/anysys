@@ -5,7 +5,7 @@ require "rails_helper"
 RSpec.describe "admin/maintenance/platform/billing/countable_items", type: :request do
   let!(:platform_owner) { find_or_create_platform_owner }
   let(:platform_cid) { platform_owner.customer_id }
-  let!(:item) { Billing::CountableItem.create!(key: "page", label: "Pages", enabled: false, position: 0, period: "total") }
+  let!(:item) { Billing::CountableItem.create!(key: "domain", label: "Domains", enabled: false, position: 0, period: "total") }
   let(:guard_path) { admin_maintenance_platform_billing_countable_items_path(platform_cid) }
 
   it_behaves_like "a platform-owner-guarded GET"
@@ -42,13 +42,13 @@ RSpec.describe "admin/maintenance/platform/billing/countable_items", type: :requ
 
     it "normalizes indexed form input and sends only editable fields to the atomic catalog command" do
       expect(Billing::Catalog::UpdateCountableItems).to receive(:call).with(items: [
-        { "id" => item.id.to_s, "label" => "Web Pages", "enabled" => "false", "position" => "3", "period" => "total" }
+        { "id" => item.id.to_s, "label" => "Web Domains", "enabled" => "false", "position" => "3", "period" => "total" }
       ]).and_return(Billing::Result.new(status: :saved))
       patch guard_path, params: { items: { "0" => {
-        id: item.id, label: "Web Pages", enabled: "false", position: 3, period: "total", key: "forged", customer_id: 1
+        id: item.id, label: "Web Domains", enabled: "false", position: 3, period: "total", key: "forged", customer_id: 1
       } } }
       expect(response).to have_http_status(:see_other)
-      expect(item.reload.key).to eq("page")
+      expect(item.reload.key).to eq("domain")
     end
 
     it "retains a failed items form and does not partially write rows in the controller" do
@@ -65,7 +65,7 @@ RSpec.describe "admin/maintenance/platform/billing/countable_items", type: :requ
         end
       patch guard_path, params: { items: [{ id: item.id, label: "Submitted", position: "broken", period: "total" }] }
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(item.reload.label).to eq("Pages")
+      expect(item.reload.label).to eq("Domains")
     end
 
     it "keeps each registered item on the period its meter counts" do
@@ -74,7 +74,7 @@ RSpec.describe "admin/maintenance/platform/billing/countable_items", type: :requ
       expect(response).to have_http_status(:unprocessable_entity)
       expect(email.reload.period).to eq("monthly")
 
-      patch guard_path, params: { items: { "0" => { id: item.id, label: "Pages", enabled: "true", position: 0, period: "monthly" } } }
+      patch guard_path, params: { items: { "0" => { id: item.id, label: "Domains", enabled: "true", position: 0, period: "monthly" } } }
       expect(response).to have_http_status(:unprocessable_entity)
       expect(item.reload.period).to eq("total")
     end

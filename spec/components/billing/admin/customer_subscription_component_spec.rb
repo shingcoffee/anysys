@@ -25,29 +25,9 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
         expect(page).to have_text("$24.00 USD")
         expect(page).not_to have_text("¥210.00")
       end
-      expect(page).to have_text("$300.00 USD")
+      within("li[data-plan-code='annual']") { expect(page).to have_text("$300") }
       expect(page).not_to have_css(".translation_missing")
     end
-  end
-
-  it "reviews cadence changes through GET and submits only the accepted plan and stable key" do
-    render_plan(plan_review: { plan: yearly, kind: :scheduled, allowed: true,
-      effective_at: subscription.current_period_end }, request_key: key)
-    expect(page).to have_link("Review plan change", href: /plan_change_preview.*plan_code=annual/)
-    within("form[action='/12345678/admin/settings/billing/subscription']") do
-      expect(page).to have_css('input[name="billing_subscription[request_key]"]', visible: :all)
-      expect(page).to have_css("input[value='#{key}']", visible: :all)
-      expect(page).to have_css('input[name="billing_subscription[plan_code]"][value="annual"]', visible: :all)
-      expect(page).not_to have_css('input[name*="currency"], input[name*="amount"], input[name*="effective_at"]', visible: :all)
-    end
-  end
-
-  it "shows an immediate estimate without granting the target before settlement" do
-    render_plan(plan_review: { plan: yearly, kind: :immediate, allowed: true,
-      currency: "USD", total_cents: 1200 })
-    expect(page).to have_text("Charge now: $12.00 USD")
-    expect(page).to have_text("including in manual collection mode")
-    within("#current-subscription") { expect(page).not_to have_text("Annual") }
   end
 
   it "displays the durable scheduled target and disables conflicting changes" do
@@ -57,8 +37,7 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     expect(page).to have_text("Accepted annual")
     expect(page).to have_text("Scheduled")
     expect(page).to have_button("Cancel pending change")
-    expect(page).not_to have_link("Review plan change")
-    expect(page).to have_button("Review plan change", disabled: true)
+    within("li[data-plan-code='annual']") { expect(page).to have_button("Purchase", disabled: true) }
     expect(page).to have_css("[data-plan-changes-blocked]", text: I18n.t("settings_billing.subscription.change_blocked"), count: 1)
   end
 
@@ -68,14 +47,87 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     expect(page).not_to have_css("[data-plan-changes-blocked]")
   end
 
+  it "never offers enrollment in the free trial plan once the customer has no live subscription" do
+    free_trial = build(:billing_plan, :free, code: "free", name: "Free", trial_days: 7)
+    render_inline described_class.new(plans: [free_trial, plan], current_subscription: nil, enabled_items: [],
+      currency: "USD", customer_id: 12345678)
+    within("li[data-plan-code='free']") do
+      expect(page).to have_button(I18n.t("settings_billing.subscription.plan_cards.free_trial_used"), disabled: true)
+      expect(page).to have_text("7-day trial")
+      expect(page).not_to have_text("7-day free trial")
+    end
+    within("li[data-plan-code='monthly']") { expect(page).not_to have_button(disabled: true) }
+  end
+
+  it "does not count the used free trial as a blocked plan change" do
+    subscription.status = "active"
+    free_trial = build(:billing_plan, :free, code: "free", name: "Free", trial_days: 7)
+    render_inline described_class.new(plans: [free_trial, plan, yearly], current_subscription: subscription,
+      enabled_items: [], currency: "USD", customer_id: 12345678)
+    expect(page).not_to have_css("[data-plan-changes-blocked]")
+  end
+
+  it "leads a locked workspace with the purchase prompt and folds usage into the subscription card" do
+    items = [double(key: "email", label: "Emails")]
+    render_inline described_class.new(plans: [plan], current_subscription: nil, enabled_items: items, currency: "USD",
+      customer_id: 12345678, usage: { email: 1234 },
+      entitlements: { source: :free, reason: :free_trial_ended, limits: { email: 0 } })
+    within("#current-subscription") do
+      expect(page).to have_text(I18n.t("settings_billing.subscription.hero.trial_ended_title"))
+      expect(page).to have_css("[data-subscription-actions]", text: I18n.t("settings_billing.subscription.hero.choose_plan"))
+    end
+    expect(page).to have_text("1,234")
+    expect(page).not_to have_text("1,234 / 0")
+    expect(page).to have_css("#current-subscription #billing-usage")
+    expect(page.native.to_html.index('id="billing-usage"')).to be < page.native.to_html.index('id="compare-plans"')
+  end
+
+  it "shows trial progress for a free trial in progress" do
+    travel_to Time.zone.local(2026, 12, 15, 12) do
+      free_trial = build(:billing_plan, :free, code: "free", name: "Free", trial_days: 7)
+      trial = build(:billing_subscription, customer: nil, customer_id: 12345678, plan: free_trial, status: "trialing",
+        amount_cents: 0, currency: "USD", started_at: 3.days.ago, current_period_start: 3.days.ago,
+        trial_end: 4.days.from_now, current_period_end: 4.days.from_now)
+      render_inline described_class.new(plans: [free_trial, plan], current_subscription: trial, enabled_items: [],
+        currency: "USD", customer_id: 12345678, entitlements: { source: :trial, limits: {}, expires_at: trial.trial_end })
+      within("#current-subscription") do
+        expect(page).to have_css("[role='progressbar']")
+        expect(page).to have_text(I18n.t("settings_billing.subscription.hero.trial_days_left", count: 4))
+        expect(page).to have_css("[data-subscription-actions]", text: I18n.t("settings_billing.subscription.hero.upgrade"))
+      end
+      within("li[data-plan-code='monthly']") do
+        expect(page).to have_button(I18n.t("settings_billing.subscription.plan_cards.purchase"))
+        expect(page).not_to have_link(I18n.t("settings_billing.subscription.review_change"))
+      end
+      expect(page).not_to have_css("#subscription-coupon")
+    end
+  end
+
+  it "formats large usage values with delimiters" do
+    subscription.status = "active"
+    items = [double(key: "email", label: "Emails")]
+    render_inline described_class.new(plans: [plan, yearly], current_subscription: subscription, enabled_items: items,
+      currency: "USD", customer_id: 12345678, usage: { email: 2300 },
+      entitlements: { source: :purchased, limits: { email: 5000 }, expires_at: subscription.current_period_end })
+    expect(page).to have_text("2,300 / 5,000")
+  end
+
+  it "explains that the free trial has ended" do
+    render_inline described_class.new(plans: [], current_subscription: nil, enabled_items: [], currency: "USD",
+      customer_id: 12345678, entitlements: { source: :free, reason: :free_trial_ended, limits: {} })
+    expect(page).to have_text(I18n.t("settings_billing.subscription.entitlement_sources.free_trial_ended"))
+    expect(page).not_to have_text(I18n.t("settings_billing.subscription.entitlement_sources.free"))
+  end
+
   it "shows finite fallback usage without advertising unimplemented meters" do
-    items = %w[page entity member storage].map { |key| double(key: key, label: key.capitalize) }
+    items = %w[domain website_page member page storage].map { |key| double(key: key, label: key.capitalize) }
     render_inline described_class.new(plans: [], current_subscription: nil, enabled_items: items,
-      currency: "USD", customer_id: 12345678, entitlements: { source: :free, limits: { page: 10, entity: 5, member: 1 } },
-      usage: { page: 12, entity: 2, member: 1 })
+      currency: "USD", customer_id: 12345678, entitlements: { source: :free, limits: { domain: 10, website_page: 5, member: 1 } },
+      usage: { domain: 12, website_page: 2, member: 1 })
     expect(page).to have_text("12 / 10")
     expect(page).to have_text("Finite free-plan limits")
     expect(page).not_to have_text("Storage")
+    expect(page).not_to have_text("Page")
   end
 
   it "retains accepted coupon benefit and redemption-relative remaining cycles" do
@@ -92,7 +144,7 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
       enabled_items: [], currency: "USD", customer_id: 12345678)
     expect(page).to have_text("Most recent ended subscription")
     expect(page).to have_text("September 20, 2026")
-    expect(page).to have_css("button[data-action='modal-dialog#open']", text: "Review subscription")
+    expect(page).to have_css("button[data-action='modal-dialog#open']", text: "Purchase")
     expect(page).to have_css("dialog#subscribe-plan-monthly", visible: :all)
     expect(page).not_to have_css("summary, details")
     expect(page).not_to have_text("Scheduled cancellation")
@@ -106,23 +158,15 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     expect(page).not_to have_text("$300.00")
   end
 
-  it "retains the request key and invalid signup coupon on 422 without syncing the model" do
-    form = Billing::Contracts::Subscribe.new(OpenStruct.new(request_key: key, coupon_code: "INVALID", plan_code: yearly.code, currency: "USD"))
-    form.errors.add(:coupon_code, "is invalid")
-    render_inline described_class.new(plans: [yearly], current_subscription: nil, enabled_items: [], currency: "USD",
-      customer_id: 12345678, form: form, plan_review: { plan: yearly, allowed: true, kind: :initial })
-    expect(page).to have_field("billing_subscription[coupon_code]", with: "INVALID")
-    expect(page).to have_css("input[value='#{key}']", visible: :all)
-    expect(page).to have_css('input[aria-invalid="true"][aria-describedby="billing_subscription_coupon_code_error"]')
-  end
-
-  it "opens the enrollment dialog on a 422 when no review panel is present" do
+  it "reopens the enrollment dialog with the request key and invalid coupon on a 422" do
     form = Billing::Contracts::Subscribe.new(OpenStruct.new(request_key: key, coupon_code: "INVALID", plan_code: yearly.code, currency: "USD"))
     form.errors.add(:coupon_code, "is invalid")
     render_inline described_class.new(plans: [yearly], current_subscription: nil, enabled_items: [], currency: "USD",
       customer_id: 12345678, form: form)
     expect(page).to have_css('[data-controller="modal-dialog"][data-modal-dialog-open-value="true"]')
     expect(page).to have_field("billing_subscription[coupon_code]", with: "INVALID", visible: :all)
+    expect(page).to have_css("input[value='#{key}']", visible: :all)
+    expect(page).to have_css('input[aria-invalid="true"]', visible: :all)
   end
 
   it "uses server resume eligibility rather than a stored cancellation flag" do
@@ -166,21 +210,6 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     expect(page).not_to have_button("Keep subscription")
   end
 
-  it "puts a blocked preview reason first without advertising its placeholder zero charge" do
-    reason = I18n.t("admin_settings.flash.billing.reasons.pending_change_exists")
-    render_plan(plan_review: { plan: yearly, allowed: false, kind: :immediate, currency: "USD", total_cents: 0,
-      effective_at: subscription.current_period_end, reason_key: "admin_settings.flash.billing.reasons.pending_change_exists" })
-    within("[aria-labelledby='plan-review-heading']") do
-      expect(page).to have_css('[role="alert"]', text: reason)
-      expect(page).not_to have_text("Charge now")
-      expect(page).not_to have_text("$0.00 USD")
-      expect(page).not_to have_text("Effective on")
-      expect(page).not_to have_css("form")
-    end
-    review = page.find("[aria-labelledby='plan-review-heading']").native.to_html
-    expect(review.index(reason)).to be < review.index("Change to Annual")
-  end
-
   it "summarizes the default payment method with a single manage link" do
     method = double(provider: "alipay", display_label: "buyer@example.com")
     render_plan(default_payment_method: method)
@@ -215,26 +244,85 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
   end
 
   it "renders bounded usage meters and flags an exceeded quota" do
-    items = %w[page entity member].map { |key| double(key: key, label: key.capitalize) }
+    items = %w[domain website_page member].map { |key| double(key: key, label: key.capitalize) }
     render_inline described_class.new(plans: [], current_subscription: nil, enabled_items: items,
       currency: "USD", customer_id: 12345678,
-      entitlements: { source: :free, limits: { page: 10, entity: 4, member: Billing::PlanLimit::UNLIMITED } },
-      usage: { page: 12, entity: 1, member: 3 })
+      entitlements: { source: :free, limits: { domain: 10, website_page: 4, member: Billing::PlanLimit::UNLIMITED } },
+      usage: { domain: 12, website_page: 1, member: 3 })
+    expect(page).to have_css('#current-subscription #billing-usage[data-controller="billing-disclosure"][data-billing-disclosure-open-value="false"]')
+    expect(page).to have_css("#billing-usage button[aria-expanded='false']", text: I18n.t("settings_billing.subscription.usage_badges.over"))
     within("#billing-usage") do
       expect(page).to have_css("dd.text-danger", text: "12 / 10")
       expect(page).to have_css(".bg-danger[style='width: 100%']")
       expect(page).to have_css(".bg-accent[style='width: 25%']")
-      expect(page).to have_text("3 / Unlimited")
+      expect(page).to have_css("dd.text-text-muted", text: "3 / Unlimited")
       expect(page).to have_css("[style^='width']", count: 2)
+      expect(page).to have_text(I18n.t("comp_billing.countable_items_form.period.total"))
+      expect(page).not_to have_text(I18n.t("comp_billing.countable_items_form.period.monthly"))
     end
   end
 
-  it "highlights the current plan card and anchors plan reviews to the review panel" do
+  it "groups usage meters with Total before Monthly and omits empty groups" do
+    items = [
+      double(key: "domain", label: "Domains", period: "total"),
+      double(key: "email", label: "Emails", period: "monthly"),
+      double(key: "website_page", label: "Pages", period: "total")
+    ]
+    render_inline described_class.new(plans: [], current_subscription: nil, enabled_items: items,
+      currency: "USD", customer_id: 12345678,
+      entitlements: { source: :free, limits: { domain: 10, email: 20, website_page: 4 } },
+      usage: { domain: 2, email: 5, website_page: 1 })
+    expect(page).not_to have_text(I18n.t("settings_billing.subscription.usage_badges.over"))
+    expect(page).not_to have_text(I18n.t("settings_billing.subscription.usage_badges.full"))
+    within("#billing-usage") do
+      copy = page.text
+      expect(copy.index(I18n.t("comp_billing.countable_items_form.period.total"))).to be < copy.index("Domains")
+      expect(copy.index("Domains")).to be < copy.index("Pages")
+      expect(copy.index("Pages")).to be < copy.index(I18n.t("comp_billing.countable_items_form.period.monthly"))
+      expect(copy.index(I18n.t("comp_billing.countable_items_form.period.monthly"))).to be < copy.index("Emails")
+    end
+  end
+
+  it "colours finite usage bars for over, at-limit, and remaining quotas" do
+    items = [
+      double(key: "domain", label: "Domains", period: "total"),
+      double(key: "website_page", label: "Pages", period: "total"),
+      double(key: "member", label: "Members", period: "monthly")
+    ]
+    render_inline described_class.new(plans: [], current_subscription: nil, enabled_items: items,
+      currency: "USD", customer_id: 12345678,
+      entitlements: { source: :free, limits: { domain: 10, website_page: 4, member: 3 } },
+      usage: { domain: 12, website_page: 4, member: 1 })
+    within("#billing-usage") do
+      expect(page).to have_css(".bg-danger[style='width: 100%']")
+      expect(page).to have_css(".bg-warning[style='width: 100%']")
+      expect(page).to have_css(".bg-accent[style='width: 33%']")
+      expect(page).to have_text(I18n.t("comp_billing.countable_items_form.period.total"))
+      expect(page).to have_text(I18n.t("comp_billing.countable_items_form.period.monthly"))
+    end
+  end
+
+  it "flags a quota at its limit in the folded usage header" do
+    items = [double(key: "domain", label: "Domains", period: "total")]
+    render_inline described_class.new(plans: [], current_subscription: nil, enabled_items: items,
+      currency: "USD", customer_id: 12345678, entitlements: { source: :free, limits: { domain: 4 } }, usage: { domain: 4 })
+    expect(page).to have_css("#billing-usage button[aria-expanded='false']", text: I18n.t("settings_billing.subscription.usage_badges.full"))
+    expect(page).not_to have_text(I18n.t("settings_billing.subscription.usage_badges.over"))
+  end
+
+  it "highlights the current plan card and purchases another plan straight from its card" do
     subscription.status = "active"
-    render_plan
+    render_plan(request_key: key)
     expect(page).to have_css("li[data-plan-code='monthly'].border-border-strong", text: "Current")
     expect(page).to have_button("Current Plan", disabled: true)
-    expect(page).to have_link("Review plan change", href: /plan_code=annual.*#plan-review\z/)
+    within("li[data-plan-code='annual'] form[action='/12345678/admin/settings/billing/subscription']") do
+      expect(page).to have_css('input[name="_method"][value="patch"]', visible: :all)
+      expect(page).to have_css('input[name="billing_subscription[plan_code]"][value="annual"]', visible: :all)
+      expect(page).to have_css("input[name='billing_subscription[request_key]'][value='#{key}']", visible: :all)
+      expect(page).not_to have_css('input[name*="currency"], input[name*="amount"], input[name*="effective_at"]', visible: :all)
+      expect(page).to have_button("Purchase")
+    end
+    expect(page).not_to have_link(I18n.t("settings_billing.subscription.review_change"))
   end
 
   it "retains coupon-redemption input and domain field errors on the separate live form" do
@@ -259,21 +347,6 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
       currency: "USD", customer_id: 12345678)
     expect(page).not_to have_css('[data-controller="billing-plan-catalog"]')
     expect(page).not_to have_css('[role="radiogroup"]')
-  end
-
-  it "itemizes subtotal and tax on an immediate plan-change review" do
-    render_plan(plan_review: { plan: yearly, kind: :immediate, allowed: true, currency: "USD",
-      subtotal_cents: 1000, tax_cents: 200, total_cents: 1200 })
-    within("#plan-review") do
-      expect(page).to have_text("Change to Annual")
-      expect(page).not_to have_text("Selected plan")
-      expect(page).not_to have_text(I18n.t("settings_billing.subscription.trial_policy_hint"))
-      expect(page).to have_text("Subtotal")
-      expect(page).to have_text("$10.00 USD")
-      expect(page).to have_text("Tax")
-      expect(page).to have_text("$2.00 USD")
-      expect(page).to have_text("Charge now: $12.00 USD")
-    end
   end
 
   it "tags the subscription price with the active coupon code" do

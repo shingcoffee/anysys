@@ -28,7 +28,7 @@ module Authentication
 
       begin
         @customer.with_lock(requires_new: true) do
-          guard = Billing::Quota::Guard.check_all(customer: @customer, item_keys: %w[user member])
+          guard = Billing::Quota::Guard.check(customer: @customer, item_key: "member")
           saved = user.save && assign_member_role!(user) if guard.allowed?
         end
       rescue ActiveRecord::RecordInvalid

@@ -11,7 +11,7 @@ RSpec.describe "tenant billing presentation facts", type: :request do
 
   def capture_presentation(controller)
     allow_any_instance_of(controller).to receive(:render).and_wrap_original do |original, *args, **kwargs|
-      @presented = %i[plan_review request_key form usage coupon_benefit recovery subscription_actions collection filters
+      @presented = %i[request_key form usage coupon_benefit recovery subscription_actions collection filters
                       payment_method_readiness provider_options authorization_action confirmation_url].to_h do |key|
         [key, original.receiver.instance_variable_get("@#{key}")]
       end
@@ -19,38 +19,17 @@ RSpec.describe "tenant billing presentation facts", type: :request do
     end
   end
 
-  it "renders an HTML review using the same authoritative preview as JSON without creating an invoice" do
-    target = create(:billing_plan, amount_cny: 200)
+  it "carries the page request key into each plan card's purchase form" do
+    create(:billing_plan, amount_cny: 200)
     key = SecureRandom.uuid
-    preview = { kind: :immediate, effective_at: Time.current, currency: "CNY", subtotal_cents: 1234,
-                tax_cents: 56, total_cents: 1290, allowed: true, reason: nil }
-    expect(Billing::PlanChangePolicy).to receive(:preview).with(subscription: subscription, new_plan: target).and_return(preview)
-    expect(Billing::Activities::ChangePlan).not_to receive(:call)
-    expect(Billing::Activities::FinalizeInvoice).not_to receive(:call)
     capture_presentation(Admin::Settings::Billing::SubscriptionsController)
-
-    expect {
-      get plan_change_preview_admin_settings_billing_subscription_path(customer.id),
-          params: { plan_code: target.code, request_key: key, total_cents: 1, currency: "USD" }
-    }.not_to change(Billing::Invoice, :count)
-
+    get subscription_path, params: { request_key: key }
     expect(response).to have_http_status(:ok)
-    expect(response.media_type).to eq("text/html")
-    expect(@presented[:plan_review]).to include(preview.merge(plan: target, plan_code: target.code, interval: target.interval))
-    expect(@presented[:plan_review][:calculated_at]).to be_present
     expect(@presented[:request_key]).to eq(key)
     expect(response.body).to include('name="billing_subscription[request_key]"', "value=\"#{key}\"")
   end
 
-  it "returns the subscription screen with 422 for an unavailable HTML review target" do
-    expect(Billing::PlanChangePolicy).not_to receive(:preview)
-    get plan_change_preview_admin_settings_billing_subscription_path(customer.id), params: { plan_code: "MISSING" }
-    expect(response).to have_http_status(:unprocessable_entity)
-    expect(response.media_type).to eq("text/html")
-    expect(response.body).to include(I18n.t("settings_navigation.items.plan_subscription"))
-  end
-
-  it "retains the selected review, submitted UUID and actual Reform form after a failed change" do
+  it "retains the submitted UUID and actual Reform form after a failed change" do
     target = create(:billing_plan, amount_cny: 200)
     key = SecureRandom.uuid
     form = Billing::Contracts::ChangePlan.new(OpenStruct.new(plan_code: target.code, request_key: key))
@@ -63,7 +42,6 @@ RSpec.describe "tenant billing presentation facts", type: :request do
     expect(response).to have_http_status(:unprocessable_entity)
     expect(@presented[:form]).to equal(form)
     expect(@presented[:request_key]).to eq(key)
-    expect(@presented[:plan_review][:plan]).to eq(target)
     expect(response.body).to include("value=\"#{key}\"")
   end
 
@@ -92,8 +70,8 @@ RSpec.describe "tenant billing presentation facts", type: :request do
   it "loads real tenant usage for every countable item even when the actor is the platform owner" do
     baseline_quota = Billing::Quota.for(customer)
     baseline = Billing::Countable::Registry.keys.to_h { |key| [key, baseline_quota.usage(key)] }
-    entity = create(:entity, customer: customer)
-    create(:page, customer: customer, entity: entity)
+    create(:entity_domain, customer: customer)
+    create(:website_page, website: create(:website, customer: customer))
     create(:user, :member, customer: customer)
     create(:user, :admin, customer: customer)
     create(:user, :member, customer: create(:customer))
@@ -103,8 +81,8 @@ RSpec.describe "tenant billing presentation facts", type: :request do
     get subscription_path
     expect(response).to have_http_status(:ok)
     expect(@presented[:usage]).to eq(baseline.merge(
-      "page" => baseline["page"] + 1, "entity" => baseline["entity"] + 1,
-      "member" => baseline["member"] + 1, "user" => baseline["user"] + 2
+      "domain" => baseline["domain"] + 1, "website_page" => baseline["website_page"] + 1,
+      "member" => baseline["member"] + 1, "user" => baseline["user"] + 1
     ))
   end
 
