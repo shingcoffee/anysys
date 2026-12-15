@@ -160,6 +160,17 @@ RSpec.describe "Payments::Checkouts", type: :request do
     expect(response.body).to include(I18n.t("comp_payments.flash.charge_failed"))
   end
 
+  it "tells the shopper the merchant cannot take payments when its plan limit is spent" do
+    create_order("r-plan-limit")
+    set_free_plan_limits("payment" => 0)
+
+    post checkout_path, params: { ref: "r-plan-limit", provider: "alipay" }
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.body).to include(CGI.escapeHTML(I18n.t("comp_payments.flash.plan_limit_reached")))
+    expect(Payments::Payment.where(customer_id: customer.id)).to be_empty
+  end
+
   it "returns 404 when the Payments module is disabled" do
     FeatureModules::CustomerAssignment.find_by!(
       customer: customer, feature_module: payment_module

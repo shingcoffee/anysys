@@ -48,6 +48,9 @@ module Payments
     class SubscriptionInactive < Error; end
     # A member already holds the maximum number of unconfirmed card setups.
     class SetupLimitReached < Error; end
+    # The merchant's billing plan has no successful payments left this month.
+    # Raised before a new attempt row exists; resuming an open attempt is allowed.
+    class PlanLimitReached < Error; end
     # A refund request violates an invariant (payment not captured, or the
     # cumulative refunded amount would exceed the captured amount). Carries a
     # machine-readable `code` (:not_captured / :non_positive / :exceeds_remainder /

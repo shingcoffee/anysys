@@ -25,6 +25,10 @@ module Websites
       end
 
       def self.save(page:, params:, structure_editable:)
+        unless page.persisted?
+          guard = Billing::Quota::Guard.check(customer: Customer.find(page.customer_id), item_key: "website_page")
+          return failure(page, :base, guard.message) unless guard.allowed?
+        end
         attrs = sanitize(params)
         if attrs[:sections] == :invalid
           return failure(page, :sections, I18n.t("website.errors.invalid_sections"))

@@ -26,6 +26,21 @@ RSpec.describe Websites::Activities::ReplaceSkeleton do
     expect(site.pages.map(&:slug)).not_to include("old")
   end
 
+  it "counts the replaced pages back before checking the website page limit" do
+    create(:website_page, :home, website: site, customer: customer)
+    size = Websites::Skeletons.pages_for("cinematic").size
+    set_free_plan_limits("website_page" => size)
+    expect(described_class.call(site: site, skeleton_key: "cinematic").success?).to be(true)
+
+    set_free_plan_limits("website_page" => size - 1)
+    other = create(:website, customer: create(:customer))
+    Current.customer = other.customer
+    result = described_class.call(site: other, skeleton_key: "cinematic")
+    expect(result.success?).to be(false)
+    expect(result.errors).to include(I18n.t("comp_billing.quota.limit_reached", limit: size - 1, label: "Website pages"))
+    expect(other.pages.reload).to be_empty
+  end
+
   it "rejects an unknown skeleton without destroying pages" do
     home = create(:website_page, :home, website: site, customer: customer)
     result = described_class.call(site: site, skeleton_key: "unknown")

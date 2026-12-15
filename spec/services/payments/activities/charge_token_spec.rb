@@ -32,6 +32,14 @@ RSpec.describe Payments::Activities::ChargeToken do
     described_class.call(customer: customer, order: order, payment_method: payment_method, **overrides)
   end
 
+  it "refuses an off-session charge past the plan's monthly payment limit before calling the gateway" do
+    set_free_plan_limits("payment" => 0)
+    expect(Payments::Gateway).not_to receive(:charge_token)
+
+    expect { charge_token }.to raise_error(Payments::Errors::PlanLimitReached)
+    expect(order.payments).to be_empty
+  end
+
   context "with the subscription the charge collects" do
     let(:subscription) do
       create(:payment_subscription, customer: customer, provider: "stripe", external_ref: "ct-sub", plan_name: "p",

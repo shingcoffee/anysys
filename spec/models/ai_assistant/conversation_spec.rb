@@ -27,6 +27,23 @@ RSpec.describe AiAssistant::Conversation do
         .to change(described_class, :count).by(1)
     end
 
+    context "when the plan's monthly conversation limit is spent" do
+      before { set_free_plan_limits("ai_conversation" => 0) }
+
+      it "still opens a first thread so the workspace has one to show" do
+        expect { described_class.current_for(customer: customer, user: user) }.to change(described_class, :count).by(1)
+      end
+
+      it "reopens the latest archived thread instead of starting another" do
+        archived = create(:ai_assistant_conversation, :archived, customer: customer, user: user)
+
+        expect { expect(described_class.current_for(customer: customer, user: user)).to eq(archived) }
+          .not_to change(described_class, :count)
+        expect(archived.reload).not_to be_archived
+        expect(described_class.start_for(customer: customer, user: user)).to be_nil
+      end
+    end
+
     it "returns the most recently active unarchived thread" do
       create(:ai_assistant_conversation, customer: customer, user: user, last_active_at: 2.days.ago)
       newest = create(:ai_assistant_conversation, customer: customer, user: user, last_active_at: 1.hour.ago)

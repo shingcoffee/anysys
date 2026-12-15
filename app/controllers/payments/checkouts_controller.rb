@@ -89,6 +89,8 @@ module Payments
         return render_checkout_error(contract, "comp_payments.flash.already_expired")
       rescue Payments::Errors::OrderInFlight
         return render_checkout_error(contract, "comp_payments.flash.provider_switch_blocked")
+      rescue Payments::Errors::PlanLimitReached
+        return render_checkout_error(contract, "comp_payments.flash.plan_limit_reached")
       rescue Payments::Errors::Error
         return render_checkout_error(contract, "comp_payments.flash.charge_failed")
       end

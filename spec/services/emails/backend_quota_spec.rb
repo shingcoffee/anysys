@@ -18,6 +18,16 @@ RSpec.describe Emails::Quota do
     expect(Emails::Message.where(customer_id: customer.id).count).to eq(1)
   end
 
+  it "refuses a send past the plan's monthly email limit and still records suppressions" do
+    set_free_plan_limits("email" => 1)
+    raw(idempotency_key: "first")
+
+    expect { raw(idempotency_key: "second") }.to raise_error(Email::Errors::PlanLimitExceeded, /monthly limit of 1 Emails/)
+    expect { described_class.reserve({ customer: customer, to: "b@example.com", from: "s@example.com", subject: "Hi",
+                                       body_html: "<p>Hi</p>", status: "suppressed", message_type: "transactional" }) }
+      .to change(Emails::Message, :count).by(1)
+  end
+
   it "returns an idempotent result before cap, content validation, and credential selection" do
     allow(Emails::Activities::Send).to receive(:daily_cap_for).and_return(1)
     message = raw(idempotency_key: "replay")

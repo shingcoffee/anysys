@@ -27,6 +27,8 @@ module Sms
     end
 
     class DailyCapExceeded < Error; end
+    # Every handler of the daily cap must also handle the plan's monthly limit.
+    class PlanLimitExceeded < DailyCapExceeded; end
     class Suppressed       < Error; end   # recipient has opted out (STOP)
     class ApiError         < Error
       attr_reader :code, :payload

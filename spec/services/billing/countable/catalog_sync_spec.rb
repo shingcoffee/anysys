@@ -10,6 +10,13 @@ RSpec.describe Billing::Countable::CatalogSync do
     described_class.call
     expect(storage.reload.enabled).to be(true)
     expect(page.reload.label).to eq("Custom page label")
-    expect(Billing::CountableItem.where(key: Billing::Countable::Registry.keys).count).to eq(3)
+    expect(Billing::CountableItem.where(key: Billing::Countable::Registry.keys).count).to eq(10)
+  end
+
+  it "seeds each item's category and period from its definition" do
+    described_class.call
+    expect(Billing::CountableItem.find_by!(key: "email")).to have_attributes(period: "monthly", category: "Communications")
+    expect(Billing::CountableItem.find_by!(key: "payment")).to have_attributes(period: "monthly", category: "Commerce")
+    expect(Billing::CountableItem.find_by!(key: "domain")).to have_attributes(period: "total", category: "Content")
   end
 end

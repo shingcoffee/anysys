@@ -29,6 +29,41 @@
         description: "本客户下具有会员角色的用户。"
         unit: "位会员"
         category: "平台"
+      domain:
+        label: "业务域"
+        description: "客户自有的业务域。"
+        unit: "个业务域"
+        category: "内容"
+      email:
+        label: "邮件"
+        description: "本自然月发送的邮件。"
+        unit: "封邮件"
+        category: "通信"
+      sms:
+        label: "短信"
+        description: "本自然月发送的短信。"
+        unit: "条短信"
+        category: "通信"
+      payment:
+        label: "支付"
+        description: "本自然月成功收款的支付。"
+        unit: "笔支付"
+        category: "商务"
+      user:
+        label: "用户"
+        description: "本客户下所有角色的有效用户。"
+        unit: "位用户"
+        category: "平台"
+      ai_conversation:
+        label: "AI 助手对话"
+        description: "本自然月发起的 AI 助手对话。"
+        unit: "个对话"
+        category: "平台"
+      website_page:
+        label: "网站页面"
+        description: "客户各网站下的页面。"
+        unit: "个页面"
+        category: "内容"
     money: "%{amount} %{currency}"
     period_range: "%{start} — %{end}"
     time_with_zone: "%{time} %{zone}"
@@ -104,6 +139,7 @@
       future_only: "优惠条款在兑换时保存，适用于后续符合条件的新发票；已出具的发票不受影响。"
     quota:
       limit_reached: "已达到套餐上限：%{limit} %{label}。升级套餐以添加更多。"
+      limit_reached_monthly: "已达到套餐本月上限：%{limit} %{label}。请升级套餐或等到下月。"
 
     invoice_lines:
       discount: "折扣：%{name}"
@@ -114,6 +150,7 @@
 
     countable_items_form:
       supported_hint: "可开关任意计量项。用量限制目前仅对页面、实体及会员角色用户执行。"
+      enforced_hint: "可开关任意计量项。所有内置计量项均执行套餐上限，无论是否显示；按月计量项每个自然月重置。"
       heading: "计量项"
       reorder_hint: "拖动行或使用箭头按钮排序，更改保存后生效。"
       items_count: "%{count} 项"

@@ -17,7 +17,8 @@ module Billing
             item = CountableItem.find_by(id: attrs["id"])
             invalid = !item || attrs["label"].blank? || !attrs["position"].to_s.match?(/\A\d+\z/) ||
               !%w[total monthly].include?(attrs["period"])
-            invalid ||= Countable::Registry.keys.include?(item&.key) && attrs["period"] != "total"
+            definition = item && Countable::Registry.find(item.key)
+            invalid ||= definition && attrs["period"] != definition.period
             errors.add(:items, I18n.t("admin_settings.errors.validations.countable_item_invalid")) if invalid
           end
           fallback = Entitlements.fallback

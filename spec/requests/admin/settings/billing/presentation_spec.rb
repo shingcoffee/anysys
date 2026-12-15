@@ -89,9 +89,9 @@ RSpec.describe "tenant billing presentation facts", type: :request do
     expect(@presented[:subscription_actions]).to eq(can_cancel: false, can_resume: false)
   end
 
-  it "loads real tenant page/entity/member-role usage even when the actor is the platform owner" do
+  it "loads real tenant usage for every countable item even when the actor is the platform owner" do
     baseline_quota = Billing::Quota.for(customer)
-    baseline = %w[page entity member].to_h { |key| [key, baseline_quota.usage(key)] }
+    baseline = Billing::Countable::Registry.keys.to_h { |key| [key, baseline_quota.usage(key)] }
     entity = create(:entity, customer: customer)
     create(:page, customer: customer, entity: entity)
     create(:user, :member, customer: customer)
@@ -102,7 +102,10 @@ RSpec.describe "tenant billing presentation facts", type: :request do
     capture_presentation(Admin::Settings::Billing::SubscriptionsController)
     get subscription_path
     expect(response).to have_http_status(:ok)
-    expect(@presented[:usage]).to eq(baseline.transform_values { |value| value + 1 })
+    expect(@presented[:usage]).to eq(baseline.merge(
+      "page" => baseline["page"] + 1, "entity" => baseline["entity"] + 1,
+      "member" => baseline["member"] + 1, "user" => baseline["user"] + 2
+    ))
   end
 
   context "with accepted coupon terms" do

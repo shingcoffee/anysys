@@ -4,7 +4,6 @@ module Billing
   module Admin
     # Customer presentation shares the existing eligibility and route contracts.
     class CustomerSubscriptionComponent < PlanComparisonComponent
-      USAGE_KEYS = %w[page entity member].freeze
       METER_BAR_CLASSES = { over: "bg-danger", full: "bg-warning", normal: "bg-accent" }.freeze
 
       def subscription_price
@@ -160,7 +159,7 @@ module Billing
       # over-limit fallback (e.g. 12 / 10 on the free plan) still renders.
       def usage_meters
         limits = fact(entitlements, :limits)
-        enabled_items.select { |item| item.key.in?(USAGE_KEYS) }.map do |item|
+        enabled_items.select { |item| item.key.in?(Billing::Countable::Registry.keys) }.map do |item|
           limit = fact(limits, item.key).to_i
           used = fact(usage, item.key)
           unlimited = limit == Billing::PlanLimit::UNLIMITED

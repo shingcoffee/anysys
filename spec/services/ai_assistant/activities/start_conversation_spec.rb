@@ -27,6 +27,16 @@ RSpec.describe AiAssistant::Activities::StartConversation do
     allow(AiAssistant::Stream).to receive(:broadcast_conversations)
   end
 
+  it "refuses a new thread with 429 once the plan's monthly conversation limit is spent" do
+    used_conversation
+    set_free_plan_limits("ai_conversation" => 1)
+
+    result = nil
+    expect { result = start }.not_to change(AiAssistant::Conversation, :count)
+    expect(result).to have_attributes(http_status: 429, error_code: "plan_limit_reached")
+    expect(result.errors).to eq([I18n.t("comp_billing.quota.limit_reached_monthly", limit: 1, label: "AI Assistant conversations")])
+  end
+
   it "creates a thread owned by the caller and stamps its activity" do
     result = nil
     expect { result = start }.to change(AiAssistant::Conversation, :count).by(1)

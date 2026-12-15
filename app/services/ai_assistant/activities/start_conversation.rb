@@ -25,6 +25,8 @@ module AiAssistant
         conversation = user.with_lock do
           return capacity_failure if at_capacity?
           return empty_chat_failure if current_chat_empty?
+          guard = Billing::Quota::Guard.check(customer: customer, item_key: "ai_conversation")
+          return plan_limit_failure(guard) unless guard.allowed?
 
           AiAssistant::Conversation.start_for(customer: customer, user: user)
         end
@@ -70,6 +72,10 @@ module AiAssistant
                    count: AiAssistant::Conversation::MAX_PER_USER) ],
           error_code: "conversation_count_limit"
         )
+      end
+
+      def plan_limit_failure(guard)
+        fail_result(429, [ guard.message ], error_code: "plan_limit_reached")
       end
     end
   end

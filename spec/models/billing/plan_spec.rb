@@ -77,7 +77,7 @@ RSpec.describe Billing::Plan, type: :model do
     it "atomically replaces the default through the catalog command" do
       first = create(:billing_plan, :free, :default_plan)
       second = create(:billing_plan, :free)
-      Billing::Catalog::SavePlan.call(plan: second, params: { is_default: true }, limits: { page: 10, entity: 5, member: 1 })
+      Billing::Catalog::SavePlan.call(plan: second, params: { is_default: true }, limits: Billing::StandardPlans::CATALOG.first.fetch(:limits))
       expect(first.reload.is_default).to be(false)
       expect(second.reload.is_default).to be(true)
     end

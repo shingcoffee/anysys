@@ -31,5 +31,9 @@ module Sms
 
       raise Errors::DailyCapExceeded, I18n.t("admin_modules.sms.errors.daily_cap_exceeded")
     end
+
+    def self.check_plan!(customer)
+      Billing::Quota::Guard.check!(customer: customer, item_key: "sms", error: Errors::PlanLimitExceeded)
+    end
   end
 end

@@ -66,7 +66,10 @@ module Operations
     def preflight(input)
       @preflight ||= AiAssistant::Subsystems::Preflight.call(
         customer: context.customer,
-        plan: AiAssistant::Subsystems::Preflight::Plan.new(logins: brief(input).logins?, signup: brief(input).signup?)
+        plan: AiAssistant::Subsystems::Preflight::Plan.new(
+          domains: EntityDomain.find_by_name(context.customer.id, brief(input).domain_name) ? 0 : 1,
+          logins: brief(input).logins?, signup: brief(input).signup?
+        )
       )
     end
 

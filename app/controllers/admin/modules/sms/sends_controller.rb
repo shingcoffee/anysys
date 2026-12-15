@@ -26,6 +26,8 @@ module Admin
           render json: { error: "invalid_request", message: e.message }, status: :unprocessable_content
         rescue ::Sms::Errors::RateLimited => e
           render json: { error: "rate_limited", window: e.window }, status: :too_many_requests
+        rescue ::Sms::Errors::PlanLimitExceeded => e
+          render json: { error: "plan_limit_reached", message: e.message }, status: :too_many_requests
         rescue ::Sms::Errors::DailyCapExceeded
           render json: { error: "daily_cap_exceeded", message: t("admin_modules.sms.errors.daily_cap_exceeded") },
                  status: :too_many_requests

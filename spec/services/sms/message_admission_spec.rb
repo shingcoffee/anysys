@@ -32,6 +32,14 @@ RSpec.describe Sms::MessageAdmission do
     expect(first.reload.status).to eq("queued")
   end
 
+  it "refuses a send past the plan's monthly SMS limit without writing a ledger row" do
+    set_free_plan_limits("sms" => 1)
+    admit(idempotency_key: "first")
+
+    expect { admit(idempotency_key: "second", to: "+8613800138001") }.to raise_error(Sms::Errors::PlanLimitExceeded, /monthly limit of 1 SMS/)
+    expect(Sms::Message.where(customer_id: customer.id).count).to eq(1)
+  end
+
   it "rejects a key reused with a different recipient, template, payload or explicit selection/expiry" do
     admit
     [{ to: "+8613800138001" }, { template_key: "different" }, { vars: vars.merge("code" => "5678") },

@@ -31,6 +31,7 @@ module Sms
           unless suppressed
             Quota.check_rate_limit!(customer_id: customer.id, to: request.to, windows: credential.adapter_class.rate_limit_windows)
             Quota.check_daily!(customer)
+            Quota.check_plan!(customer)
           end
           request.persist(customer: customer, template: template, credential: credential, suppressed: suppressed)
         end
@@ -78,6 +79,7 @@ module Sms
           end
           Quota.check_rate_limit!(customer_id: customer.id, to: request.to, windows: credential.adapter_class.rate_limit_windows)
           Quota.check_daily!(customer)
+          Quota.check_plan!(customer)
           admitted, = request.persist(customer: customer, template: template, credential: credential)
           persisted.update!(message_id: admitted.id, status: "admitted", admitted_at: admission_at,
                             deferral_reason: nil, delivery_due_at: nil)

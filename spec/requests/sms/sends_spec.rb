@@ -38,6 +38,15 @@ RSpec.describe "Sms::Sends", type: :request do
     expect(Time.iso8601(body.fetch("expires_at"))).to be_within(1.second).of(message.expires_at)
   end
 
+  it "returns 429 with the plan limit when the monthly SMS allowance is spent" do
+    set_free_plan_limits("sms" => 0)
+
+    expect { send_sms }.not_to change(Sms::Message, :count)
+    expect(response).to have_http_status(:too_many_requests)
+    expect(response.parsed_body).to include("error" => "plan_limit_reached")
+    expect(response.parsed_body["message"]).to include("monthly limit of 0 SMS")
+  end
+
   it "returns 422 when vars don't match the template" do
     send_sms(vars: { wrong: "x" })
 

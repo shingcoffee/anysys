@@ -87,7 +87,8 @@ RSpec.describe Billing::Activities::Subscribe do
     expect(Billing::Invoice.where(customer_id: customer.id).count).to eq(1)
     fallback = Billing::Entitlements.for(customer: customer)
     expect(fallback.reason).to be_nil
-    expect(fallback.limits).to eq("page" => 50, "entity" => 25, "member" => 5)
+    expect(fallback.limits).to eq(Billing::StandardPlans.starter_limits)
+    expect(fallback.limits).to include("page" => 50, "entity" => 25, "member" => 5)
   end
 
   it "returns a contract error rather than raising when no enrollment plan is configured" do

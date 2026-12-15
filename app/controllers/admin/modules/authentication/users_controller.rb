@@ -108,7 +108,7 @@ module Admin
         guard = nil
         saved = false
         current_customer.with_lock do
-          guard = ::Billing::Quota::Guard.check(customer: current_customer, item_key: "member")
+          guard = ::Billing::Quota::Guard.check_all(customer: current_customer, item_keys: %w[user member])
           if guard.allowed?
             @user.skip_confirmation!
             saved = persist_with_role(role_key) { @user.save && issue_journey_run }

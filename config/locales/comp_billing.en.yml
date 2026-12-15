@@ -29,6 +29,41 @@ en:
         description: "Users assigned the member role within this customer."
         unit: "members"
         category: "Platform"
+      domain:
+        label: "Domains"
+        description: "Customer-owned entity domains."
+        unit: "domains"
+        category: "Content"
+      email:
+        label: "Emails"
+        description: "Emails sent this calendar month."
+        unit: "emails"
+        category: "Communications"
+      sms:
+        label: "SMS"
+        description: "SMS messages sent this calendar month."
+        unit: "messages"
+        category: "Communications"
+      payment:
+        label: "Payments"
+        description: "Successful payments collected this calendar month."
+        unit: "payments"
+        category: "Commerce"
+      user:
+        label: "Users"
+        description: "All active users within this customer, of any role."
+        unit: "users"
+        category: "Platform"
+      ai_conversation:
+        label: "AI Assistant conversations"
+        description: "AI Assistant conversations started this calendar month."
+        unit: "conversations"
+        category: "Platform"
+      website_page:
+        label: "Website pages"
+        description: "Pages across the customer's websites."
+        unit: "pages"
+        category: "Content"
     money: "%{amount} %{currency}"
     period_range: "%{start} – %{end}"
     time_with_zone: "%{time} %{zone}"
@@ -104,6 +139,7 @@ en:
       future_only: "Accepted coupon terms are saved at redemption. Benefits apply to new eligible invoices; issued invoices are unchanged."
     quota:
       limit_reached: "You've reached your plan's limit of %{limit} %{label}. Upgrade your plan to add more."
+      limit_reached_monthly: "You've reached your plan's monthly limit of %{limit} %{label}. Upgrade your plan or wait until next month."
 
     invoice_lines:
       discount: "Discount: %{name}"
@@ -114,6 +150,7 @@ en:
 
     countable_items_form:
       supported_hint: "Turn any item on or off. Usage is enforced for pages, entities, and member-role users."
+      enforced_hint: "Turn any item on or off. Plan limits are enforced for every built-in item, whether or not it is shown; monthly items reset each calendar month."
       heading: "Countable Items"
       reorder_hint: "Drag rows or use the arrow buttons to reorder. Changes take effect when you save."
       items_count: "%{count} items"

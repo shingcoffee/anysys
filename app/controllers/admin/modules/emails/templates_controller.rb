@@ -307,16 +307,16 @@ module Admin
             render json: { success: false, error: error.message, code: error.code }, status: :unprocessable_entity
           end
         end
-      rescue ::Email::Errors::DailyCapExceeded
+      rescue ::Email::Errors::DailyCapExceeded => error
         respond_to do |format|
           format.html do
             redirect_back(
               fallback_location: "/#{current_customer.id}/admin/modules/emails/templates",
-              alert: t("admin_modules.flash.templates.daily_cap_exceeded")
+              alert: error.message
             )
           end
           format.json do
-            render json: { success: false, error: t("admin_modules.flash.templates.daily_cap_exceeded") },
+            render json: { success: false, error: error.message },
                    status: :too_many_requests
           end
         end

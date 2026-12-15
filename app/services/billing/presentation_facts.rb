@@ -21,7 +21,7 @@ module Billing
 
     def usage(customer:)
       quota = ::Billing::Quota.for(customer)
-      %w[page entity member].to_h { |key| [key, quota.usage(key)] }
+      ::Billing::Countable::Registry.keys.to_h { |key| [key, quota.usage(key)] }
     end
 
     def coupon_benefit(subscription:, pending_change: nil)

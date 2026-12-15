@@ -84,6 +84,17 @@ RSpec.describe Authentication::RegisterMember do
     expect(Authentication::User.exists?(email: "full@example.com")).to eq(false)
   end
 
+  it "refuses sign-up once the plan's user limit is spent, even with member room left" do
+    allow(Billing::Quota::Guard).to receive(:check).and_call_original
+    set_free_plan_limits("user" => Billing::Countable::Registry.count_for("user", customer), "member" => 100)
+
+    result = register(email: "users-full@example.com")
+
+    expect(result.status).to eq(:quota_exceeded)
+    expect(result.errors[:base].join).to include("Users")
+    expect(Authentication::User.exists?(email: "users-full@example.com")).to eq(false)
+  end
+
   it "returns :invalid with errors and no role row when attributes are invalid" do
     result = nil
     expect {
@@ -147,9 +158,9 @@ RSpec.describe Authentication::RegisterMember do
 
     allow(Billing::Quota::Guard).to receive(:check) do |**kwargs|
       expect(kwargs[:customer]).to eq(customer)
-      expect(kwargs[:item_key]).to eq("member")
+      expect(kwargs[:item_key]).to be_in(%w[user member])
       checked_inside_lock << inside_lock
-      checked_inside_lock.size == 1 ? allow_guard : deny_guard
+      checked_inside_lock.size <= 2 ? allow_guard : deny_guard
     end
 
     first = register(email: "first@example.com")
@@ -162,7 +173,7 @@ RSpec.describe Authentication::RegisterMember do
     }.not_to change { Authentication::User.exists?(email: "second@example.com") }
 
     expect(second.status).to eq(:quota_exceeded)
-    expect(checked_inside_lock).to eq([true, true])
+    expect(checked_inside_lock).to eq([true, true, true, true])
   end
 
   it "creates the user under the given customer only" do

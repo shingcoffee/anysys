@@ -5,7 +5,7 @@ module EntityDomains
     # Creates or updates a domain's name, description and color. Entities
     # join a domain when they are created into it or moved to it.
     class Save
-      Result = Struct.new(:success?, :model, :errors, keyword_init: true)
+      Result = Struct.new(:success?, :model, :errors, :quota_exceeded, keyword_init: true)
       ID = /\A[1-9][0-9]*\z/
 
       class Workflow < Trailblazer::Activity::Railway
@@ -41,10 +41,18 @@ module EntityDomains
           false
         end
 
-        def persist(_ctx, domain:, contract:, **)
-          contract.sync
-          domain.save!
-          true
+        def persist(ctx, domain:, contract:, **)
+          customer = ::Customer.find(domain.customer_id)
+          customer.with_lock do
+            guard = domain.new_record? && Billing::Quota::Guard.check(customer: customer, item_key: "domain")
+            if guard && !guard.allowed?
+              ctx[:quota_exceeded] = true
+              domain.errors.add(:base, guard.message)
+              next false
+            end
+            contract.sync
+            domain.save!
+          end
         rescue ActiveRecord::RecordNotUnique
           domain.errors.add(:name, I18n.t("maint_core.entity_domains.errors.name_taken"))
           false
@@ -53,8 +61,9 @@ module EntityDomains
       end
 
       def self.call(domain:, params:, customer_id:)
-        signal, = Workflow.call([{ domain: domain, params: params, customer_id: customer_id }, {}])
-        Result.new(success?: signal.to_h[:semantic] == :success, model: domain, errors: domain.errors.messages.to_h)
+        signal, (ctx, _) = Workflow.call([{ domain: domain, params: params, customer_id: customer_id }, {}])
+        Result.new(success?: signal.to_h[:semantic] == :success, model: domain, errors: domain.errors.messages.to_h,
+                   quota_exceeded: ctx[:quota_exceeded] == true)
       end
     end
   end

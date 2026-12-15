@@ -35,11 +35,14 @@ module Payments
           end
           subscription&.assert_chargeable!
           payment ||= order.payments.where(provider: payment_method.provider, status: %w[created pending]).first
-          payment ||= Payments::Payment.create!(
-            payment_order: order, provider: payment_method.provider, flow: "card",
-            out_trade_no: Payments::OutTradeNo.generate(prefix: "ct", customer_id: customer.id),
-            amount: order.amount, user_id: payment_method.user_id
-          )
+          payment ||= begin
+            Billing::Quota::Guard.check!(customer: customer, item_key: "payment", error: Payments::Errors::PlanLimitReached)
+            Payments::Payment.create!(
+              payment_order: order, provider: payment_method.provider, flow: "card",
+              out_trade_no: Payments::OutTradeNo.generate(prefix: "ct", customer_id: customer.id),
+              amount: order.amount, user_id: payment_method.user_id
+            )
+          end
           unless payment.provider == payment_method.provider && payment.flow == "card"
             raise Payments::Errors::TenantMismatch, "payment attempt does not match the supplied payment method"
           end

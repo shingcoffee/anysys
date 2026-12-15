@@ -219,7 +219,7 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
         patch path, params: payload, as: :json
         expect(response).to have_http_status(:see_other)
         expect(Billing::Subscription.where(customer_id: customer.id).live.count).to eq(1)
-        expect(Billing::Entitlements.for(customer: customer).limits).to eq("page" => 50, "entity" => 25, "member" => 5)
+        expect(Billing::Entitlements.for(customer: customer).limits).to eq(Billing::StandardPlans.starter_limits)
       end
     end
 

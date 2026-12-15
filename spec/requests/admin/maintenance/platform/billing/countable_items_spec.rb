@@ -68,6 +68,17 @@ RSpec.describe "admin/maintenance/platform/billing/countable_items", type: :requ
       expect(item.reload.label).to eq("Pages")
     end
 
+    it "keeps each registered item on the period its meter counts" do
+      email = Billing::CountableItem.create!(key: "email", label: "Emails", enabled: true, position: 1, period: "monthly")
+      patch guard_path, params: { items: { "0" => { id: email.id, label: "Emails", enabled: "true", position: 1, period: "total" } } }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(email.reload.period).to eq("monthly")
+
+      patch guard_path, params: { items: { "0" => { id: item.id, label: "Pages", enabled: "true", position: 0, period: "monthly" } } }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(item.reload.period).to eq("total")
+    end
+
     it "requires the valid platform URL for owner writes" do
       expect(Billing::Catalog::UpdateCountableItems).not_to receive(:call)
       patch admin_maintenance_platform_billing_countable_items_path(create(:customer).id),

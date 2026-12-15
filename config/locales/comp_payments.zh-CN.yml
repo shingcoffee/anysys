@@ -25,6 +25,7 @@ zh-CN:
       webhook_redriven: "该 Webhook 事件已重新加入处理队列。"
       webhook_redrive_not_retryable: "仅可重新处理已接收或失败的 Webhook 事件。"
       already_settled: "该订单已支付。"
+      plan_limit_reached: "该商户暂时无法收款，请稍后再试。"
       already_expired: "该订单已过期。"
       provider_switch_blocked: "该订单仍有未关闭的支付尝试，请完成当前支付后再更换方式。"
       charge_failed: "无法发起支付，请重试或更换支付方式。"

@@ -58,11 +58,14 @@ module Payments
         # handoff_token is set only on creation: a reused attempt keeps the token
         # of the session that first charged it, so a later shopper sharing the
         # order cannot re-stamp it to their own session.
-        payment = open_attempts.where(provider: provider).first || Payments::Payment.create!(
-          payment_order: order, provider: provider, flow: Payments::FlowSelector.call(request: request, provider: provider).to_s,
-          out_trade_no: Payments::OutTradeNo.generate(prefix: "ch", customer_id: customer.id),
-          amount: order.amount, user_id: @user&.id, handoff_token: @handoff_token
-        )
+        payment = open_attempts.where(provider: provider).first || begin
+          Billing::Quota::Guard.check!(customer: customer, item_key: "payment", error: Payments::Errors::PlanLimitReached)
+          Payments::Payment.create!(
+            payment_order: order, provider: provider, flow: Payments::FlowSelector.call(request: request, provider: provider).to_s,
+            out_trade_no: Payments::OutTradeNo.generate(prefix: "ch", customer_id: customer.id),
+            amount: order.amount, user_id: @user&.id, handoff_token: @handoff_token
+          )
+        end
         PrepareAttempt.call(customer: customer, order: order, payment: payment, operation: "charge",
                             attributes: { openid: @openid, save_card: save_card?,
                                           client_ip: (request.remote_ip if request.respond_to?(:remote_ip)) })

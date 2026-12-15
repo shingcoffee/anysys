@@ -89,6 +89,18 @@ RSpec.describe Websites::Activities::SavePage do
     expect(result.errors.join).to include(I18n.t("website.errors.unknown_section"))
   end
 
+  it "refuses a new page past the plan's website page limit but still saves existing pages" do
+    page
+    set_free_plan_limits("website_page" => 2)
+    fresh = WebsitePage.new(website: site, customer: customer)
+
+    result = described_class.call(page: fresh, params: { title: "Extra", sections: "[]" })
+    expect(result.success?).to be(false)
+    expect(result.errors).to include(I18n.t("comp_billing.quota.limit_reached", limit: 2, label: "Website pages"))
+    expect(fresh).not_to be_persisted
+    expect(described_class.call(page: page, params: { title: "Renamed" }).success?).to be(true)
+  end
+
   it "generates a unique slug from the title when the slug is blank" do
     fresh = WebsitePage.new(website: site, customer: customer)
     result = described_class.call(

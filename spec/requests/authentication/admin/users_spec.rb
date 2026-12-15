@@ -1473,6 +1473,24 @@ RSpec.describe "Authentication::Admin::Users", type: :request do
       end
     end
 
+    context "when the plan's user limit is spent, whatever the role" do
+      before do
+        plan = create(:billing_plan)
+        snapshot = Billing::PlanChangePolicy.snapshot(plan: plan, currency: "USD")
+        snapshot["limits"]["user"] = Billing::Countable::Registry.count_for("user", customer)
+        create(:billing_subscription, customer: customer, plan: plan, status: "active", plan_snapshot: snapshot)
+      end
+
+      it "refuses an admin account with the user limit message" do
+        params = quota_valid_params.deep_merge(authentication_user: { role: "admin" })
+        expect { post users_index_path, params: params }.not_to change(::Authentication::User, :count)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include("limit of")
+        expect(response.body).to include("Users")
+      end
+    end
+
     context "when the plan limit is unlimited (-1)" do
       before { accept_member_quota(customer, Billing::PlanLimit::UNLIMITED) }
 

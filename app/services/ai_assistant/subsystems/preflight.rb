@@ -6,11 +6,11 @@ module AiAssistant
     # settings before anything is written. A blocker stops the build; a
     # warning is reported and the build goes on.
     class Preflight
-      # +entities+ / +pages+: rows the build will add, association bridges
-      # included. +logins+: its person entity extends the person model.
+      # +entities+ / +pages+ / +domains+: rows the build will add, association
+      # bridges included. +logins+: its person entity extends the person model.
       # +signup+: those people sign themselves up.
-      Plan = Data.define(:entities, :pages, :logins, :signup) do
-        def initialize(entities: 0, pages: 0, logins: false, signup: false) = super
+      Plan = Data.define(:entities, :pages, :domains, :logins, :signup) do
+        def initialize(entities: 0, pages: 0, domains: 0, logins: false, signup: false) = super
       end
       Issue = Data.define(:code, :message)
       Result = Struct.new(:ok, :blockers, :warnings, keyword_init: true)
@@ -23,7 +23,8 @@ module AiAssistant
       end
 
       def call
-        blockers = [quota_blocker("entity", @plan.entities), quota_blocker("page", @plan.pages), logins_blocker].compact
+        blockers = [quota_blocker("domain", @plan.domains), quota_blocker("entity", @plan.entities),
+                    quota_blocker("page", @plan.pages), logins_blocker].compact
         Result.new(ok: blockers.empty?, blockers: blockers, warnings: [signup_warning].compact)
       end
 

@@ -55,6 +55,15 @@ RSpec.describe Billing::StandardPlans do
       expect(free_plan.limit_for("page")).to eq(10)
       expect(free_plan.limit_for("entity")).to eq(5)
       expect(free_plan.limit_for("member")).to eq(1)
+      expect(free_plan.limit_for("email")).to eq(500)
+      expect(free_plan.limit_for("ai_conversation")).to eq(20)
+    end
+
+    it "caps every registered countable item on every plan" do
+      described_class.seed!
+      Billing::Plan.all.each do |plan|
+        expect(plan.plan_limits.map(&:item_key)).to match_array(Billing::Countable::Registry.keys)
+      end
     end
 
     it "creates PlanLimit rows for the pro-monthly plan" do
@@ -76,7 +85,8 @@ RSpec.describe Billing::StandardPlans do
       described_class.seed!
       enabled_keys = Billing::CountableItem.enabled.pluck(:key)
       expect(enabled_keys).to match_array(Billing::Countable::Registry.keys)
-      expect(enabled_keys).to contain_exactly("page", "entity", "member")
+      expect(enabled_keys).to contain_exactly("page", "entity", "member", "domain", "email", "sms", "payment",
+                                              "user", "ai_conversation", "website_page")
       expect(enabled_keys).not_to include("flowchart")
     end
 
@@ -101,10 +111,8 @@ RSpec.describe Billing::StandardPlans do
       it "running twice produces no duplicate plan_limits" do
         described_class.seed!
         described_class.seed!
-        # Each plan caps the three explicitly-limited items (page, entity, member);
-        # other countable items default to unlimited (no PlanLimit row).
         Billing::Plan.all.each do |plan|
-          expect(plan.plan_limits.count).to eq(3)
+          expect(plan.plan_limits.count).to eq(Billing::Countable::Registry.keys.size)
         end
       end
 

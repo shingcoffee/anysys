@@ -12,7 +12,7 @@ module Operations
     register!
 
     def validate(input)
-      Array.wrap(already_exists_violation(input["name"]))
+      Array.wrap(already_exists_violation(input["name"]) || quota_violation)
     end
 
     def plan(input)
@@ -32,6 +32,9 @@ module Operations
       unless result.success?
         raced = already_exists_violation(name)
         return Outcome.invalid(operation: self.class.key, violations: [raced]) if raced
+        if result.quota_exceeded
+          return Outcome.invalid(operation: self.class.key, violations: [Violation.new(pointer: "/name", code: "quota.exceeded")])
+        end
 
         return Outcome.invalid(operation: self.class.key, violations: save_failures(result, name))
       end
@@ -57,6 +60,12 @@ module Operations
       return unless EntityDomain.find_by_name(context.customer.id, key)
 
       Violation.new(pointer: "/name", code: "entity_domain.already_exists", details: { "name" => key })
+    end
+
+    def quota_violation
+      return if Billing::Quota.for(context.customer).allow?("domain")
+
+      Violation.new(pointer: "/name", code: "quota.exceeded")
     end
 
     def save_params(input, name)

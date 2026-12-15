@@ -95,7 +95,7 @@ RSpec.describe Operations::StartSubsystemBuild do
     outcome = run(input.merge("people" => people))
 
     expect(AiAssistant::Subsystems::Preflight).to have_received(:call)
-      .with(customer: customer, plan: AiAssistant::Subsystems::Preflight::Plan.new(logins: true, signup: true))
+      .with(customer: customer, plan: AiAssistant::Subsystems::Preflight::Plan.new(domains: 1, logins: true, signup: true))
     expect(outcome.violations.map { |violation| [violation.code, violation.resolution] }).to eq([["subsystem.preflight_blocked", "blocked"]])
     expect(outcome.violations.first.message).to eq(I18n.t("ai_assistant.subsystems.preflight.logins_unavailable"))
   end
@@ -127,7 +127,7 @@ RSpec.describe Operations::StartSubsystemBuild do
 
       expect(outcome.status).to eq("succeeded"), outcome.violations.map(&:as_json).inspect
       expect(AiAssistant::Subsystems::Preflight).to have_received(:call)
-        .with(customer: free, plan: AiAssistant::Subsystems::Preflight::Plan.new(logins: false, signup: false))
+        .with(customer: free, plan: AiAssistant::Subsystems::Preflight::Plan.new(domains: 1, logins: false, signup: false))
       expect(AiAssistant::SubsystemBuild.for_customer(free.id).sole.brief).to have_attributes(sign_in: "none", logins?: false)
     end
   end

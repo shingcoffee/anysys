@@ -57,7 +57,8 @@ module AiAssistant
           scope = owned_by(customer: customer, user: user)
           scope.active.recent_first.first ||
             reopen_latest(scope) ||
-            start_for(customer: customer, user: user)
+            start_for(customer: customer, user: user) ||
+            scope.archived.recent_first.first&.tap(&:unarchive!)
         end
       end
 
@@ -73,6 +74,11 @@ module AiAssistant
       def start_for(customer:, user:)
         user.with_lock do
           return nil if at_capacity?(customer: customer, user: user)
+          # A user's first thread is exempt from the plan's monthly limit so the
+          # workspace always has a thread to open (current_for must not be nil).
+          if owned_by(customer: customer, user: user).exists? && !Billing::Quota.for(customer).allow?("ai_conversation")
+            return nil
+          end
 
           create!(customer: customer, user: user)
         end

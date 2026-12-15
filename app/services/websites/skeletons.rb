@@ -116,6 +116,11 @@ module Websites
             website.errors.add(:base, I18n.t("website.errors.slug_taken"))
           end
         end
+        added = pages.size - (replace ? website.pages.count : 0)
+        if added.positive?
+          guard = Billing::Quota::Guard.check(customer: Customer.find(website.customer_id), item_key: "website_page", by: added)
+          website.errors.add(:base, guard.message) unless guard.allowed?
+        end
         raise ActiveRecord::RecordInvalid, website if website.errors.any?
 
         website.pages.destroy_all if replace

@@ -7,6 +7,8 @@ module Email
     class TemplateNotFound < Error; end
     class TemplateVarsInvalid < Error; end
     class DailyCapExceeded < Error; end
+    # Every handler of the daily cap must also handle the plan's monthly limit.
+    class PlanLimitExceeded < DailyCapExceeded; end
     class InvalidRecipient < Error; end
     class Suppressed       < Error; end   # recipient is on the suppression list
     class TransportError   < Error; end   # network/timeout to an API provider

@@ -25,6 +25,7 @@ en:
       webhook_redriven: "Webhook event re-queued for processing."
       webhook_redrive_not_retryable: "Only received or failed webhook events can be redriven."
       already_settled: "This order has already been paid."
+      plan_limit_reached: "This merchant can't accept more payments right now. Please try again later."
       already_expired: "This order has expired."
       provider_switch_blocked: "Another payment attempt for this order is still open."
       charge_failed: "The payment could not be started. Please try again or choose another method."

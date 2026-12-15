@@ -31,7 +31,7 @@ module DeveloperDocs
       { key: "builders", pages: %w[entity-builder flowchart-builder flowchart-step-actions page-builder website-builder code-generators].freeze },
       { key: "runtime", pages: %w[shared-resources constants flowchart-runtime page-rendering page-shortcuts module-framework operations-api].freeze },
       { key: "modules", pages: %w[authentication-module payments email sms sms-campaigns captcha ai-assistant speech-to-text websites billing].freeze },
-      { key: "operations", pages: %w[customers custom-domains announcements support-tickets customer-documentation industry-templates background-jobs docker-image internationalization member-and-public].freeze }
+      { key: "operations", pages: %w[customers custom-domains announcements support-tickets customer-documentation industry-templates app-setup background-jobs docker-image internationalization member-and-public].freeze }
     ].freeze
 
     def self.groups = GROUPS

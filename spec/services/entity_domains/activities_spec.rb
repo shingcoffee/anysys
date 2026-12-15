@@ -26,6 +26,18 @@ RSpec.describe "EntityDomains activities" do
                                                customer_id: customer.id)
     end
 
+    it "refuses a new domain past the plan's domain limit but still updates existing ones" do
+      existing = create(:entity_domain, customer: customer, name: "Academics")
+      set_free_plan_limits("domain" => 1)
+
+      result = save(EntityDomain.new, name: "Finance")
+      expect(result).not_to be_success
+      expect(result.quota_exceeded).to be(true)
+      expect(result.errors[:base]).to eq([I18n.t("comp_billing.quota.limit_reached", limit: 1, label: "Domains")])
+      expect(EntityDomain.for_customer(customer.id).count).to eq(1)
+      expect(save(existing, name: "Academics renamed")).to be_success
+    end
+
     it "accepts an active page style key and treats a blank as none" do
       style = create(:page_skeleton, key: "domain_glass", name: "Glass")
       domain = EntityDomain.new

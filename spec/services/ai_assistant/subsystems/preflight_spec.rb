@@ -42,6 +42,13 @@ RSpec.describe AiAssistant::Subsystems::Preflight do
     expect(codes(result.blockers)).to eq(["page_quota"])
   end
 
+  it "blocks a build that needs a new domain when the plan has no domain left" do
+    set_free_plan_limits("domain" => 0)
+
+    expect(codes(check(plan(domains: 1)).blockers)).to eq(["domain_quota"])
+    expect(check(plan(domains: 0)).ok).to be(true)
+  end
+
   it "never blocks the platform owner's workspace on quota" do
     platform = ensure_platform_customer
 

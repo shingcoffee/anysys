@@ -29,6 +29,17 @@ RSpec.describe Operations::CreateDomain do
     expect(domain).to have_attributes(customer_id: customer.id, description: "Courses and students.", color: "blue")
   end
 
+  it "is blocked by quota once the plan's domain limit is spent" do
+    set_free_plan_limits("domain" => 0)
+
+    outcome = run({ "name" => "Finance" })
+
+    expect(outcome.status).to eq("invalid")
+    expect(outcome.violations.map { |violation| [violation.code, violation.pointer, violation.resolution] })
+      .to eq([["quota.exceeded", "/name", "blocked"]])
+    expect(EntityDomain.find_by_name(customer.id, "Finance")).to be_nil
+  end
+
   it "defaults a blank colour to slate" do
     outcome = run({ "name" => "Ticketing" })
 

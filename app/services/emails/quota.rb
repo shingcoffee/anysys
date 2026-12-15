@@ -26,6 +26,7 @@ module Emails
 
           unless attrs[:status] == "suppressed"
             check_daily!(customer)
+            check_plan!(customer)
             if attrs[:message_type] == "campaign"
               raise Throttled if campaign_window(customer).count >= campaign_limit
             end
@@ -46,6 +47,10 @@ module Emails
         return if remaining_daily(customer).positive?
 
         raise Email::Errors::DailyCapExceeded, I18n.t("admin_modules.flash.templates.daily_cap_exceeded")
+      end
+
+      def check_plan!(customer)
+        Billing::Quota::Guard.check!(customer: customer, item_key: "email", error: Email::Errors::PlanLimitExceeded)
       end
 
       def daily_messages(customer)

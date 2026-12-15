@@ -123,6 +123,7 @@ module Payments
 
         payment = order.with_lock do
           sub.assert_chargeable!
+          Billing::Quota::Guard.check!(customer: sub.customer, item_key: "payment", error: Payments::Errors::PlanLimitReached)
           attempt = Payments::Payment.create!(
             payment_order: order, provider: sub.provider, flow: "jsapi",
             out_trade_no: Payments::OutTradeNo.generate(prefix: "sb", customer_id: sub.customer_id),

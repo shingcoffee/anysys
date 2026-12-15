@@ -40,6 +40,17 @@ RSpec.describe Payments::Activities::Charge do
     expect(result[:payment].psp_transaction_id).to eq("pi_stored")
   end
 
+  it "refuses a new attempt past the plan's monthly payment limit but resumes an open one" do
+    open_attempt = charge[:payment]
+    set_free_plan_limits("payment" => 1)
+    create(:payment, customer: customer, status: "succeeded", paid_at: Time.current)
+
+    expect(charge[:payment].id).to eq(open_attempt.id)
+    other = create(:payment_order, external_ref: "e2", amount: 1.00, subject: "s")
+    expect { charge(order: other) }.to raise_error(Payments::Errors::PlanLimitReached)
+    expect(other.payments).to be_empty
+  end
+
   it "reuses an existing created/pending payment for the same order+provider" do
     first  = charge
     second = charge

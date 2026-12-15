@@ -14,14 +14,17 @@ RSpec.describe "Billing catalog commands" do
   end
 
   it "swaps a valid finite free default atomically and refuses to archive it" do
+    finite = Billing::StandardPlans::CATALOG.first.fetch(:limits)
     first = Billing::Catalog::SavePlan.call(plan: Billing::Plan.new,
       params: { code: "free1", name: "Free1", amount_usd: 0, amount_cny: 0, interval: "monthly", trial_days: 0, active: true, is_default: true, position: 0 },
-      limits: { page: 10, entity: 5, member: 1 }).record
+      limits: finite).record
     second = create(:billing_plan, :free)
-    invalid = Billing::Catalog::SavePlan.call(plan: second, params: { is_default: true }, limits: { page: -1, entity: 5, member: 1 })
+    invalid = Billing::Catalog::SavePlan.call(plan: second, params: { is_default: true }, limits: finite.merge("page" => -1))
     expect(invalid.status).to eq(:invalid)
     expect(first.reload.is_default).to be(true)
-    valid = Billing::Catalog::SavePlan.call(plan: second, params: { is_default: true }, limits: { page: 10, entity: 5, member: 1 })
+    missing = Billing::Catalog::SavePlan.call(plan: second, params: { is_default: true }, limits: finite.except("email"))
+    expect(missing.status).to eq(:invalid)
+    valid = Billing::Catalog::SavePlan.call(plan: second, params: { is_default: true }, limits: finite)
     expect(valid.status).to eq(:saved)
     expect(first.reload.is_default).to be(false)
     expect(Billing::Plan.where(is_default: true).count).to eq(1)
