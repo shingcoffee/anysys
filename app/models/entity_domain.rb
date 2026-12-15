@@ -18,4 +18,8 @@ class EntityDomain < ApplicationRecord
   def self.find_by_name(customer_id, name)
     for_customer(customer_id).find_by("LOWER(name) = ?", name.to_s.strip.downcase)
   end
+
+  # The entities placed in this domain, the customer's own and any shared one
+  # placed here.
+  def entities = Entity.where(customer_id: [customer_id, nil], id: memberships.select(:entity_id))
 end

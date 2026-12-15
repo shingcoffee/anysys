@@ -8,6 +8,14 @@ module AiAssistant
 
     ROLES = %w[user assistant].freeze
     STATUSES = %w[complete failed cancelled].freeze
+    # Where a proposal's plan is kept in each state, in precedence order: a
+    # message should carry only one, but metadata is written by several paths.
+    PROPOSAL_KEYS = {
+      applied: "applied_proposal",
+      pending: "pending_confirmation",
+      declined: "declined_proposal",
+      superseded: "superseded_proposal"
+    }.freeze
 
     belongs_to :conversation, class_name: "AiAssistant::Conversation", inverse_of: :messages
     has_many_attached :images
@@ -22,6 +30,8 @@ module AiAssistant
     # "pending_confirmation" does it), and a substring scan would match the
     # consumed message it is stored on.
     scope :with_pending_proposal, -> { where("json_extract(metadata, '$.pending_confirmation') IS NOT NULL") }
+    # +path+ is a dotted metadata key, e.g. "subsystem_build.id".
+    scope :with_metadata, ->(path, value) { where("json_extract(metadata, ?) = ?", "$.#{path}", value) }
 
     validates :customer_id, presence: true
     validates :role, inclusion: { in: ROLES }
@@ -35,5 +45,14 @@ module AiAssistant
 
     def user?      = role == "user"
     def assistant? = role == "assistant"
+
+    # The proposal this message keeps under +state+ (a PROPOSAL_KEYS key), or nil.
+    def proposal(state)
+      value = metadata_json[PROPOSAL_KEYS.fetch(state)]
+      value if value.is_a?(Hash) && value.present?
+    end
+
+    # The highest-precedence state this message carries a proposal in, or nil.
+    def proposal_state = PROPOSAL_KEYS.each_key.find { |state| proposal(state) }
   end
 end

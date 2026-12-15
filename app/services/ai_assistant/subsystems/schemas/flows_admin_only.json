@@ -1,0 +1,220 @@
+{
+  "description": "The business flows of one staff-only sub-system, designed from the requirements before any data model exists: the journeys the organisation's staff walk, the business objects each step works on and the data it saves, in plain words. Entities and pages are built from this afterwards; every page only saves its record.",
+  "properties": {
+    "journeys": {
+      "description": "The business flows, in the order the business runs them. Each is one task a staff member gets done in one sitting, with every page of that sitting as its steps; work that passes to someone else, or waits for something in between, is several journeys linked by the record's status.",
+      "items": {
+        "description": "One business flow staff walk in one sitting."
+      }
+    },
+    "not_covered": {
+      "description": "Parts of the requirements no journey covers, such as calculations, checks, payments or messages, which these pages never do."
+    }
+  },
+  "$defs": {
+    "audience": {
+      "enum": [
+        "admin"
+      ],
+      "description": "Who walks a journey: always the organisation's staff.",
+      "x-enum-descriptions": {
+        "admin": "The organisation's staff, working on every record.",
+        "member": null,
+        "public": null
+      }
+    },
+    "flowObject": {
+      "properties": {
+        "person": {
+          "description": "Whether this object is the people the domain serves (customers, patients, members), whose records staff keep; they never sign in. At most one object."
+        }
+      }
+    },
+    "flowStatus": {
+      "properties": {
+        "states": {
+          "description": "Every state in lifecycle order, named as people say what the record is. Each state after the initial one is offered by some step's status_choices."
+        }
+      }
+    },
+    "flowJourney": {
+      "description": "One business flow: the pages a staff member fills in, in order.",
+      "properties": {
+        "name": {
+          "description": "What staff get done, as a short verb phrase, for example Take an order or Ship an order; unique among journeys, in the admin's language."
+        },
+        "description": {
+          "description": "One sentence on what staff get done in this journey, in the admin's language."
+        },
+        "audience": {
+          "description": "Always admin: the organisation's staff walk every journey."
+        },
+        "start": {
+          "description": "Start from an existing record instead of a new one: the next turn of the work (staff reviewing Requested bookings), or coming back to finish a record left part-way (an order left Open)."
+        },
+        "continues_to": null
+      }
+    },
+    "flowStart": {
+      "properties": {
+        "object": {
+          "description": "Name of the object whose record the journey starts from; must be one of objects."
+        }
+      }
+    },
+    "flowStep": {
+      "description": "One step of a journey: one page and the data staff save on it.",
+      "properties": {
+        "kind": {
+          "x-enum-descriptions": {
+            "update": "Changes the record an earlier step saved or the journey started from, such as a review."
+          }
+        },
+        "label": {
+          "description": "Step title staff see: what they do on this page, for example Booking details, Choose items or Approve or decline; never only the object's name. In the admin's language."
+        },
+        "fields": {
+          "minItems": 1,
+          "description": "The data staff fill in on this page, named as people say it, in page order, for example Booking date. Every step lists at least one, and never repeats a field just to fill the page. A record whose rows an add step collects lists only its own fields: the rows' fields, such as the item and quantity of an order line, go on that add step only. List the status field if and only if status_choices is non-empty. Leave out which record an add step's rows belong to: the build fills that."
+        },
+        "status_choices": {
+          "description": "When the status field is in fields: the states staff may pick here, such as Approved and Declined; picking one is the only way a record's status changes. Only on objects that have a status; each value is one of its states. The status field is listed in fields if and only if this list is non-empty."
+        },
+        "presentation": null,
+        "skip": null,
+        "system_fields": null,
+        "processing": null,
+        "status_to": null,
+        "paid_status": null,
+        "values": null
+      }
+    },
+    "flowSkip": null,
+    "flowPresentation": null,
+    "flowHighlight": null,
+    "flowFieldHint": null,
+    "flowValue": null
+  },
+  "examples": [
+    {
+      "objects": [
+        {
+          "name": "Member",
+          "purpose": "A club member who books venues.",
+          "person": true
+        },
+        {
+          "name": "Venue",
+          "purpose": "A room the club rents out."
+        },
+        {
+          "name": "Booking",
+          "purpose": "One member's request to use a venue on a date.",
+          "status": {
+            "field": "Booking status",
+            "states": [
+              "Requested",
+              "Approved",
+              "Declined"
+            ],
+            "initial": "Requested"
+          }
+        }
+      ],
+      "journeys": [
+        {
+          "key": "add_venue",
+          "name": "Add a venue",
+          "description": "Staff add a room the club rents out.",
+          "audience": "admin",
+          "steps": [
+            {
+              "key": "venue",
+              "kind": "create",
+              "object": "Venue",
+              "label": "Venue details",
+              "fields": [
+                "Venue name",
+                "Daily rate",
+                "Capacity"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "register_member",
+          "name": "Register a member",
+          "description": "Staff register a new club member.",
+          "audience": "admin",
+          "steps": [
+            {
+              "key": "member",
+              "kind": "create",
+              "object": "Member",
+              "label": "Member details",
+              "fields": [
+                "Full name",
+                "Phone"
+              ]
+            }
+          ]
+        },
+        {
+          "key": "record_booking",
+          "name": "Record a booking",
+          "description": "Staff record a member's request for a venue on a date.",
+          "audience": "admin",
+          "steps": [
+            {
+              "key": "booking",
+              "kind": "create",
+              "object": "Booking",
+              "label": "Booking details",
+              "fields": [
+                "Member",
+                "Venue",
+                "Booking date",
+                "Number of guests"
+              ]
+            }
+          ],
+          "finish_message": "Booking recorded."
+        },
+        {
+          "key": "review_booking",
+          "name": "Review a booking",
+          "description": "Staff approve or decline each requested booking.",
+          "audience": "admin",
+          "start": {
+            "object": "Booking",
+            "status_in": [
+              "Requested"
+            ]
+          },
+          "steps": [
+            {
+              "key": "review",
+              "kind": "update",
+              "object": "Booking",
+              "label": "Approve or decline",
+              "edits": "start",
+              "fields": [
+                "Booking status",
+                "Review notes"
+              ],
+              "status_choices": [
+                "Approved",
+                "Declined"
+              ]
+            }
+          ]
+        }
+      ],
+      "not_covered": [
+        "Emailing the member whether the booking was approved",
+        "Taking payment for a booking",
+        "Refusing a booking with more guests than the venue holds"
+      ]
+    }
+  ]
+}

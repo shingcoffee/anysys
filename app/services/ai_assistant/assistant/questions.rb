@@ -27,12 +27,8 @@ module AiAssistant
         end
 
         def sanitize_assumptions(raw)
-          values = case raw
-                   when String then [raw]
-                   when Array then raw
-                   else return []
-                   end
-          unique_clipped(values, MAX_ASSUMPTION_LENGTH, MAX_ASSUMPTIONS)
+          Array.wrap(raw).filter_map { |value| clip(value, MAX_ASSUMPTION_LENGTH).presence }
+               .uniq(&:downcase).first(MAX_ASSUMPTIONS)
         rescue StandardError
           []
         end
@@ -65,22 +61,8 @@ module AiAssistant
         def sanitize_options(raw)
           return [] unless raw.is_a?(Array)
 
-          seen = {}
-          kept = []
-          raw.each do |value|
-            next unless value.is_a?(String)
-
-            text = value.squish
-            next if text.blank? || text.length > MAX_OPTION_LENGTH
-
-            key = text.downcase
-            next if seen[key]
-
-            seen[key] = true
-            kept << text
-            break if kept.size == MAX_OPTIONS
-          end
-          kept
+          raw.grep(String).map(&:squish).reject { |text| text.blank? || text.length > MAX_OPTION_LENGTH }
+             .uniq(&:downcase).first(MAX_OPTIONS)
         end
 
         def normalize_type(type, options)
@@ -106,22 +88,7 @@ module AiAssistant
         end
 
         def multiple_default(default, options)
-          values = case default
-                   when Array then default
-                   when String then [default]
-                   else []
-                   end
-          seen = {}
-          values.each_with_object([]) do |value, kept|
-            match = canonical_option(value, options)
-            next unless match
-
-            key = match.downcase
-            next if seen[key]
-
-            seen[key] = true
-            kept << match
-          end
+          Array.wrap(default).filter_map { |value| canonical_option(value, options) }.uniq(&:downcase)
         end
 
         def canonical_option(value, options)
@@ -131,23 +98,6 @@ module AiAssistant
           return if needle.blank?
 
           options.find { |option| option.casecmp?(needle) }
-        end
-
-        def unique_clipped(values, limit, cap)
-          seen = {}
-          kept = []
-          values.each do |value|
-            text = clip(value, limit)
-            next if text.blank?
-
-            key = text.downcase
-            next if seen[key]
-
-            seen[key] = true
-            kept << text
-            break if kept.size == cap
-          end
-          kept
         end
 
         def clip(value, limit)

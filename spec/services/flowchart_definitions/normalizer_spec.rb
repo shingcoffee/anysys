@@ -20,6 +20,51 @@ RSpec.describe FlowchartDefinitions::Normalizer do
     }
   end
 
+  describe "mapping fields" do
+    def config_of(step)
+      described_class.call(fill(steps: [step])).configuration.dig("elements", 1, "properties", "steps", 0, "config")
+    end
+
+    it "turns a mapping written as an object into key/value rows" do
+      config = config_of("action" => "transition_state", "config" => { "transitions" => { "Requested" => "Available" } })
+
+      expect(config["transitions"]).to eq([{ "key" => "Requested", "value" => "Available" }])
+    end
+
+    it "turns one-pair objects into rows and keeps rows already in shape" do
+      config = config_of("action" => "update_model", "config" => {
+        "modelVariable" => "model",
+        "assignments" => [{ "status" => "Paid" }, { "key" => "paid_on", "value" => "Date.current" }]
+      })
+
+      expect(config["assignments"]).to eq([{ "key" => "status", "value" => "Paid" },
+                                           { "key" => "paid_on", "value" => "Date.current" }])
+    end
+
+    it "wraps a single row written without its array" do
+      config = config_of("action" => "update_model",
+                         "config" => { "modelVariable" => "model", "assignments" => { "key" => "status", "value" => "Paid" } })
+
+      expect(config["assignments"]).to eq([{ "key" => "status", "value" => "Paid" }])
+    end
+
+    it "leaves fields that are not mappings alone" do
+      config = config_of("action" => "query_models", "config" => { "conditions" => { "status" => "active" } })
+
+      expect(config["conditions"]).to eq("status" => "active")
+    end
+
+    it "fixes an element's mapping properties too" do
+      fill = fill(steps: [{ "action" => "save_model", "config" => {} }])
+      fill["elements"][1] = { "id" => "s1", "type" => "subflow", "label" => "Child",
+                              "properties" => { "flowchartId" => 1, "inputVariables" => { "order" => "ctx[:model]" } } }
+
+      properties = described_class.call(fill).configuration.dig("elements", 1, "properties")
+
+      expect(properties["inputVariables"]).to eq([{ "key" => "order", "value" => "ctx[:model]" }])
+    end
+  end
+
   it "keeps Query Models editor config on the process step" do
     result = described_class.call(fill(steps: [
       {

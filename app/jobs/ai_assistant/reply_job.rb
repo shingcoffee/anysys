@@ -9,11 +9,7 @@ module AiAssistant
       return if generation.nil?
 
       Current.customer = generation.customer
-      locale = AiAssistant::Locale.for(
-        user: generation.conversation.user,
-        customer: generation.customer
-      )
-      I18n.with_locale(locale) do
+      AiAssistant::Locale.with(user: generation.conversation.user, customer: generation.customer) do
         AiAssistant::Activities::Reply.call(generation: generation)
       end
     ensure

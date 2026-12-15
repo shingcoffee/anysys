@@ -57,6 +57,15 @@ module AiAssistant
         scope.find_by(id: id)
       end
 
+      # An assistant reply the reply actions (undo, discard, cancel build)
+      # act on, reached only through a thread the caller owns.
+      def owned_reply(id)
+        AiAssistant::Message
+          .where(customer_id: customer.id, role: "assistant")
+          .where(conversation_id: AiAssistant::Conversation.owned_by(customer: customer, user: user).select(:id))
+          .find_by(id: id)
+      end
+
       # An id-less stop means "whatever is running". That is usually the most
       # recently active thread, but not always: a reply still streaming into an
       # older thread would otherwise be left running while a newer, idle thread

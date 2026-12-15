@@ -7,10 +7,6 @@ module AiAssistant
         class EntityExamples < Section
           heads "Worked examples"
           document "entity_examples"
-
-          private
-
-          def body = document
         end
       end
     end

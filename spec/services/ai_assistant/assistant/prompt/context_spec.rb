@@ -138,6 +138,160 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
     end
   end
 
+  describe "scoped to one domain" do
+    subject(:context) { described_class.new(conversation: conversation.reload, mode: :flowchart, domain_id: academics.id) }
+
+    let(:owner) { find_or_create_platform_owner }
+    let(:customer) { owner.customer }
+    let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: owner) }
+    let(:academics) { create(:entity_domain, customer: customer, name: "Academics") }
+    let(:facilities) { create(:entity_domain, customer: customer, name: "Facilities") }
+    let!(:room) { place(create(:entity, :with_name_status_schema, customer: customer, name: "Room"), facilities) }
+    let!(:course) { place(create(:entity, :with_name_status_schema, customer: customer, name: "Course"), academics) }
+    let!(:lesson) do
+      room_choice = { "name" => "Room", "name_slug" => "room", "html_type" => "select",
+                      "config" => { "options_source" => "entity_entries", "entity_id" => room.id.to_s, "label_field" => "name" } }
+      place(create(:entity, customer: customer, name: "Lesson", property_schema: [room_choice].to_json), academics)
+    end
+
+    def place(entity, domain)
+      EntityDomains::Memberships.place!(entity, domain)
+      entity
+    end
+
+    def processing(entity, name)
+      create(:flowchart, customer: customer, name: name).tap do |flowchart|
+        AiAssistant::Assistant::GeneratePage.call(entity: entity, customer: customer).page.update_column(:flowchart_id, flowchart.id)
+      end
+    end
+
+    it "lists only that domain and its entities, never another domain's entity they reference" do
+      scoped = described_class.new(conversation: conversation, mode: :flowchart, catalog_entity_ids: [lesson.id], domain_id: academics.id)
+
+      expect(context.domain_catalog.pluck("name")).to eq(["Academics"])
+      expect(context.entity_catalog.pluck("name")).to eq(%w[Course Lesson])
+      expect(scoped.entity_catalog.pluck("name")).to eq(%w[Lesson])
+    end
+
+    it "lists only the flowcharts the domain's pages process their submissions with" do
+      mine = processing(course, "Course processing")
+      processing(room, "Room processing")
+      create(:flowchart, customer: customer, name: "Loose")
+
+      expect(context.flowchart_catalog.pluck("id")).to eq([mine.id])
+    end
+
+    it "keeps only the mentions of the domain's records" do
+      create(:ai_assistant_message, conversation: conversation, customer: customer, role: "user", body: "Use @Course and @Room")
+
+      expect(context.mentions.map(&:id)).to eq([course.id])
+    end
+
+    it "lists the whole workspace without a domain" do
+      unscoped = described_class.new(conversation: conversation, mode: :flowchart)
+
+      expect(unscoped.domain_catalog.pluck("name")).to contain_exactly("Academics", "Facilities")
+      expect(unscoped.entity_catalog.pluck("name")).to contain_exactly("Course", "Lesson", "Room")
+    end
+  end
+
+  describe "in chat, on the domain the conversation works on" do
+    subject(:chat) { described_class.new(conversation: conversation.reload, mode: :entity) }
+
+    let(:admin) { create(:user, :admin, customer: customer) }
+    let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: admin) }
+    let(:academics) { create(:entity_domain, customer: customer, name: "Academics") }
+    let(:facilities) { create(:entity_domain, customer: customer, name: "Facilities") }
+    let!(:course) { place(create(:entity, :with_name_status_schema, customer: customer, name: "Course"), academics) }
+    let!(:room) { place(create(:entity, :with_name_status_schema, customer: customer, name: "Room"), facilities) }
+
+    def place(entity, domain)
+      EntityDomains::Memberships.place!(entity, domain)
+      entity
+    end
+
+    def say(body) = create(:ai_assistant_message, conversation: conversation, customer: customer, role: "user", body: body)
+    def catalog_text = AiAssistant::Assistant::Prompt::Sections::EntityCatalog.new(chat).render
+
+    it "lists only the entities of a domain the admin names, and every other domain by name" do
+      say("Add a waitlist to academics")
+
+      expect(chat.working_domain).to eq(academics)
+      expect(chat.entity_catalog.pluck("name")).to eq(["Course"])
+      expect(chat.domain_catalog).to contain_exactly(
+        a_hash_including("name" => "Academics", "entities" => [{ "id" => course.id, "name" => "Course" }]),
+        satisfy { |row| row["name"] == "Facilities" && !row.key?("entities") }
+      )
+      expect(catalog_text).to include("works on the Academics domain", "the other domains are listed by name only")
+      expect(catalog_text).not_to include('"Room"')
+    end
+
+    it "prefers the longest domain name the message contains" do
+      bookings = create(:entity_domain, customer: customer, name: "Bookings")
+      venue_bookings = create(:entity_domain, customer: customer, name: "Venue Bookings")
+      say("Build the Venue Bookings sub-system")
+
+      expect(chat.working_domain).to eq(venue_bookings)
+      expect(chat.working_domain).not_to eq(bookings)
+    end
+
+    it "matches a domain name inside text without spaces between words" do
+      chinese = create(:entity_domain, customer: customer, name: "教务")
+      say("为教务系统增加候补名单")
+
+      expect(chat.working_domain).to eq(chinese)
+    end
+
+    it "takes the domain of an entity the admin mentions, and keeps every mentioned entity listed" do
+      say("Link @Room to @Course")
+
+      expect(chat.working_domain).to eq(facilities)
+      expect(chat.entity_catalog.pluck("name")).to contain_exactly("Room", "Course")
+    end
+
+    it "drops a pinned entity of another domain from the focus" do
+      conversation.update!(artifact_kind: "entity", artifact_id: room.id)
+      say("Add a phone field in Academics")
+
+      expect(chat.working_domain).to eq(academics)
+      expect(chat.focused_entity).to be_nil
+    end
+
+    it "falls back to the pinned entity's domain, then to the conversation's latest sub-system build" do
+      say("Add a phone field")
+      AiAssistant::SubsystemBuild.create!(customer_id: customer.id, conversation: conversation, user: admin, status: "finished",
+                                          stage: "report", results: { "domain_id" => academics.id })
+
+      expect(chat.working_domain).to eq(academics)
+
+      conversation.update!(artifact_kind: "entity", artifact_id: room.id)
+      pinned = described_class.new(conversation: conversation.reload, mode: :entity)
+      expect(pinned.working_domain).to eq(facilities)
+      expect(pinned.focused_entity).to eq(room)
+    end
+
+    it "lists the whole workspace when the conversation works on no domain" do
+      say("What can you build for me?")
+
+      expect(chat.working_domain).to be_nil
+      expect(chat.entity_catalog.pluck("name")).to contain_exactly("Course", "Room")
+      expect(chat.domain_catalog).to all(have_key("entities"))
+      expect(catalog_text).not_to include("works on the")
+    end
+  end
+
+  describe "#admin_only_builds?" do
+    it "is true on a free plan" do
+      expect(context.admin_only_builds?).to be(true)
+    end
+
+    it "is false on a paid plan" do
+      create(:billing_subscription, customer: customer)
+
+      expect(context.admin_only_builds?).to be(false)
+    end
+  end
+
   describe "#native_tools?" do
     it "is false when no generation vendor is assigned" do
       expect(context.native_tools?).to eq(false)
@@ -193,11 +347,10 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
       invocation = invocation_for(conversation)
       park!("kind" => "operation", "invocation_id" => invocation.id, "customer_id" => customer.id)
 
-      expect(context.pending_operation_proposal).to eq(
-        "operation" => "update_entity",
-        "input" => invocation.input
-      )
-      expect(context.pending_operation_proposal).to be(context.pending_operation_proposal)
+      proposal = context.pending_operation_proposal
+
+      expect(proposal).to eq("operation" => "update_entity", "input" => invocation.input)
+      expect(context.pending_operation_proposal).to be(proposal)
     end
 
     it "is nil for a flowchart proposal" do

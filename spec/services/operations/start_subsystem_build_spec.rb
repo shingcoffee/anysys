@@ -13,7 +13,10 @@ RSpec.describe Operations::StartSubsystemBuild do
   let(:context) { Operations::Context.new(customer: customer, actor: owner, channel: "assistant", conversation: conversation) }
   let(:input) { venue_brief }
 
-  before { say("Build venue bookings. Email the team at bookings@club.test.") }
+  before do
+    create(:billing_subscription, customer: customer)
+    say("Build venue bookings. Email the team at bookings@club.test.")
+  end
 
   def say(body, in_conversation: conversation)
     create(:ai_assistant_message, conversation: in_conversation, customer: customer, role: "user", body: body)
@@ -30,7 +33,8 @@ RSpec.describe Operations::StartSubsystemBuild do
     expect(outcome.status).to eq("succeeded"), outcome.violations.map(&:as_json).inspect
     build = AiAssistant::SubsystemBuild.for_customer(customer.id).sole
     expect(build).to have_attributes(conversation: conversation, user: owner, status: "running", stage: "domain")
-    expect(build.blueprint.keys).to eq(%w[domain brief])
+    expect(build.blueprint.keys).to eq(%w[domain brief admin_only])
+    expect(build).not_to be_admin_only
     expect(build.blueprint["brief"]).to include(input.except("people")).and include("not_covered" => [])
     expect(build.blueprint["brief"]["people"]).to eq([input["people"].first.merge("sign_in" => "none")])
     expect(build.brief.domain_name).to eq("Venue Bookings")
@@ -94,6 +98,38 @@ RSpec.describe Operations::StartSubsystemBuild do
       .with(customer: customer, plan: AiAssistant::Subsystems::Preflight::Plan.new(logins: true, signup: true))
     expect(outcome.violations.map { |violation| [violation.code, violation.resolution] }).to eq([["subsystem.preflight_blocked", "blocked"]])
     expect(outcome.violations.first.message).to eq(I18n.t("ai_assistant.subsystems.preflight.logins_unavailable"))
+  end
+
+  context "on a free plan" do
+    let(:free) { create(:customer) }
+    let(:free_owner_conversation) { create(:ai_assistant_conversation, customer: free, user: owner) }
+    let(:free_context) { Operations::Context.new(customer: free, actor: owner, channel: "assistant", conversation: free_owner_conversation) }
+
+    before do
+      create(:ai_assistant_message, conversation: free_owner_conversation, customer: free, role: "user",
+                                    body: "Build venue bookings. Email the team at bookings@club.test.")
+    end
+
+    it "records an admin-only build" do
+      outcome = run(ctx: free_context)
+
+      expect(outcome.status).to eq("succeeded"), outcome.violations.map(&:as_json).inspect
+      build = AiAssistant::SubsystemBuild.for_customer(free.id).sole
+      expect(build).to be_admin_only
+      expect(build.brief).to be_admin_only
+    end
+
+    it "lets nobody the build serves sign in, so sign-in never blocks it" do
+      allow(AiAssistant::Subsystems::Preflight).to receive(:call).and_call_original
+      people = [*input["people"], { "name" => "Member", "audience" => "member", "sign_in" => "self_signup" }]
+
+      outcome = run(input.merge("people" => people), ctx: free_context)
+
+      expect(outcome.status).to eq("succeeded"), outcome.violations.map(&:as_json).inspect
+      expect(AiAssistant::Subsystems::Preflight).to have_received(:call)
+        .with(customer: free, plan: AiAssistant::Subsystems::Preflight::Plan.new(logins: false, signup: false))
+      expect(AiAssistant::SubsystemBuild.for_customer(free.id).sole.brief).to have_attributes(sign_in: "none", logins?: false)
+    end
   end
 
   it "starts a build for a tenant admin in their own conversation" do

@@ -7,18 +7,6 @@ RSpec.describe AiAssistant::Subsystems::ModelCall do
     described_class.new(chat: ->(*) { result }, alive: alive).call([])
   end
 
-  describe ".text" do
-    it "returns stripped text from a successful reply" do
-      expect(described_class.text({ outcome: :success, text: "  hello  " })).to eq("hello")
-    end
-
-    it "returns nil when the outcome is not success or the text is blank" do
-      expect(described_class.text({ outcome: :success, text: "  " })).to be_nil
-      expect(described_class.text({ outcome: :unreachable, text: "later" })).to be_nil
-      expect(described_class.text("nope")).to be_nil
-    end
-  end
-
   it "raises Stopped without calling the vendor when the build is no longer alive" do
     called = false
     chat = lambda do |*|

@@ -10,10 +10,24 @@ module AiAssistant
       START = "start"
       RESERVED_KEYS = %w[start record user finish].freeze
       SCHEMA_PATH = Rails.root.join("app/services/ai_assistant/subsystems/schemas/flows.json")
+      # A JSON Merge Patch of flows.json for admin-only builds: the admin
+      # audience only, and none of the step keys that need written processing.
+      ADMIN_ONLY_PATCH_PATH = Rails.root.join("app/services/ai_assistant/subsystems/schemas/flows_admin_only.json")
 
       def self.same?(left, right) = left.to_s.squish.casecmp?(right.to_s.squish)
-      def self.schema = @schema ||= JSON.parse(File.read(SCHEMA_PATH))
-      def self.schemer = @schemer ||= JSONSchemer.schema(schema)
+
+      def self.schema(admin_only: false)
+        @schemas ||= {}
+        @schemas[admin_only] ||= begin
+          base = JSON.parse(File.read(SCHEMA_PATH))
+          admin_only ? EntityDefinitions::Api::MergePatch.apply(base, JSON.parse(File.read(ADMIN_ONLY_PATCH_PATH))) : base
+        end
+      end
+
+      def self.schemer(admin_only: false)
+        @schemers ||= {}
+        @schemers[admin_only] ||= JSONSchemer.schema(schema(admin_only: admin_only))
+      end
 
       # The stored attribute a flows field name stands for: by name, shown
       # label or the slug the name derives.
@@ -25,8 +39,8 @@ module AiAssistant
       end
 
       # JSON Schema errors of +raw+ as plain sentences for the model.
-      def self.schema_errors(raw)
-        schemer.validate(raw).map do |error|
+      def self.schema_errors(raw, admin_only: false)
+        schemer(admin_only: admin_only).validate(raw).map do |error|
           pointer = error["data_pointer"].presence || "/"
           "#{pointer}: #{error['error']}"
         end.first(20)

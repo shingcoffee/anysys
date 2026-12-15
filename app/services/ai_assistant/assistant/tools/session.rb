@@ -73,21 +73,13 @@ module AiAssistant
           when "list_catalog" then list_catalog
           when "generate_page" then guarded_write { generate_page(args["entity_id"]) }
           when "verify_artifact" then verify_artifact(args)
-          else
-            {
-              "ok" => false,
-              "error" => I18n.t("ai_assistant.assistant.tools.unknown", name: name)
-            }
+          else tool_error("unknown", name: name)
           end
         end
 
         def operation_tools
-          Operations.all.filter_map do |operation|
-            next unless operation.is_a?(Class) && operation < Operations::Base
-            next unless operation.available?(operation_context)
-
-            OperationTool.new(session: self, operation: operation)
-          end
+          Operations.all.select { |operation| operation.available?(operation_context) }
+                    .map { |operation| OperationTool.new(session: self, operation: operation) }
         end
 
         def operation?(key)
@@ -96,29 +88,8 @@ module AiAssistant
 
         def dispatch_operation(key, args)
           @progress.start(:entity) if ENTITY_OPERATIONS.include?(key)
-
-          if @pending_proposal && parks?(key)
-            return tool_payload(
-              Operations::Outcome.invalid(
-                operation: key,
-                violations: [
-                  Operations::Violation.new(code: "proposal.already_pending", resolution: "blocked")
-                ]
-              )
-            )
-          end
-
-          if @failures[key] >= MAX_ATTEMPTS
-            return tool_payload(
-              Operations::Outcome.invalid(
-                operation: key,
-                violations: [
-                  Operations::Violation.new(code: "attempts.exhausted", resolution: "blocked")
-                ]
-              ),
-              attempts_remaining: 0
-            )
-          end
+          return blocked(key, "proposal.already_pending") if @pending_proposal && parks?(key)
+          return blocked(key, "attempts.exhausted", attempts_remaining: 0) if @failures[key] >= MAX_ATTEMPTS
 
           outcome = execute_operation(key, args)
           record_operation(outcome)
@@ -127,26 +98,21 @@ module AiAssistant
           @failures[key] += 1
           tool_payload(outcome, attempts_remaining: MAX_ATTEMPTS - @failures[key])
         rescue AiAssistant::Assistant::GenerationWriteGuard::Rejected
-          {
-            "ok" => false,
-            "error" => I18n.t("ai_assistant.assistant.tools.generation_not_current")
-          }
+          tool_error("generation_not_current")
         end
 
         def execute_operation(key, args)
-          Operations::Activities::Execute.call(
-            operation: key,
-            input: args,
-            context: Operations::Context.new(
-              customer: @customer,
-              actor: actor,
-              channel: "assistant",
-              conversation: @conversation,
-              generation: @generation,
-              idempotency_key: idempotency_key(key, args),
-              around_write: around_write
-            )
-          )
+          context = operation_context.to_h.merge(idempotency_key: idempotency_key(key, args), around_write: around_write)
+          Operations::Activities::Execute.call(operation: key, input: args, context: Operations::Context.new(**context))
+        end
+
+        def blocked(key, code, attempts_remaining: nil)
+          violation = Operations::Violation.new(code: code, resolution: "blocked")
+          tool_payload(Operations::Outcome.invalid(operation: key, violations: [violation]), attempts_remaining: attempts_remaining)
+        end
+
+        def tool_error(key, **vars)
+          { "ok" => false, "error" => I18n.t("ai_assistant.assistant.tools.#{key}", **vars) }
         end
 
         def record_operation(outcome)
@@ -196,15 +162,10 @@ module AiAssistant
           @conversation&.user || @viewer
         end
 
-        def guarded_write
-          return yield unless @write_guard
-
-          @write_guard.call { yield }
+        def guarded_write(&)
+          AiAssistant::Assistant::GenerationWriteGuard.wrap(@write_guard, &)
         rescue AiAssistant::Assistant::GenerationWriteGuard::Rejected
-          {
-            "ok" => false,
-            "error" => I18n.t("ai_assistant.assistant.tools.generation_not_current")
-          }
+          tool_error("generation_not_current")
         end
 
         def list_catalog
@@ -213,18 +174,33 @@ module AiAssistant
             "ok" => true,
             "entities" => catalog_entities.map { |entity| mapper.from_entity(entity) },
             "pages" => catalog_pages,
-            "processing" => FlowchartDefinitions::Catalog.for_pages(@customer.id),
+            "processing" => catalog_processing,
             "page_skeletons" => catalog_page_skeletons,
             "domains" => catalog_domains
           }
+        end
+
+        # The entities the prompt lists: the domain the conversation works on
+        # (and any the admin mentioned), or nil for the whole workspace.
+        def catalog_entity_ids
+          return @catalog_entity_ids if defined?(@catalog_entity_ids)
+
+          @catalog_entity_ids = @conversation && AiAssistant::Assistant::Prompt::Context.new(conversation: @conversation, mode: :entity)
+                                                                                        .listed_entity_ids
+        end
+
+        def catalog_page_scope
+          scope = Page.where(customer_id: @customer.id)
+          catalog_entity_ids ? scope.for_entities(catalog_entity_ids) : scope
         end
 
         # The workspace's own launched form pages, named the way
         # set_page_processing takes them. Entity and processing names are
         # labels; the ids identify them.
         def catalog_pages
-          pages = Page.where(customer_id: @customer.id, launched: true).joins(current_version: :content)
-                      .where("#{Page::CONFIG_ENTITY_ID_SQL} IS NOT NULL").includes(:flowchart).order(:action_key).limit(CATALOG_PAGE_LIMIT).to_a
+          pages = catalog_page_scope.where(launched: true).joins(current_version: :content)
+                                    .where("#{Page::CONFIG_ENTITY_ID_SQL} IS NOT NULL").includes(:flowchart).order(:action_key)
+                                    .limit(CATALOG_PAGE_LIMIT).to_a
           Page.preload_entities(pages).select(&:entity).map do |page|
             { "action_key" => page.action_key, "name" => page.name, "audiences" => page.visible_audiences,
               "entity_id" => page.entity.id, "entity" => page.entity.name,
@@ -236,14 +212,7 @@ module AiAssistant
           return [] unless PageSkeleton.table_exists?
 
           PageSkeleton.active.map do |row|
-            {
-              "key" => row.key,
-              "name" => row.name,
-              "category" => row.category,
-              "source_style" => row.source_style,
-              "frame" => row.frame,
-              "description" => row.description
-            }
+            %w[key name category source_style frame description].index_with { |attribute| row.public_send(attribute) }
           end
         end
 
@@ -253,22 +222,25 @@ module AiAssistant
           end
         end
 
+        # The shared processing any page may use, and the workspace's own that
+        # the listed entities' pages use.
+        def catalog_processing
+          rows = FlowchartDefinitions::Catalog.for_pages(@customer.id)
+          return rows unless catalog_entity_ids
+
+          used = catalog_page_scope.where.not(flowchart_id: nil).distinct.pluck(:flowchart_id)
+          rows.select { |row| row["shared"] || used.include?(row["id"]) }
+        end
+
         def catalog_entities
-          Entity.where(customer_id: @customer.id).non_bridge.by_name.includes(current_version: :content)
+          scope = Entity.where(customer_id: @customer.id).non_bridge.by_name.includes(current_version: :content)
+          catalog_entity_ids ? scope.where(id: catalog_entity_ids) : scope
         end
 
         def generate_page(entity_id)
           id = entity_id.is_a?(Integer) ? entity_id : Integer(entity_id.to_s, 10, exception: false)
           entity = id && Entity.find_by(customer_id: @customer.id, id: id)
-          unless entity
-            return {
-              "ok" => false,
-              "error" => I18n.t(
-                "ai_assistant.assistant.tools.entity_not_found",
-                id: entity_id
-              )
-            }
-          end
+          return tool_error("entity_not_found", id: entity_id) unless entity
 
           result = GeneratePage.call(entity: entity, customer: @customer)
           record_effect(result)

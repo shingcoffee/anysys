@@ -32,10 +32,11 @@ module AiAssistant
       end
 
       def call
-        text = complete
+        text = complete(messages)
         return unwritten(I18n.t("ai_assistant.assistant.flowchart_reply_failed")) if text.nil?
 
         extraction = Extraction.parse(text)
+        extraction = reformatted(text) || extraction unless usable?(extraction)
         return failed(I18n.t("ai_assistant.assistant.extraction_invalid")) unless extraction.valid?
         return asking(extraction.questions.presence || reply_question(extraction)) if extraction.intent == Extraction::Intent::CLARIFY
         return failed(extraction.reply.presence || I18n.t("ai_assistant.assistant.extraction_invalid")) unless extraction.persistable?
@@ -66,7 +67,7 @@ module AiAssistant
         message = FlowchartDefinitions::Assistant::Processor.call(
           conversation: @build.conversation, customer: @build.customer, chat: @chat,
           text: document.to_json, screen: method(:screening), replaceable: earlier&.id, write_guard: recording_write,
-          catalog_entity_ids: catalog_entity_ids
+          catalog_entity_ids: catalog_entity_ids, domain_id: domain_id, prompt_messages: messages
         )
         written_id = message.created_id || message.updated_id
         flowchart = written_id && Flowchart.find_by(customer_id: @build.customer_id, id: written_id)
@@ -103,12 +104,28 @@ module AiAssistant
         (extraction.needs_setup + secrets).uniq
       end
 
-      def complete = ModelCall.text(@chat.call(messages))
+      def complete(list) = AiAssistant::Providers.success_text(@chat.call(list))
 
+      # Repairs continue these, so they still see the build request.
       def messages
-        AiAssistant::Assistant::PromptBuilder.call(conversation: @build.conversation, mode: :flowchart,
-                                                   catalog_entity_ids: catalog_entity_ids) +
-          [{ role: "user", content: instruction }]
+        @messages ||= AiAssistant::Assistant::PromptBuilder.call(
+          conversation: @build.conversation, mode: :processing, catalog_entity_ids: catalog_entity_ids, domain_id: domain_id
+        ) + [{ role: "user", content: instruction }]
+      end
+
+      def usable?(extraction)
+        extraction.persistable? || (extraction.valid? && extraction.intent == Extraction::Intent::CLARIFY)
+      end
+
+      # A reply that is not the document (prose, a chat turn, no flowchart)
+      # gets one more chance before it ends the need.
+      def reformatted(text)
+        retry_text = complete(messages + [
+          { role: "assistant", content: text },
+          { role: "user", content: AiAssistant::Assistant::Prompt::Document.read("subsystem_processing_reformat") }
+        ])
+        extraction = retry_text && Extraction.parse(retry_text)
+        extraction if extraction && usable?(extraction)
       end
 
       # The build's entities, not the whole workspace's: every entity the
@@ -117,6 +134,10 @@ module AiAssistant
         built = (@build.results_json["entities"] || {}).values.filter_map { |row| row && row["id"] }
         [@need["entity_id"], *built].compact.uniq
       end
+
+      # Everything else the prompt lists (domains, flowcharts, mentions) stays
+      # within the build's domain too.
+      def domain_id = @build.results_json["domain_id"]
 
       def instruction
         values = Array(@need["values"]).map { |row| "- #{row["label"]}: #{row["value"]}" }

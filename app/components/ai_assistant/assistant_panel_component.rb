@@ -151,7 +151,7 @@ module AiAssistant
 
       @active_proposal_message_id = messages
                                     .reverse_each
-                                    .find { |message| message.metadata_json["pending_confirmation"].is_a?(Hash) }
+                                    .find { |message| message.proposal(:pending) }
                                     &.id
     end
 

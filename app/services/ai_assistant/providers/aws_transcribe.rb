@@ -78,24 +78,21 @@ module AiAssistant
       def transcribe(io:, filename:, content_type:, language: nil) # rubocop:disable Lint/UnusedMethodArgument
         return unavailable unless self.class.configured?(settings)
 
-        bytes = io.respond_to?(:read) ? io.read : io.to_s
-        paced_transcribe(bytes, language)
+        paced_transcribe(read_bytes(io), language)
       rescue StreamFailed => e
-        { outcome: e.payload[:outcome], text: nil, raw: { "error" => e.payload[:message] } }
+        outcome_hash(e.payload[:outcome], { "error" => e.payload[:message] })
       rescue Timeout::Error => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       rescue Aws::Errors::MissingCredentialsError => e
-        { outcome: :configuration_error, text: nil, raw: { "error" => e.message } }
+        failure(:configuration_error, e)
       rescue Aws::Errors::ServiceError => e
         map_aws_error(e)
       rescue Seahorse::Client::Http2ConnectionClosedError => e
-        { outcome: :unreachable, text: nil, raw: http2_closed_raw(e) }
-      rescue Seahorse::Client::NetworkingError, Aws::Errors::NoSuchEndpointError => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
-      rescue Errno::ECONNRESET, Errno::EPIPE => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        outcome_hash(:unreachable, http2_closed_raw(e))
+      rescue Seahorse::Client::NetworkingError, Aws::Errors::NoSuchEndpointError, Errno::ECONNRESET, Errno::EPIPE => e
+        failure(:unreachable, e)
       rescue Errno::ENOENT => e
-        { outcome: :configuration_error, text: nil, raw: { "error" => e.message } }
+        failure(:configuration_error, e)
       end
 
       private
@@ -145,15 +142,9 @@ module AiAssistant
               join_ffmpeg(writer, err_reader)
               err = err_reader.value.to_s
               status = wait_thr.value
-              unless status&.success?
-                return { outcome: :configuration_error, text: nil, raw: { "error" => err.presence || "ffmpeg failed" } }
-              end
+              return ffmpeg_failed(err) unless status&.success?
 
-              if text.blank?
-                { outcome: :empty, text: nil, raw: raw }
-              else
-                { outcome: :success, text: text, raw: raw }
-              end
+              transcript(text, raw)
             ensure
               join_ffmpeg(writer, err_reader)
             end
@@ -167,13 +158,10 @@ module AiAssistant
       end
 
       def ffmpeg_exit(status, stderr)
-        err = stderr.to_s
-        unless status&.success?
-          return { outcome: :configuration_error, text: nil, raw: { "error" => err.presence || "ffmpeg failed" } }
-        end
-
-        { outcome: :empty, text: nil, raw: nil }
+        status&.success? ? outcome_hash(:empty) : ffmpeg_failed(stderr.to_s)
       end
+
+      def ffmpeg_failed(err) = outcome_hash(:configuration_error, { "error" => err.presence || "ffmpeg failed" })
 
       def stream_pcm(pcm_io, language, pace, first_chunk:)
         finals = []
@@ -306,12 +294,7 @@ module AiAssistant
 
       def map_aws_error(error)
         status = error.respond_to?(:context) ? error.context&.http_response&.status_code.to_i : 0
-        raw = { "error" => error.message, "status" => status }
-        if client_error?(error, status)
-          { outcome: :configuration_error, text: nil, raw: raw }
-        else
-          { outcome: :unreachable, text: nil, raw: raw }
-        end
+        outcome_hash(client_error?(error, status) ? :configuration_error : :unreachable, { "error" => error.message, "status" => status })
       end
 
       def client_error?(error, status)

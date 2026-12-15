@@ -139,6 +139,18 @@ module AiAssistant
         replace(conversation, RUNNING_ID, running_html(running))
       end
 
+      # A turn was just queued: lock the composer and show the thinking pill.
+      def broadcast_busy(conversation)
+        broadcast_running(conversation, true)
+        broadcast_status(conversation, I18n.t("ai_assistant.assistant.status.thinking"))
+      end
+
+      # No turn owns the thread any more: unlock the composer and clear the pill.
+      def broadcast_idle(conversation)
+        broadcast_running(conversation, false)
+        broadcast_status(conversation, "")
+      end
+
       def running_html(running)
         helpers.tag.div(
           "",

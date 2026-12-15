@@ -174,6 +174,12 @@ module FlowchartDefinitions
       document.fetch("step_actions").map { |row| row["action"] }
     end
 
+    # Config fields of a step action or element type that take {key, value} rows.
+    def self.mapping_fields(key)
+      row = action(key) || document.fetch("element_types").find { |element| element["type"] == key.to_s }
+      Array(row && row["config_fields"]).filter_map { |field| field["name"] if field["role"] == "mapping" }
+    end
+
     def self.action_index
       @action_index ||= document.fetch("step_actions").index_by { |row| row["action"] }
     end

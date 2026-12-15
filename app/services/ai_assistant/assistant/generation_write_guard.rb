@@ -60,21 +60,20 @@ module AiAssistant
         raise Rejected, authorization.error_code unless authorization.allowed?
       end
 
+      def current? = conversation.current_generation_id == @generation.id
+
       def current_with_status?(required_status)
-        conversation.current_generation_id == @generation.id &&
-          @generation.status == required_status.to_s
+        current? && @generation.status == required_status.to_s
       end
 
+      # A cancelled turn the thread has since moved past is stale: the turn
+      # that replaced it owns the thread now.
       def rejection_state
-        if conversation.current_generation_id != @generation.id &&
-           @generation.status == "cancelled"
-          return :stale
+        case @generation.status
+        when "cancelled" then current? ? :cancelled : :stale
+        when "superseded" then :superseded
+        else :stale
         end
-        return :cancelled if @generation.status == "cancelled"
-        return :superseded if @generation.status == "superseded"
-        return :stale unless conversation.current_generation_id == @generation.id
-
-        :stale
       end
     end
   end

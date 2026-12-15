@@ -5,8 +5,6 @@ module AiAssistant
     # Read-path for the desktop assistant: return this user's conversation
     # in the URL tenant. Never calls a vendor.
     class ListMessages
-      MODULE_KEY = "ai_assistant"
-
       # The desktop client polls this endpoint, so an unbounded history meant
       # every poll serialized the whole conversation. Return the most recent
       # window (oldest-first) — well above PromptBuilder::HISTORY_LIMIT, which
@@ -15,9 +13,7 @@ module AiAssistant
 
       Result = Struct.new(:success?, :messages, :pending_reply, :http_status, :errors, keyword_init: true)
 
-      def self.call(customer:, user:, conversation_id: nil)
-        new(customer: customer, user: user, conversation_id: conversation_id).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(customer:, user:, conversation_id: nil)
         @customer = customer
@@ -26,15 +22,16 @@ module AiAssistant
       end
 
       def call
-        return fail_result(403, [ I18n.t("ai_assistant.errors.module_disabled") ]) unless module_enabled?
+        unless FeatureModules::AiAssistant::Registration.enabled_for?(customer.id)
+          return fail_result(403, [ I18n.t("ai_assistant.errors.module_disabled") ])
+        end
         return fail_result(403, [ I18n.t("ai_assistant.errors.unconfigured") ]) unless AiAssistant::ProviderSettings.configured_for?(:generation)
 
         conversation = resolved_conversation
-        messages = conversation ? recent_messages(conversation) : []
         Result.new(
           success?: true,
-          messages: messages,
-          pending_reply: pending_reply?(conversation, messages),
+          messages: conversation ? recent_messages(conversation) : [],
+          pending_reply: pending_reply?(conversation),
           http_status: 200,
           errors: []
         )
@@ -62,17 +59,13 @@ module AiAssistant
 
       # Only a live generation is pending. A failed handoff or a historical
       # unanswered prompt must not keep a polling client spinning forever.
-      def pending_reply?(conversation, messages)
+      def pending_reply?(conversation)
         return false unless conversation
 
         conversation.generations.where(
           id: conversation.current_generation_id,
           status: AiAssistant::Generation::ACTIVE_STATUSES
         ).exists?
-      end
-
-      def module_enabled?
-        FeatureModules::Module.enabled?(key: MODULE_KEY, customer_id: customer.id)
       end
 
       def fail_result(status, errors)

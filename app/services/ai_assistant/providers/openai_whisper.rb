@@ -64,12 +64,7 @@ module AiAssistant
         parameters[:language] = mapped if mapped
 
         response = client.audio.transcribe(parameters: parameters)
-        text = extract_text(response)
-        if text.blank?
-          { outcome: :empty, text: nil, raw: response }
-        else
-          { outcome: :success, text: text, raw: response }
-        end
+        transcript(extract_text(response), response)
       rescue Faraday::Error => e
         map_faraday(e)
       end
@@ -122,12 +117,8 @@ module AiAssistant
       # tells the user to retry.
       def map_faraday(error)
         status = faraday_status(error)
-        raw = { "error" => error.message, "status" => status }
-        if status != RETRYABLE_CLIENT_STATUS && (400..499).cover?(status)
-          { outcome: :configuration_error, text: nil, raw: raw }
-        else
-          { outcome: :unreachable, text: nil, raw: raw }
-        end
+        client_error = status != RETRYABLE_CLIENT_STATUS && (400..499).cover?(status)
+        outcome_hash(client_error ? :configuration_error : :unreachable, { "error" => error.message, "status" => status })
       end
 
       def faraday_status(error)

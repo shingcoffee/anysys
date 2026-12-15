@@ -53,10 +53,9 @@ module AiAssistant
         token_result = create_token
         return token_result unless token_result[:outcome] == :success
 
-        bytes = io.respond_to?(:read) ? io.read : io.to_s
-        recognize(bytes, filename, content_type, token_result[:text])
+        recognize(read_bytes(io), filename, content_type, token_result[:text])
       rescue OutboundHttp::TransportError => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       end
 
       # Binds this adapter's credential to the shared signer. The algorithm and
@@ -78,16 +77,11 @@ module AiAssistant
 
       def create_token
         res, json = http_post_form(TOKEN_HOST, sign_params(common_params.merge("Action" => "CreateToken")))
-        status = res.status
-        return { outcome: :unreachable, text: nil, raw: json } if status >= 500
-        return { outcome: :configuration_error, text: nil, raw: json } if status >= 400
+        failed = http_failure(res.status, json)
+        return failed if failed
 
         token = json.dig("Token", "Id").to_s
-        if token.blank?
-          { outcome: :configuration_error, text: nil, raw: json }
-        else
-          { outcome: :success, text: token, raw: json }
-        end
+        token.blank? ? outcome_hash(:configuration_error, json) : outcome_hash(:success, json, text: token)
       end
 
       def recognize(bytes, filename, content_type, token)
@@ -119,19 +113,19 @@ module AiAssistant
       end
 
       def map_flash(res, json)
-        status = res.status
-        return { outcome: :unreachable, text: nil, raw: json } if status >= 500
-        return { outcome: :configuration_error, text: nil, raw: json } if status >= 400
+        failed = http_failure(res.status, json)
+        return failed if failed
 
         vendor_status = json["status"].to_i
-        return { outcome: :unreachable, text: nil, raw: json } if vendor_status.zero? || vendor_status >= 50_000_000
-        return { outcome: :configuration_error, text: nil, raw: json } unless vendor_status == SUCCESS_STATUS
+        return outcome_hash(:unreachable, json) if vendor_status.zero? || vendor_status >= 50_000_000
+        return outcome_hash(:configuration_error, json) unless vendor_status == SUCCESS_STATUS
 
-        text = Array(json.dig("flash_result", "sentences")).filter_map { |row| row["text"].to_s.strip }.join
-        if text.blank?
-          { outcome: :empty, text: nil, raw: json }
-        else
-          { outcome: :success, text: text, raw: json }
+        transcript(Array(json.dig("flash_result", "sentences")).filter_map { |row| row["text"].to_s.strip }.join, json)
+      end
+
+      def http_failure(status, json)
+        if status >= 500 then outcome_hash(:unreachable, json)
+        elsif status >= 400 then outcome_hash(:configuration_error, json)
         end
       end
 
@@ -155,7 +149,6 @@ module AiAssistant
       rescue JSON::ParserError
         { "raw" => str.to_s }
       end
-
     end
   end
 end

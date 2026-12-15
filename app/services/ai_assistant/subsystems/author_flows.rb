@@ -3,49 +3,48 @@
 module AiAssistant
   module Subsystems
     # The journey stage of a build: one completion that analyses the brief and
-    # designs the business flows (schemas/flows.json) in business terms, before
-    # any entity exists. The reply is checked against the schema and
-    # FlowCheck, and the problems go back to the model for repair. The model
-    # may ask the admin once; asked again, it is told to decide. Given the
-    # platform owner's reply to earlier flows, it either changes them as asked
-    # or says the reply approves them as they are.
+    # designs every journey of the build's domain at once (schemas/flows.json),
+    # in business terms, before any entity exists. The reply is checked against
+    # the schema, FlowCheck and the domain's entities, and the problems go back
+    # to the model for repair. The model may ask the admin once, only about a
+    # decision it can't make itself; asked again, it is told to decide.
+    # An admin-only build designs staff journeys from its own document and the
+    # schema narrowed for it (Flows.schema(admin_only: true)).
     class AuthorFlows
       Result = Struct.new(:status, :flows, :questions, :errors, keyword_init: true)
       ATTEMPTS = 3
       ENTITY_LIMIT = 40
       NO_MORE_QUESTIONS = "The admin can't be asked again. Decide from the brief and the answers, and list what you assumed under not_covered."
-      APPROVAL = 'If this reply approves your earlier flows as they are and asks for no change (such as "go ahead", ' \
-                 '"build them" or "looks good" in any language), reply with {"approved": true} only. Otherwise change ' \
-                 "the flows as it asks and reply with the whole flows object."
+      ASK_INSTEAD = 'Reply with {"questions": [...]} instead only when a decision that changes the flows is still open and ' \
+                    "you can't decide it sensibly yourself; never ask the admin to confirm or approve the design."
 
       def self.call(...) = new(...).call
 
-      # +feedback+: the platform owner's reply to the +previous+ flows.
-      def initialize(build:, chat:, may_ask: true, feedback: nil, previous: nil)
+      def initialize(build:, chat:, may_ask: true)
         @build = build
         @chat = chat
         @may_ask = may_ask
-        @feedback = feedback
-        @previous = previous
       end
 
       def call
         messages = [{ role: "system", content: system_prompt }, { role: "user", content: instruction }]
-        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS) { |reply| review(reply) }
+        outcome = RepairLoop.call(chat: @chat, messages: messages, attempts: ATTEMPTS,
+                                  reply: "the whole corrected flows object, with every journey of the domain") { |reply| review(reply) }
         outcome.value || failed(outcome.problems)
       end
 
       private
 
       def brief = @build.brief
+      def domain_name = brief.domain_name
+      def admin_only? = @build.admin_only?
 
       # A Result when the reply can be used, otherwise its problems.
       def review(reply)
-        return approved if @feedback.present? && reply["approved"] == true && !reply.key?("journeys")
         return ask(reply["questions"]) if reply.key?("questions") && !reply.key?("journeys")
 
-        problems = Flows.schema_errors(reply)
-        problems = FlowCheck.call(flows: Flows.new(reply), brief: brief) if problems.empty?
+        problems = Flows.schema_errors(reply, admin_only: admin_only?)
+        problems = FlowCheck.call(flows: Flows.new(reply), brief: brief) + foreign_entities(reply) if problems.empty?
         problems.empty? ? Result.new(status: :flows, flows: reply, questions: [], errors: []) : problems
       end
 
@@ -56,28 +55,48 @@ module AiAssistant
         Result.new(status: :questions, questions: questions, errors: [])
       end
 
-      def approved = Result.new(status: :approved, flows: @previous, questions: [], errors: [])
+      # Objects reuse only the domain entities the prompt lists.
+      def foreign_entities(reply)
+        Flows.new(reply).objects.filter_map do |object|
+          id = object["entity_id"]
+          next if id.nil? || existing_entities.key?(id)
+
+          "Object #{object['name']}: entity_id #{id} is not one of the #{domain_name} domain's entities listed; " \
+            "leave entity_id out for a new object."
+        end
+      end
 
       def system_prompt
-        AiAssistant::Assistant::Prompt::Document.fill("subsystem_flows", "{schema}" => JSON.pretty_generate(Flows.schema))
+        AiAssistant::Assistant::Prompt::Document.fill(admin_only? ? "subsystem_flows_admin" : "subsystem_flows",
+                                                      "{schema}" => JSON.pretty_generate(Flows.schema(admin_only: admin_only?)))
       end
 
       def instruction
+        listed = existing_entities.map { |id, name| "- #{id}: #{name}" }.join("\n")
         [
           "## Brief\n```json\n#{JSON.pretty_generate(brief.to_h)}\n```",
           section("Answers the admin gave", AnswerHistory.text(@build)),
-          section("Entities this workspace already has (id: name)", existing_entities.join("\n")),
-          section("Your earlier flows", @previous && "```json\n#{JSON.pretty_generate(@previous)}\n```"),
-          section("The platform owner's reply to your earlier flows", @feedback.presence && "#{@feedback.strip}\n\n#{APPROVAL}"),
-          @may_ask ? nil : NO_MORE_QUESTIONS
+          section("Entities the #{domain_name} domain already has (id: name)", listed),
+          answer
         ].compact.join("\n\n")
+      end
+
+      def answer
+        task = "## Your reply\nDesign every journey of the #{domain_name} domain now, in this one reply: one JSON object " \
+               "with all of its objects and all of its journeys, matching the schema above."
+        "#{task} #{@may_ask ? ASK_INSTEAD : NO_MORE_QUESTIONS}"
       end
 
       def section(title, body) = body.to_s.strip.present? ? "## #{title}\n#{body.to_s.strip}" : nil
 
+      # The flows may run before the build creates the domain; a new domain has
+      # no entities to reuse.
       def existing_entities
-        Entity.where(customer_id: [@build.customer_id, nil]).non_bridge.order(:name, :id).limit(ENTITY_LIMIT)
-              .map { |entity| "- #{entity.id}: #{entity.display_label.presence || entity.name}" }
+        @existing_entities ||= begin
+          domain = EntityDomain.find_by_name(@build.customer_id, domain_name)
+          entities = domain ? domain.entities.non_bridge.order(:name, :id).limit(ENTITY_LIMIT) : Entity.none
+          entities.to_h { |entity| [entity.id, entity.display_label.presence || entity.name] }
+        end
       end
 
       def failed(problems)

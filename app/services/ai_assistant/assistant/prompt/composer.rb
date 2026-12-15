@@ -42,6 +42,12 @@ module AiAssistant
             Sections::EntityCatalog,
             Sections::FlowchartCatalog,
             Sections::Mentions
+          ].freeze,
+          # A build writes processing for one page it already chose, so the
+          # model is shown no chat role, flowchart catalog or mentions.
+          processing: [
+            Sections::ProcessingContract,
+            Sections::ProcessingEntities
           ].freeze
         }.freeze
 

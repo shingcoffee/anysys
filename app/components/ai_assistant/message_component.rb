@@ -138,12 +138,10 @@ module AiAssistant
       helpers.discard_proposal_admin_modules_ai_assistant_message_path(message.customer_id, message)
     end
 
-    # An update the assistant has proposed. Applied outranks a live offer,
-    # which outranks a discarded one, which outranks a retired one — a
-    # message should carry only one of these, but metadata is written by
-    # several paths so the order is pinned.
+    # An update the assistant has proposed, in Message::PROPOSAL_KEYS order.
     def proposal
-      applied_proposal || pending_proposal || declined_proposal || superseded_proposal
+      state = message.proposal_state
+      message.proposal(state) if state
     end
 
     # Applied is a fact about the past. Only a live pending offer can still
@@ -151,9 +149,9 @@ module AiAssistant
     # A discarded or retired offer always renders read-only, even when this
     # component is mounted standalone with the default `true`.
     def proposal_state
-      return :applied if applied_proposal
-      return :pending if pending_proposal && @proposal_active
-      return :declined if declined_proposal
+      return :applied if message.proposal(:applied)
+      return :pending if message.proposal(:pending) && @proposal_active
+      return :declined if message.proposal(:declined)
 
       :superseded
     end
@@ -189,22 +187,6 @@ module AiAssistant
 
     private
 
-    def applied_proposal
-      metadata_hash("applied_proposal")
-    end
-
-    def pending_proposal
-      metadata_hash("pending_confirmation")
-    end
-
-    def declined_proposal
-      metadata_hash("declined_proposal")
-    end
-
-    def superseded_proposal
-      metadata_hash("superseded_proposal")
-    end
-
     def questions_open?
       return false if questions.empty?
       return @questions_active unless @questions_active.nil?
@@ -214,11 +196,6 @@ module AiAssistant
 
     def later_message_exists?
       message.conversation.messages.where("id > ?", message.id).exists?
-    end
-
-    def metadata_hash(key)
-      value = message.metadata_json[key]
-      value if value.is_a?(Hash)
     end
   end
 end

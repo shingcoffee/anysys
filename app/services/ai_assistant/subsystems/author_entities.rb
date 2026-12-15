@@ -54,7 +54,7 @@ module AiAssistant
         @candidates ||= {}
         return @candidates[need.key] if @candidates.key?(need.key)
 
-        @candidates[need.key] = need.entity_id && Entity.where(customer_id: [customer.id, nil]).non_bridge.find_by(id: need.entity_id)
+        @candidates[need.key] = need.entity_id && domain&.entities&.non_bridge&.find_by(id: need.entity_id)
       end
 
       # How references name each object's entity: an existing one by id, a
@@ -148,13 +148,18 @@ module AiAssistant
         Result.new(ok: true, entities: entities, errors: [], problems: [])
       end
 
-      def domain_name = EntityDomain.for_customer(customer.id).find_by(id: @build.results_json["domain_id"])&.name || @build.name
+      # Only the build's domain is searched for entities to reuse.
+      def domain
+        return @domain if defined?(@domain)
+
+        @domain = EntityDomain.for_customer(customer.id).find_by(id: @build.results_json["domain_id"])
+      end
+
+      def domain_name = domain&.name || @build.name
 
       def system_prompt
         definition = Operations.for("create_entity").tool_definition(operation_context)
-        AiAssistant::Assistant::Prompt::Document.fill("subsystem_entities",
-                                                      "{guide}" => AiAssistant::Assistant::Prompt::Document.read("entity_authoring"),
-                                                      "{schema}" => JSON.pretty_generate(definition[:parameters]))
+        AiAssistant::Assistant::Prompt::Document.fill("subsystem_entities", "{schema}" => JSON.generate(definition[:parameters]))
       end
 
       def operation_context
@@ -163,16 +168,30 @@ module AiAssistant
 
       def instruction
         reusable = existing_needs.map do |need|
-          "- #{need.name}: exists as entity #{existing[need.key].id}; reference it with entity_id #{existing[need.key].id}"
+          entity = existing[need.key]
+          labels = label_slugs[need.key]
+          label = labels.any? ? " and label_field one of #{labels.join(', ')}" : ""
+          "- #{need.name}: exists as entity #{entity.id}; reference it with entity_id #{entity.id}#{label}. Don't create it."
         end
         to_create = EntityNeeds.describe(new_needs, person_model: person_model, logins: logins?, handles: handles,
-                                                    person: @needs.find(&:person)&.name)
+                                                    person: @needs.find(&:person)&.name, labels: label_slugs,
+                                                    inherited: person_model ? Coverage.inherited_slugs(customer.id, person_model) : [])
         [
           "Domain: #{domain_name}",
           "## Entities to create (one create_entity item each, carrying the ref shown)\n#{to_create}",
           reusable.any? ? "## Entities that already exist\n#{reusable.join("\n")}" : nil,
-          "## Business rules\n#{rules}"
+          "## Business rules\n#{rules}",
+          "## Your reply\nThe create_entity arguments for every entity under \"Entities to create\", in one JSON object: " \
+          "{\"domain\": #{domain_name.to_json}, \"entities\": [...]}. Run the checks under \"Before you reply, check\" first."
         ].compact.join("\n\n")
+      end
+
+      # The slugs of each reused entity's fields that may label a reference to it.
+      def label_slugs
+        @label_slugs ||= existing.to_h do |key, entity|
+          slugs = Array(entity.property_schema_json).select { |attribute| Entities::ReferenceLabels.labelable?(attribute) }
+          [key, slugs.map { |attribute| attribute["name_slug"].to_s }.compact_blank]
+        end
       end
 
       def rules

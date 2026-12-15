@@ -13,10 +13,15 @@ module AiAssistant
 
         # +catalog_entity_ids+: limits the entity catalog to these entities and
         # the ones they reference; nil lists every entity.
-        def initialize(conversation:, mode:, catalog_entity_ids: nil)
+        # +domain_id+: limits the domains, entities, flowcharts and mentions
+        # listed to that domain's. Without it a chat turn still lists only the
+        # entities of the domain it works on (WorkingDomain), with the other
+        # domains by name; when it works on none, the whole workspace's.
+        def initialize(conversation:, mode:, catalog_entity_ids: nil, domain_id: nil)
           @conversation = conversation
           @mode = mode.to_sym
           @catalog_entity_ids = catalog_entity_ids
+          @domain_id = domain_id
         end
 
         def customer_id
@@ -33,28 +38,42 @@ module AiAssistant
           @entity_catalog ||= @catalog_entity_ids ? scoped_entity_catalog : catalog_entries
         end
 
-        # Customer-owned domains and the non-bridge entities placed in each.
+        # Customer-owned domains and the non-bridge entities placed in each;
+        # while a turn works on one domain, only that domain lists them.
         def domain_catalog
           @domain_catalog ||= begin
-            domains = EntityDomain.for_customer(customer_id).by_name.to_a
-            memberships = EntityDomainMembership.for_customer(customer_id)
-                                                .where(entity_domain_id: domains.map(&:id))
+            domains = EntityDomain.for_customer(customer_id).by_name
+            domains = domains.where(id: @domain_id) if domain_scoped?
+            domains = domains.to_a
+            listed = working_domain ? [working_domain.id] : domains.map(&:id)
+            memberships = EntityDomainMembership.for_customer(customer_id).where(entity_domain_id: listed)
             names_by_id = Entity.where(customer_id: customer_id, id: memberships.map(&:entity_id))
                                 .non_bridge
                                 .pluck(:id, :name)
                                 .to_h
             grouped = memberships.group_by(&:entity_domain_id)
             domains.map do |domain|
-              {
-                "name" => domain.name,
-                "description" => domain.description,
-                "color" => domain.color,
-                "entities" => Array(grouped[domain.id]).filter_map do |row|
-                  names_by_id.key?(row.entity_id) && { "id" => row.entity_id, "name" => names_by_id[row.entity_id] }
-                end
-              }
+              row = { "name" => domain.name, "description" => domain.description, "color" => domain.color }
+              next row unless listed.include?(domain.id)
+
+              row.merge("entities" => Array(grouped[domain.id]).filter_map do |membership|
+                names_by_id.key?(membership.entity_id) && { "id" => membership.entity_id, "name" => names_by_id[membership.entity_id] }
+              end)
             end
           end
+        end
+
+        # The domain this turn works on: the given domain_id's, else in chat
+        # the one the conversation shows (WorkingDomain); nil when none.
+        def working_domain
+          return @working_domain if defined?(@working_domain)
+
+          @working_domain =
+            if domain_scoped?
+              EntityDomain.for_customer(customer_id).find_by(id: @domain_id)
+            elsif mode == :entity
+              WorkingDomain.call(conversation: conversation, mentions: mentions, pinned_entity: pinned_entity)
+            end
         end
 
         def native_tools?
@@ -74,19 +93,32 @@ module AiAssistant
         def flowchart_catalog
           return [] unless flowchart_visible?
 
-          @flowchart_catalog ||= FlowchartDefinitions::Catalog.for_customer(customer_id)
+          @flowchart_catalog ||= begin
+            catalog = FlowchartDefinitions::Catalog.for_customer(customer_id)
+            domain_scoped? ? catalog.select { |row| domain_flowchart_ids.include?(row["id"]) } : catalog
+          end
         end
 
         def flowchart_visible?
           FlowchartVisibility.allowed?(conversation.user)
         end
 
+        # Whether a sub-system build started here makes staff journeys only.
+        def admin_only_builds?
+          return @admin_only_builds if defined?(@admin_only_builds)
+
+          @admin_only_builds = AiAssistant::SubsystemBuild.admin_only_for?(customer)
+        end
+
         def mentions
-          @mentions ||= Mentions.for_message(
-            conversation.messages.where(role: "user").order(:id).last,
-            customer_id: customer_id,
-            viewer: conversation.user
-          )
+          @mentions ||= begin
+            found = Mentions.for_message(
+              conversation.messages.where(role: "user").order(:id).last,
+              customer_id: customer_id,
+              viewer: conversation.user
+            )
+            domain_scoped? ? found.select { |mention| in_domain?(mention) } : found
+          end
         end
 
         # The entity this turn is about, if any.
@@ -98,7 +130,15 @@ module AiAssistant
         def focused_entity
           return @focused_entity if defined?(@focused_entity)
 
-          @focused_entity = mentions.any? ? mentioned_entity : pinned_entity
+          @focused_entity = mentions.any? ? mentioned_entity : listed(pinned_entity)
+        end
+
+        # The entity ids the catalog may list: the working domain's and the
+        # ones the admin mentioned; nil when the whole workspace is listed.
+        def listed_entity_ids
+          return @listed_entity_ids if defined?(@listed_entity_ids)
+
+          @listed_entity_ids = scoped? ? domain_entity_ids | mentions.select { |mention| mention.kind == "entity" }.map(&:id) : nil
         end
 
         def website_enabled?
@@ -145,9 +185,36 @@ module AiAssistant
           entries + catalog_entries(entries.flat_map { |entry| referenced_entity_ids(entry) } - entries.pluck("id"))
         end
 
+        def domain_scoped? = !@domain_id.nil?
+        def scoped? = domain_scoped? || working_domain.present?
+
+        def listed(entity)
+          entity if entity && (listed_entity_ids.nil? || listed_entity_ids.include?(entity.id))
+        end
+
+        def domain_entity_ids
+          @domain_entity_ids ||= EntityDomainMembership.for_customer(customer_id)
+                                                       .where(entity_domain_id: @domain_id || working_domain&.id).pluck(:entity_id)
+        end
+
+        # The flowcharts the domain's pages process their submissions with.
+        def domain_flowchart_ids
+          @domain_flowchart_ids ||= Page.where(customer_id: customer_id).for_entities(domain_entity_ids)
+                                        .where.not(flowchart_id: nil).distinct.pluck(:flowchart_id)
+        end
+
+        def in_domain?(mention)
+          case mention.kind
+          when "entity" then domain_entity_ids.include?(mention.id)
+          when "flowchart" then domain_flowchart_ids.include?(mention.id)
+          else false
+          end
+        end
+
         def catalog_entries(ids = nil)
           scope = Entity.where(customer_id: customer_id).non_bridge
           scope = scope.where(id: ids) unless ids.nil?
+          scope = scope.where(id: listed_entity_ids) unless listed_entity_ids.nil?
           mapper = EntityDefinitions::Api::Mapper.new(customer: customer)
           scope.by_name.includes(current_version: :content).map { |entity| mapper.from_entity(entity) }
         end
@@ -182,8 +249,8 @@ module AiAssistant
 
         def find_pending_operation_proposal
           message = conversation.messages.where(role: "assistant").with_pending_proposal.order(id: :desc).first
-          proposal = message&.metadata_json&.[]("pending_confirmation")
-          return unless proposal.is_a?(Hash) && proposal["kind"].to_s == "operation"
+          proposal = message&.proposal(:pending)
+          return unless proposal && proposal["kind"].to_s == "operation"
 
           invocation = OperationInvocation.find_by(
             id: proposal["invocation_id"],

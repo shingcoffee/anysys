@@ -10,6 +10,8 @@ module AiAssistant
     class ChooseSkeleton
       ATTEMPTS = 2
       BRIEF = %w[domain summary people scenarios].freeze
+      ANSWER = "## Your reply\nChoose exactly one key from the Page skeletons list above, copied exactly as written, " \
+               "and reply with this JSON object only: {\"page_skeleton\": \"<key>\"}"
 
       def self.call(...) = new(...).call
 
@@ -35,13 +37,14 @@ module AiAssistant
         key = reply["page_skeleton"].to_s.strip
         return key if choices.any? { |row| row.key == key }
 
-        ["#{key.presence || 'page_skeleton'} is not one of the listed keys."]
+        ["#{key.presence || 'page_skeleton'} is not one of the listed keys. Choose one key from the Page skeletons list, copied exactly."]
       end
 
       def instruction
         [
           "## Brief\n```json\n#{JSON.pretty_generate(@build.brief.to_h.slice(*BRIEF))}\n```",
-          "## Page skeletons (key | category | name: what it suits)\n#{choices.map { |row| line(row) }.join("\n")}"
+          "## Page skeletons (key | category | name: what it suits)\n#{choices.map { |row| line(row) }.join("\n")}",
+          ANSWER
         ].join("\n\n")
       end
 

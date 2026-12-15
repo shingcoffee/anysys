@@ -11,11 +11,6 @@ module AiAssistant
       Rejected = Class.new(StandardError)
       TRANSIENT = %i[unreachable empty].freeze
 
-      def self.text(result)
-        text = result.is_a?(Hash) ? result[:text].to_s.strip : ""
-        text if result.is_a?(Hash) && result[:outcome] == :success && text.present?
-      end
-
       # +chat+: callable(messages, **options) -> { outcome:, text: }.
       # +alive+: callable returning false once the build is no longer running.
       def initialize(chat:, alive: -> { true })
@@ -29,7 +24,7 @@ module AiAssistant
         result = @chat.call(messages, **options)
         outcome = result.is_a?(Hash) ? result[:outcome] : nil
         raise Rejected, outcome.to_s if outcome == :configuration_error
-        raise Unavailable, outcome.to_s if TRANSIENT.include?(outcome) || (outcome == :success && self.class.text(result).nil?)
+        raise Unavailable, outcome.to_s if TRANSIENT.include?(outcome) || (outcome == :success && AiAssistant::Providers.success_text(result).nil?)
 
         result
       end

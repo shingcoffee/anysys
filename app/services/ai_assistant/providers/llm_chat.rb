@@ -37,7 +37,7 @@ module AiAssistant
                                              request_timeout: HEALTH_TIMEOUT)
         return result unless %i[success empty].include?(result[:outcome])
 
-        { outcome: :success, text: nil, raw: result[:raw], models: listed_models }
+        outcome_hash(:success, result[:raw], models: listed_models)
       end
 
       private

@@ -71,7 +71,7 @@ module FlowchartDefinitions
       element = element.deep_stringify_keys.except(*ELEMENT_IDENTITY_KEYS)
       properties = element["properties"].is_a?(Hash) ? element["properties"].deep_stringify_keys : {}
       properties = properties.merge(element.except(*ELEMENT_LAYOUT_KEYS))
-      properties = UiConfigSchema.defaults_for(element["type"].to_s).merge(properties)
+      properties = mapping_rows(UiConfigSchema.defaults_for(element["type"].to_s).merge(properties), element["type"])
       steps = element["steps"] || properties["steps"]
       properties["steps"] = Array(steps).map { |step| normalize_step(step) } if element["type"].to_s == "process" || steps.present?
 
@@ -100,10 +100,28 @@ module FlowchartDefinitions
       config = step["config"].is_a?(Hash) ? step["config"].deep_stringify_keys : {}
       {
         "action" => action,
-        "config" => UiConfigSchema.defaults_for(action).merge(config),
+        "config" => mapping_rows(UiConfigSchema.defaults_for(action).merge(config), action),
         "selectionLabels" => labels
       }
     end
+
+    # The generators take a mapping only as {key, value} rows; models often
+    # write it as an object ({"Open": "Closed"}) or as one-pair objects.
+    def mapping_rows(config, key)
+      Palette.mapping_fields(key).each_with_object(config) do |name, rows|
+        rows[name] = rows_for(rows[name]) if rows.key?(name)
+      end
+    end
+
+    def rows_for(value)
+      case value
+      when Hash then row?(value) ? [value] : value.map { |key, item| { "key" => key.to_s, "value" => item } }
+      when Array then value.map { |item| item.is_a?(Hash) && item.size == 1 && !row?(item) ? rows_for(item).first : item }
+      else value
+      end
+    end
+
+    def row?(hash) = hash.key?("key") || hash.key?("value")
 
     def default_element_label(type)
       key = "flowchart_elements.#{type}.defaultLabel"

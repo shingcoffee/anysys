@@ -15,10 +15,7 @@ module Admin
         dashboard_menu_item :assistant
 
         def index
-          result = ::AiAssistant::Activities::ListConversations.call(
-            customer: current_customer,
-            user: current_user
-          )
+          result = ::AiAssistant::Activities::ListConversations.call(**owner)
           return render_failure(result) unless result.success?
 
           render json: {
@@ -28,10 +25,7 @@ module Admin
         end
 
         def create
-          result = ::AiAssistant::Activities::StartConversation.call(
-            customer: current_customer,
-            user: current_user
-          )
+          result = ::AiAssistant::Activities::StartConversation.call(**owner)
           return render_failure(result) unless result.success?
 
           render json: { conversation: serialize(result.conversation) }, status: :created
@@ -39,10 +33,7 @@ module Admin
 
         def update
           result = ::AiAssistant::Activities::RenameConversation.call(
-            customer: current_customer,
-            user: current_user,
-            conversation_id: params[:id],
-            title: conversation_params[:title]
+            **owner, conversation_id: params[:id], title: conversation_params[:title]
           )
           return render_failure(result) unless result.success?
 
@@ -51,10 +42,7 @@ module Admin
 
         def archive
           result = ::AiAssistant::Activities::ArchiveConversation.call(
-            customer: current_customer,
-            user: current_user,
-            conversation_id: params[:id],
-            archived: conversation_params.fetch(:archived, true)
+            **owner, conversation_id: params[:id], archived: conversation_params.fetch(:archived, true)
           )
           return render_failure(result) unless result.success?
 
@@ -62,11 +50,7 @@ module Admin
         end
 
         def destroy
-          result = ::AiAssistant::Activities::DeleteConversation.call(
-            customer: current_customer,
-            user: current_user,
-            conversation_id: params[:id]
-          )
+          result = ::AiAssistant::Activities::DeleteConversation.call(**owner, conversation_id: params[:id])
           return render_failure(result) unless result.success?
 
           render json: { conversation_id: result.conversation.id }, status: :ok
@@ -74,10 +58,11 @@ module Admin
 
         private
 
+        def owner = { customer: current_customer, user: current_user }
+
         def conversation_params
           @conversation_params ||= params.permit(:title, :archived)
         end
-
 
         # The sidebar highlights the thread the workspace would open, which is
         # the most recently active unarchived one. Read without instantiating a
@@ -86,7 +71,7 @@ module Admin
           return @current_conversation_id if defined?(@current_conversation_id)
 
           @current_conversation_id = ::AiAssistant::Conversation
-                                     .owned_by(customer: current_customer, user: current_user)
+                                     .owned_by(**owner)
                                      .active.recent_first.pick(:id)
         end
 

@@ -147,6 +147,11 @@ class Page < ApplicationRecord
     return none if entity_id.blank?
     joins(current_version: :content).where("CAST(#{CONFIG_ENTITY_ID_SQL} AS TEXT) = ?", entity_id.to_s)
   }
+  scope :for_entities, ->(entity_ids) {
+    ids = Array(entity_ids).compact_blank.map(&:to_s)
+    return none if ids.empty?
+    joins(current_version: :content).where("CAST(#{CONFIG_ENTITY_ID_SQL} AS TEXT) IN (?)", ids)
+  }
   # Pages whose head declares a locked input taking a record of this entity.
   scope :with_input_for_entity, ->(entity_id) {
     joins(current_version: :content).where(

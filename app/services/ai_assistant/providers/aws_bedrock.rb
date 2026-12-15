@@ -68,24 +68,19 @@ module AiAssistant
 
         bytes, format = audio_payload(io, filename, content_type)
         response = runtime_client.converse(converse_params(bytes, format, language))
-        text = extract_text(response)
-        if text.blank?
-          { outcome: :empty, text: nil, raw: raw_of(response) }
-        else
-          { outcome: :success, text: text, raw: raw_of(response) }
-        end
+        transcript(extract_text(response), raw_of(response))
       rescue TranscodeFailed => e
-        { outcome: :configuration_error, text: nil, raw: { "error" => e.message } }
+        failure(:configuration_error, e)
       rescue Timeout::Error => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       rescue Aws::Errors::MissingCredentialsError => e
-        { outcome: :configuration_error, text: nil, raw: { "error" => e.message } }
+        failure(:configuration_error, e)
       rescue Aws::BedrockRuntime::Errors::ServiceError, Aws::Errors::ServiceError => e
         map_aws_error(e)
       rescue Seahorse::Client::NetworkingError, Aws::Errors::NoSuchEndpointError => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       rescue Errno::ENOENT => e
-        { outcome: :configuration_error, text: nil, raw: { "error" => e.message } }
+        failure(:configuration_error, e)
       end
 
       # Nova Lite/Pro v1 reject Converse `audio` blocks (Sonic / Nova 2 Omni
@@ -96,15 +91,15 @@ module AiAssistant
         return unavailable unless self.class.configured?(settings)
 
         response = runtime_client.converse(health_converse_params)
-        { outcome: :success, text: nil, raw: raw_of(response), models: listed_models }
+        outcome_hash(:success, raw_of(response), models: listed_models)
       rescue Timeout::Error => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       rescue Aws::Errors::MissingCredentialsError => e
-        { outcome: :configuration_error, text: nil, raw: { "error" => e.message } }
+        failure(:configuration_error, e)
       rescue Aws::BedrockRuntime::Errors::ServiceError, Aws::Errors::ServiceError => e
         map_aws_error(e)
       rescue Seahorse::Client::NetworkingError, Aws::Errors::NoSuchEndpointError => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       end
 
       private
@@ -126,7 +121,7 @@ module AiAssistant
       end
 
       def audio_payload(io, filename, content_type)
-        bytes = io.respond_to?(:read) ? io.read : io.to_s
+        bytes = read_bytes(io)
         format = SpeechToText::AudioFormats.vendor_format(
           :bedrock, filename: filename, content_type: content_type
         )
@@ -218,12 +213,7 @@ module AiAssistant
 
       def map_aws_error(error)
         status = error.respond_to?(:context) ? error.context&.http_response&.status_code.to_i : 0
-        raw = { "error" => error.message, "status" => status }
-        if client_error?(error, status)
-          { outcome: :configuration_error, text: nil, raw: raw }
-        else
-          { outcome: :unreachable, text: nil, raw: raw }
-        end
+        outcome_hash(client_error?(error, status) ? :configuration_error : :unreachable, { "error" => error.message, "status" => status })
       end
 
       def client_error?(error, status)

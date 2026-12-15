@@ -339,48 +339,26 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       status["options"]["values"].pop
       expect(coverage(input)).to eq(["Booking: give Booking status the options Declined."])
     end
-  end
 
-  describe AiAssistant::Subsystems::Review do
-    it "approves the Build answer in any locale or a skipped card, and takes anything else as the change" do
-      %i[en zh-CN].each do |locale|
-        I18n.with_locale(locale) do
-          body = "#{I18n.t('ai_assistant.subsystems.review.question')}\n#{I18n.t('ai_assistant.subsystems.review.approve')}"
-          expect(described_class.approved?(body)).to be(true)
-        end
-      end
-      expect(described_class.approved?(I18n.t("ai_assistant.assistant.questions.skip_reply"))).to be(true)
+    it "wants a field naming another object to reference it" do
+      input = venue_entities.deep_dup
+      input["entities"].second["attributes"][0] = { "name" => "Venue", "html_type" => "text" }
 
-      typed = "#{I18n.t('ai_assistant.subsystems.review.question')}\nAdd a cancel step.\nAnd a reminder."
-      expect(described_class.approved?(typed)).to be(false)
-      expect(described_class.feedback(typed)).to eq("Add a cancel step.\nAnd a reminder.")
+      expect(needs.find { |need| need.name == "Booking" }.references).to eq(["Venue"])
+      expect(coverage(input)).to eq(["Booking: make Venue a reference to Venue (html_type select, options source entity_entries)."])
     end
 
-    it "summarises the journeys, where they start and the statuses" do
-      summary = described_class.summary(AiAssistant::Subsystems::Flows.new(venue_flows), name: "Venue Bookings")
+    it "wants only the default option on a status no step changes" do
+      flows = venue_flows.tap { |raw| raw["journeys"].pop }
+      needs = AiAssistant::Subsystems::EntityNeeds.call(flows: AiAssistant::Subsystems::Flows.new(flows), brief: brief)
+      input = venue_entities.deep_dup
+      input["entities"].second["attributes"].last.delete("lifecycle")
+      run = -> { described_class.call(needs: needs, definitions: definitions(input), customer_id: customer.id, logins: false, handles: handles) }
 
-      expect(summary).to include(
-        "**Review a booking** (#{I18n.t('ai_assistant.subsystems.review.audiences.admin')})",
-        I18n.t("ai_assistant.subsystems.review.starts", record: "Booking", states: "Requested"),
-        "2. #{I18n.t('ai_assistant.subsystems.review.steps.add', label: 'Guests', record: 'Guest', fields: 'Guest name')}",
-        "- #{I18n.t('ai_assistant.subsystems.review.status', record: 'Booking', states: 'Requested, Approved, Declined')}"
-      )
-    end
+      expect(run.call).to eq([])
 
-    it "shows what each step does to the status, and a confirmation without fields" do
-      %i[en zh-CN].each do |locale|
-        I18n.with_locale(locale) do
-          summary = described_class.summary(AiAssistant::Subsystems::Flows.new(AiAssistant::Subsystems::Flows.schema["examples"].first), name: "Club")
-          t = ->(key, **vars) { I18n.t("ai_assistant.subsystems.review.#{key}", **vars) }
-          review = t.call("steps.update", label: "Approve or decline", record: "Booking",
-                                          fields: ["Booking status", "Review notes"].join(t.call("separator")))
-          picks = t.call("moves.picks", states: ["Approved", "Declined"].join(t.call("separator")))
-          pay = t.call("steps_confirm", label: "Review and pay", record: "Booking")
-
-          expect(summary).to include("1. #{t.call('with_move', step: review, move: picks)}",
-                                     "1. #{t.call('with_move', step: pay, move: t.call('moves.paid', state: 'Paid'))}")
-        end
-      end
+      input["entities"].second["attributes"].last["options"]["values"].first.delete("default")
+      expect(run.call).to eq(["Booking: make Requested the only default option of Booking status."])
     end
   end
 end

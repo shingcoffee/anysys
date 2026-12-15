@@ -12,9 +12,7 @@ module AiAssistant
         alias_method :conversation, :record
       end
 
-      def self.call(customer:, user:)
-        new(customer: customer, user: user).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(customer:, user:)
         @customer = customer

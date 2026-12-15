@@ -60,18 +60,12 @@ module AiAssistant
           )
         end
         AiAssistant::Stream.broadcast_message(message) if message
-        publish_idle if pointer_cleared
+        AiAssistant::Stream.broadcast_idle(conversation) if pointer_cleared
       rescue StandardError => e
         Rails.logger.error("#{LOG_TAG} failure publication failed generation=#{generation.id}: #{e.class}: #{e.message}")
         # The transaction above rolls back together if the message could not
         # be stored. Reconciliation can recover that durable active row.
         raise unless generation.reload.status == "failed"
-      end
-
-      def publish_idle
-        conversation = generation.conversation
-        AiAssistant::Stream.broadcast_running(conversation, false)
-        AiAssistant::Stream.broadcast_status(conversation, "")
       end
     end
   end

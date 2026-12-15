@@ -366,12 +366,12 @@ RSpec.describe AiAssistant::Assistant::PromptBuilder do
           "Confirm the pipeline.",
           "(You asked these questions; the admin's next message answers them: #{questions_json})",
           "(Assumptions you stated: #{assumptions_json})",
-          described_class::PENDING_NOTE
+          described_class::PROPOSAL_NOTES[:pending]
         ].join("\n\n")
       )
-      expect(turn(messages, "Applied.")[:content]).to eq("Applied.\n\n#{described_class::APPLIED_NOTE}")
-      expect(turn(messages, "Discarded.")[:content]).to eq("Discarded.\n\n#{described_class::DECLINED_NOTE}")
-      expect(turn(messages, "Replaced.")[:content]).to eq("Replaced.\n\n#{described_class::SUPERSEDED_NOTE}")
+      expect(turn(messages, "Applied.")[:content]).to eq("Applied.\n\n#{described_class::PROPOSAL_NOTES[:applied]}")
+      expect(turn(messages, "Discarded.")[:content]).to eq("Discarded.\n\n#{described_class::PROPOSAL_NOTES[:declined]}")
+      expect(turn(messages, "Replaced.")[:content]).to eq("Replaced.\n\n#{described_class::PROPOSAL_NOTES[:superseded]}")
       expect(turn(messages, "typed yes")[:content]).to eq("typed yes")
     end
 

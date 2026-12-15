@@ -28,7 +28,7 @@ module AiAssistant
         messages = @messages
         problems = []
         @attempts.times do
-          text = ModelCall.text(@chat.call(messages))
+          text = AiAssistant::Providers.success_text(@chat.call(messages))
           return Outcome.new(nil, [NO_REPLY]) if text.nil?
 
           reply = AiAssistant::Assistant::JsonDocument.parse(text)

@@ -71,21 +71,42 @@ RSpec.describe AiAssistant::Subsystems::AuthorProcessing do
     expect(other.reload.name).to eq("Unrelated")
   end
 
-  it "rewrites the processing an earlier build wrote for the same step by its id, not a flowchart sharing its name" do
-    earlier_build = build_for
-    written = author(earlier_build).flowchart
-    earlier_build.update!(status: "finished", stage: "report", results: {
-      "needs" => [need], "processing" => { name => { "status" => "created", "flowchart_id" => written.id } }
+  def write_earlier(domain)
+    earlier = build_for
+    written = author(earlier).flowchart
+    earlier.update!(status: "finished", stage: "report", results: {
+      "domain_id" => domain.id, "needs" => [need], "processing" => { name => { "status" => "created", "flowchart_id" => written.id } }
     })
+    written
+  end
+
+  it "rewrites the processing an earlier build wrote for the same step by its id, not a flowchart sharing its name" do
+    domain = create(:entity_domain, customer: customer)
+    written = write_earlier(domain)
     twin = create(:flowchart, customer: customer, name: name)
     twin_configuration = twin.reload.configuration
 
-    result = author(build_for, text: reply(flowchart_id: twin.id))
+    result = author(build_for(results: { "domain_id" => domain.id }), text: reply(flowchart_id: twin.id))
 
     expect(result.status).to eq(:created)
     expect(result.flowchart).to eq(written)
     expect(named.pluck(:id)).to contain_exactly(written.id, twin.id)
     expect(twin.reload.configuration).to eq(twin_configuration)
+  end
+
+  it "never rewrites, or shows the model, processing another domain's build wrote for a step with the same keys" do
+    written = write_earlier(create(:entity_domain, customer: customer, name: "Elsewhere"))
+    prompts = []
+    chat = lambda do |messages, **|
+      prompts << messages.last[:content]
+      { outcome: :success, text: reply, raw: {} }
+    end
+
+    result = described_class.call(build: build_for(results: { "domain_id" => create(:entity_domain, customer: customer).id }),
+                                  need: need, page: page, chat: chat)
+
+    expect(result.flowchart).not_to eq(written)
+    expect(prompts.first).not_to include(%("id":#{written.id}))
   end
 
   it "rewrites the flowchart an interrupted run of this need recorded" do
@@ -125,6 +146,75 @@ RSpec.describe AiAssistant::Subsystems::AuthorProcessing do
     expect(prompts.size).to eq(2)
     expect(prompts).to all(include("Booking venue"))
     expect(prompts).to all(satisfy { |prompt| !prompt.include?("Unrelated warehouse") })
+  end
+
+  def scripted(replies, calls)
+    lambda do |messages, **|
+      calls << messages
+      { outcome: :success, text: replies.shift, raw: {} }
+    end
+  end
+
+  it "asks in the form processing mode, ending with the build request" do
+    calls = []
+
+    described_class.call(build: build_for, need: need, page: page, chat: scripted([reply], calls))
+
+    expect(calls.first.first[:content]).to start_with("## Form processing output contract")
+    expect(calls.first.first[:content]).not_to include("## Role")
+    expect(calls.first.last).to include(role: "user", content: a_string_including("Build request from the sub-system build"))
+  end
+
+  it "repairs from the build request, not from the conversation alone" do
+    invalid = JSON.parse(reply).tap { |doc| doc["flowchart"]["elements"][2]["steps"] = [{ "action" => "not_a_real_action" }] }.to_json
+    calls = []
+
+    result = described_class.call(build: build_for, need: need, page: page, chat: scripted([invalid, reply], calls))
+
+    expect(result.status).to eq(:created)
+    repair = calls.last
+    expect(repair[-3][:content]).to include("Build request from the sub-system build", need["purpose"])
+    expect(repair[-1][:content]).to include(AiAssistant::Assistant::Prompt::Document.read("flowchart_repair"))
+  end
+
+  describe "a first reply that is not the document" do
+    [
+      ["prose", "I will now write the processing for this page."],
+      ["a chat turn", { intent: "chat", reply: "", flowchart: nil }.to_json],
+      ["no flowchart", { intent: "apply_flowchart", reply: "Done.", flowchart: nil }.to_json]
+    ].each do |kind, first|
+      it "asks once more when it is #{kind}" do
+        calls = []
+
+        result = described_class.call(build: build_for, need: need, page: page, chat: scripted([first, reply], calls))
+
+        expect(result.status).to eq(:created)
+        expect(calls.size).to eq(2)
+        expect(calls.last[-2]).to eq(role: "assistant", content: first)
+        expect(calls.last[-1][:content]).to eq(AiAssistant::Assistant::Prompt::Document.read("subsystem_processing_reformat"))
+      end
+    end
+
+    it "fails the need when the second reply is not the document either" do
+      calls = []
+
+      result = described_class.call(build: build_for, need: need, page: page, chat: scripted(["Not JSON.", "Still not."], calls))
+
+      expect(result.status).to eq(:failed)
+      expect(result.errors).to eq([I18n.t("ai_assistant.assistant.extraction_invalid")])
+      expect(calls.size).to eq(2)
+      expect(named).to be_empty
+    end
+
+    it "takes questions without asking again" do
+      calls = []
+      clarify = { intent: "clarify", reply: "Which address?", questions: [{ prompt: "Which address?", type: "text" }] }.to_json
+
+      result = described_class.call(build: build_for, need: need, page: page, chat: scripted([clarify], calls))
+
+      expect(result.status).to eq(:questions)
+      expect(calls.size).to eq(1)
+    end
   end
 
   it "holds the write lock it is given around the write" do

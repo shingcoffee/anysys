@@ -15,18 +15,11 @@ module AiAssistant
     class ReconcileGenerations
       LOG_TAG = "[ai_assistant.reconcile_generations]"
 
-      def self.call
-        new.call
-      end
+      def self.call = new.call
 
       def call
         AiAssistant::Generation.stalled.find_each do |generation|
-          I18n.with_locale(
-            AiAssistant::Locale.for(
-              user: generation.conversation.user,
-              customer: generation.customer
-            )
-          ) { reconcile(generation) }
+          AiAssistant::Locale.with(user: generation.conversation.user, customer: generation.customer) { reconcile(generation) }
         rescue StandardError => e
           Rails.logger.warn("#{LOG_TAG} reconcile failed generation=#{generation.id}: #{e.class}: #{e.message}")
         end
@@ -79,8 +72,7 @@ module AiAssistant
       # recovers without a reload.
       def publish_idle(conversation)
         AiAssistant::Stream.broadcast_draft_close(conversation)
-        AiAssistant::Stream.broadcast_running(conversation, false)
-        AiAssistant::Stream.broadcast_status(conversation, "")
+        AiAssistant::Stream.broadcast_idle(conversation)
       end
     end
   end

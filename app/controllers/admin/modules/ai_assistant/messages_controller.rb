@@ -10,83 +10,51 @@ module Admin
 
         # Feeds the composer's `@` menu with what this tenant owns.
         def mentions
-          result = ::AiAssistant::Activities::ListMentions.call(
-            customer: current_customer,
-            viewer: current_user
-          )
+          result = ::AiAssistant::Activities::ListMentions.call(customer: current_customer, viewer: current_user)
+          return render_failure(result) unless result.success?
 
-          if result.success?
-            render json: { mentions: result.mentions.map(&:as_json) }, status: :ok
-          else
-            render json: { errors: result.errors }, status: result.http_status
-          end
+          render json: { mentions: result.mentions.map(&:as_json) }, status: :ok
         end
 
         def stop
-          result = ::AiAssistant::Activities::CancelReply.call(
-            customer: current_customer,
-            user: current_user,
-            conversation_id: message_params[:conversation_id]
-          )
+          result = ::AiAssistant::Activities::CancelReply.call(**owner, conversation_id: message_params[:conversation_id])
           render json: {}, status: result.http_status
         end
 
         def regenerate
-          result = ::AiAssistant::Activities::RegenerateLast.call(
-            customer: current_customer,
-            user: current_user,
-            conversation_id: message_params[:conversation_id]
-          )
-          if result.success?
-            render json: { message_id: result.message.id }, status: :accepted
-          else
-            render json: { errors: result.errors }, status: result.http_status
-          end
+          result = ::AiAssistant::Activities::RegenerateLast.call(**owner, conversation_id: message_params[:conversation_id])
+          return render_failure(result) unless result.success?
+
+          render json: { message_id: result.message.id }, status: :accepted
         end
 
         # A Turbo form post from the reply's Undo button; the reply is redrawn
         # in place, carrying the refusal when the undo could not run.
         def undo
-          result = ::AiAssistant::Activities::UndoWebsiteReply.call(
-            customer: current_customer,
-            user: current_user,
-            message_id: params[:id]
-          )
-          return head(result.http_status) unless result.message
-
-          component = ::AiAssistant::MessageComponent.new(message: result.message, undo_errors: result.errors)
-          render turbo_stream: turbo_stream.replace(helpers.dom_id(result.message), component), status: result.http_status
+          result = ::AiAssistant::Activities::UndoWebsiteReply.call(**owner, message_id: params[:id])
+          replace_reply(result, undo_errors: result.errors)
         end
 
         # Discard retires a parked proposal in place; no turn is spent.
         def discard_proposal
-          result = ::AiAssistant::Activities::DiscardProposal.call(
-            customer: current_customer,
-            user: current_user,
-            message_id: params[:id]
-          )
-          return head(result.http_status) unless result.message
-
-          render turbo_stream: turbo_stream.replace(
-            helpers.dom_id(result.message),
-            ::AiAssistant::MessageComponent.new(message: result.message)
-          ), status: result.http_status
+          replace_reply(::AiAssistant::Activities::DiscardProposal.call(**owner, message_id: params[:id]))
         end
 
         # Cancel stops the conversation's sub-system build; the reply is
         # redrawn with the build's new state.
         def cancel_build
-          result = ::AiAssistant::Activities::CancelSubsystemBuild.call(
-            customer: current_customer,
-            user: current_user,
-            message_id: params[:id]
-          )
+          replace_reply(::AiAssistant::Activities::CancelSubsystemBuild.call(**owner, message_id: params[:id]))
+        end
+
+        private
+
+        def owner = { customer: current_customer, user: current_user }
+
+        def replace_reply(result, **options)
           return head(result.http_status) unless result.message
 
-          render turbo_stream: turbo_stream.replace(
-            helpers.dom_id(result.message),
-            ::AiAssistant::MessageComponent.new(message: result.message)
-          ), status: result.http_status
+          component = ::AiAssistant::MessageComponent.new(message: result.message, **options)
+          render turbo_stream: turbo_stream.replace(helpers.dom_id(result.message), component), status: result.http_status
         end
       end
     end

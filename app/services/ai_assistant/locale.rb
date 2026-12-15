@@ -6,13 +6,12 @@ module AiAssistant
   # transcription.
   class Locale
     def self.for(user:, customer:)
-      [ user&.locale, customer&.locale ].each do |value|
-        next if value.blank?
+      available = I18n.available_locales.index_by(&:to_s)
+      [ user&.locale, customer&.locale ].filter_map { |value| available[value.to_s] }.first || I18n.default_locale
+    end
 
-        match = I18n.available_locales.find { |locale| locale.to_s == value.to_s }
-        return match.to_sym if match
-      end
-      I18n.default_locale
+    def self.with(user:, customer:, &)
+      I18n.with_locale(self.for(user: user, customer: customer), &)
     end
   end
 end

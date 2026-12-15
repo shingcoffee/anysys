@@ -415,7 +415,7 @@ RSpec.describe "Operations API assistant confirmation" do
     history = history_text_for(vendor[:messages].first)
     expect(prompt).to include("Proposal waiting for approval")
     expect(prompt).to include("Notes")
-    expect(history).to include(AiAssistant::Assistant::PromptBuilder::PENDING_NOTE)
+    expect(history).to include(AiAssistant::Assistant::PromptBuilder::PROPOSAL_NOTES[:pending])
   end
 
   it "omits the pending-proposal heading after a typed decline" do
@@ -430,6 +430,6 @@ RSpec.describe "Operations API assistant confirmation" do
     later_prompt = system_prompt_for(vendor[:messages].first)
     later_history = history_text_for(vendor[:messages].first)
     expect(later_prompt).not_to include("Proposal waiting for approval")
-    expect(later_history).to include(AiAssistant::Assistant::PromptBuilder::DECLINED_NOTE)
+    expect(later_history).to include(AiAssistant::Assistant::PromptBuilder::PROPOSAL_NOTES[:declined])
   end
 end

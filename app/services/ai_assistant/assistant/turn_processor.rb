@@ -36,24 +36,11 @@ module AiAssistant
         keyword_init: true
       )
 
+      def self.call(...) = new(...).call
+
       # +snapshot_at+: when the prompt showed the model this tenant's data; see
       # Websites::Assistant::Processor.
-      def self.call(text: nil, proposal: nil, conversation:, customer:, chat:, tool_session: nil,
-                    write_guard: nil, progress: nil, snapshot_at: nil)
-        new(
-          text: text,
-          proposal: proposal,
-          conversation: conversation,
-          customer: customer,
-          chat: chat,
-          tool_session: tool_session,
-          write_guard: write_guard,
-          progress: progress,
-          snapshot_at: snapshot_at
-        ).call
-      end
-
-      def initialize(text:, proposal:, conversation:, customer:, chat:, tool_session:, write_guard:,
+      def initialize(conversation:, customer:, chat:, text: nil, proposal: nil, tool_session: nil, write_guard: nil,
                      progress: nil, snapshot_at: nil)
         @text = text
         @proposal = proposal
@@ -83,11 +70,7 @@ module AiAssistant
         )
         unless loop_result.outcome == :success
           @progress.fail!
-          return result(
-            I18n.t("ai_assistant.assistant.reply_failed"),
-            "failed",
-            entity_result: nil
-          )
+          return reply_failed
         end
         return run_website(loop_result.text) if Websites::Assistant::Extraction.website_document?(loop_result.text)
 
@@ -121,8 +104,7 @@ module AiAssistant
         applied = entity_write_succeeded?
         proposal = @tool_session.pending_proposal
         entity_turn(
-          entity_body(envelope.reply, applied: applied, created: writes[:created], updated: writes[:updated],
-                                      bridges: writes[:bridges], proposal: proposal),
+          entity_body(envelope.reply, applied: applied, proposal: proposal, **writes.slice(:created, :updated, :bridges)),
           intent: envelope.intent,
           applied: applied,
           **writes,
@@ -171,14 +153,14 @@ module AiAssistant
       end
 
       def entity_body(reply, applied:, created:, updated:, bridges:, proposal:)
-        notes = []
-        if applied
-          notes << t("apply_created", names: created.join(", ")) if created.any?
-          notes << t("apply_updated", names: updated.join(", ")) if updated.any?
-          notes << t("apply_bridges", names: bridges.join(", ")) if bridges.any?
-        end
+        notes = applied ? applied_notes(created: created, updated: updated, bridges: bridges) : []
         notes << t("update_needs_confirmation") if proposal
         Markdown.compose(reply, notes)
+      end
+
+      def applied_notes(created: [], updated: [], bridges: [])
+        { "apply_created" => created, "apply_updated" => updated, "apply_bridges" => bridges }
+          .filter_map { |key, names| t(key, names: names.join(", ")) if names.any? }
       end
 
       # A website document never carries entities, so it skips the entity and
@@ -267,12 +249,9 @@ module AiAssistant
 
       def apply_proposal
         case @proposal.fetch("kind")
-        when "operation"
-          apply_operation_proposal
-        when "flowchart"
-          apply_flowchart_proposal
-        else
-          raise ArgumentError, "unsupported proposal kind"
+        when "operation" then apply_operation_proposal
+        when "flowchart" then apply_flowchart_proposal
+        else raise ArgumentError, "unsupported proposal kind"
         end
       end
 
@@ -309,13 +288,11 @@ module AiAssistant
             return result(turn.body, "complete", entity_result: turn, confirmation_applied: true)
           end
 
-          updated = named_rows(outcome.data&.fetch("updated", nil))
-          bridges = Array(outcome.data&.fetch("bridges", nil))
-          notes = []
-          notes << t("apply_updated", names: updated.join(", ")) if updated.any?
-          notes << t("apply_bridges", names: bridges.join(", ")) if bridges.any?
-          turn = entity_turn(Markdown.compose(nil, notes), applied: true, updated: updated,
-                                                           updated_ids: row_ids(outcome.data&.fetch("updated", nil)), bridges: bridges)
+          data = outcome.data || {}
+          updated = named_rows(data["updated"])
+          bridges = Array(data["bridges"])
+          turn = entity_turn(Markdown.compose(nil, applied_notes(updated: updated, bridges: bridges)),
+                             applied: true, updated: updated, updated_ids: row_ids(data["updated"]), bridges: bridges)
           result(turn.body, "complete", entity_result: turn, confirmation_applied: true)
         when "conflict"
           turn = entity_turn(t(entity ? "proposal_stale" : "operation_stale"))
@@ -331,13 +308,7 @@ module AiAssistant
       end
 
       def apply_flowchart_proposal
-        unless flowchart_visible?
-          return result(
-            I18n.t("ai_assistant.assistant.reply_failed"),
-            "failed",
-            entity_result: nil
-          )
-        end
+        return reply_failed unless flowchart_visible?
 
         @progress.start(:flowchart)
         flowchart_result = FlowchartDefinitions::Assistant::Processor.call(
@@ -385,6 +356,8 @@ module AiAssistant
       def t(key, **options)
         I18n.t("ai_assistant.assistant.#{key}", **options)
       end
+
+      def reply_failed = result(t("reply_failed"), "failed", entity_result: nil)
 
       def result(body, status, entity_result:, flowchart_result: nil, website_result: nil,
                  pending_confirmation: nil, confirmation_applied: false)

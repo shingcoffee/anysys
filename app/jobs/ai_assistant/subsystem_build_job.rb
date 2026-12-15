@@ -20,8 +20,7 @@ module AiAssistant
       return self.class.set(wait: GENERATION_WAIT).perform_later(build.id) if turn_in_progress?(build.conversation)
 
       Current.customer = build.customer
-      locale = AiAssistant::Locale.for(user: build.user, customer: build.customer)
-      I18n.with_locale(locale) { AiAssistant::Subsystems::Build.call(build: build) }
+      AiAssistant::Locale.with(user: build.user, customer: build.customer) { AiAssistant::Subsystems::Build.call(build: build) }
     ensure
       Current.reset
     end

@@ -14,18 +14,18 @@ module AiAssistant
       # The reply's own text still says what it built.
       UNDONE_NOTE = "(The admin has since undone this reply's website changes; the website catalog shows the " \
                     "pages as they are now.)"
-      APPLIED_NOTE = "(The admin approved this proposal and it was applied.)"
-      PENDING_NOTE = "(This proposal is waiting for the admin's approval. Nothing from it is saved yet.)"
-      DECLINED_NOTE = "(The admin discarded this proposal. Nothing from it was saved.)"
-      SUPERSEDED_NOTE = "(This proposal was replaced or could no longer apply. Nothing from it was saved.)"
+      PROPOSAL_NOTES = {
+        applied: "(The admin approved this proposal and it was applied.)",
+        pending: "(This proposal is waiting for the admin's approval. Nothing from it is saved yet.)",
+        declined: "(The admin discarded this proposal. Nothing from it was saved.)",
+        superseded: "(This proposal was replaced or could no longer apply. Nothing from it was saved.)"
+      }.freeze
       MODES = Prompt::Composer::MODES
 
-      def self.call(conversation:, mode:, catalog_entity_ids: nil)
-        new(conversation: conversation, mode: mode, catalog_entity_ids: catalog_entity_ids).call
-      end
+      def self.call(...) = new(...).call
 
-      def initialize(conversation:, mode:, catalog_entity_ids: nil)
-        @context = Prompt::Context.new(conversation: conversation, mode: mode, catalog_entity_ids: catalog_entity_ids)
+      def initialize(conversation:, mode:, catalog_entity_ids: nil, domain_id: nil)
+        @context = Prompt::Context.new(conversation: conversation, mode: mode, catalog_entity_ids: catalog_entity_ids, domain_id: domain_id)
       end
 
       def call
@@ -82,21 +82,8 @@ module AiAssistant
         notes << "(You asked these questions; the admin's next message answers them: #{JSON.generate(questions)})" if questions.any?
         assumptions = Questions.sanitize_assumptions(metadata["assumptions"])
         notes << "(Assumptions you stated: #{JSON.generate(assumptions)})" if assumptions.any?
-        note = proposal_state_note(metadata)
-        notes << note if note
+        notes << PROPOSAL_NOTES[message.proposal_state] if message.proposal_state
         notes
-      end
-
-      def proposal_state_note(metadata)
-        if metadata["applied_proposal"].present?
-          APPLIED_NOTE
-        elsif metadata["pending_confirmation"].present?
-          PENDING_NOTE
-        elsif metadata["declined_proposal"].present?
-          DECLINED_NOTE
-        elsif metadata["superseded_proposal"].present?
-          SUPERSEDED_NOTE
-        end
       end
 
       def image_attachments(message)

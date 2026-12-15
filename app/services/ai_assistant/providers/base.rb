@@ -82,9 +82,18 @@ module AiAssistant
         unavailable
       end
 
-      def unavailable
-        { outcome: :configuration_error, text: nil, raw: nil }
+      def outcome_hash(outcome, raw = nil, text: nil, **extra)
+        { outcome: outcome, text: text, raw: raw, **extra }
       end
+
+      def unavailable = outcome_hash(:configuration_error)
+
+      def failure(outcome, error) = outcome_hash(outcome, { "error" => error.message })
+
+      # :success with +text+, or :empty when there is none.
+      def transcript(text, raw) = text.present? ? outcome_hash(:success, raw, text: text) : outcome_hash(:empty, raw)
+
+      def read_bytes(io) = io.respond_to?(:read) ? io.read : io.to_s
 
       def chat_model(default = nil)
         settings.config_value(:chat_model).presence || default

@@ -6,10 +6,8 @@ module AiAssistant
     # - domain: reuses the brief's business area, or creates it with the page
     #   skeleton that best fits the brief (ChooseSkeleton), designing the
     #   flows meanwhile;
-    # - journeys: the model designs the business flows from the brief
-    #   (AuthorFlows), and may ask the admin once;
-    # - review: the platform owner approves the flows, or says what to
-    #   change, before anything is built (tenant admins skip it);
+    # - journeys: the model designs every journey of the domain in one reply
+    #   (AuthorFlows), and asks the admin once only when it can't decide;
     # - entities: the model designs the entities the flows need
     #   (AuthorEntities);
     # - pages: every journey's pages and draft journey (AssembleJourney);
@@ -17,6 +15,10 @@ module AiAssistant
     #   steps at once, and sets its page to use it;
     # - launch / report: launches what is ready and reports in the
     #   conversation.
+    # An admin-only build (a free-plan workspace's, SubsystemBuild#admin_only?)
+    # designs staff journeys whose pages only save their record: it picks no
+    # skeleton and writes no processing, so every page keeps the shared
+    # processing it was created with.
     # Results are saved after every item, so a resumed or re-run build skips
     # what is done. It pauses with questions when it needs the admin and stops
     # as soon as the build is cancelled.
@@ -85,7 +87,7 @@ module AiAssistant
       def create_domain
         skeleton = nil
         load_shared_records
-        Fanout.call(%i[skeleton flows], threads: 2) do |task|
+        Fanout.call(@build.admin_only? ? %i[flows] : %i[skeleton flows], threads: 2) do |task|
           if task == :skeleton
             skeleton = ChooseSkeleton.call(build: @build, chat: chat(ChooseSkeleton::ATTEMPTS))
           else
@@ -128,44 +130,6 @@ module AiAssistant
 
       def design_flows = AuthorFlows.call(build: @build, chat: chat(AuthorFlows::ATTEMPTS), may_ask: @results["flows_asked"] != true)
 
-      def run_review
-        review = @results["review"] ||= {}
-        return if review["status"] == "approved" || !Review.required?(@build)
-        return ask_review(review) unless review["status"] == "asked"
-
-        reply = AnswerHistory.replies(@build, 1).last&.last
-        return ask_review(review) unless reply && Array(@build.answers).size > review["answers"].to_i
-
-        if Review.approved?(reply.body)
-          review.replace("status" => "approved")
-          nil
-        elsif Review.feedback(reply.body).casecmp?(Review.t("change"))
-          ask_review(review)
-        else
-          revise(review, Review.feedback(reply.body))
-        end
-      end
-
-      # A typed reply that approves the flows as they are goes ahead; any other
-      # redesigns them and asks again.
-      def revise(review, feedback)
-        result = AuthorFlows.call(build: @build, chat: chat(AuthorFlows::ATTEMPTS), may_ask: false, feedback: feedback, previous: @results["flows"])
-        case result.status
-        when :approved
-          review.replace("status" => "approved")
-          nil
-        when :flows
-          @results["flows"] = result.flows
-          ask_review(review)
-        else stop!("flows_failed", errors: owner_view? ? result.errors : [])
-        end
-      end
-
-      def ask_review(review)
-        review.replace("status" => "asked", "answers" => Array(@build.answers).size)
-        pause!([Review.question], intro: Review.summary(flows, name: @build.name))
-      end
-
       def run_entities
         return if @results["entities"].is_a?(Hash)
 
@@ -180,7 +144,8 @@ module AiAssistant
       end
 
       def preflight
-        known = Entity.where(customer_id: [customer.id, nil]).non_bridge.where(id: flows.objects.filter_map { |object| object["entity_id"] }).pluck(:id)
+        reused = flows.objects.filter_map { |object| object["entity_id"] }
+        known = domain ? domain.entities.non_bridge.where(id: reused).pluck(:id) : []
         fresh = flows.objects.count { |object| !known.include?(object["entity_id"]) }
         Preflight.call(customer: customer,
                        plan: Preflight::Plan.new(entities: fresh, pages: flows.page_count, logins: brief.logins?, signup: brief.signup?))
@@ -192,7 +157,7 @@ module AiAssistant
 
           return :halt unless recorded { journeys[journey["key"]] = assemble(journey) }
         end
-        @results["needs"] ||= ProcessingBrief.needs(flows: flows, brief: brief, entities: @results["entities"])
+        @results["needs"] ||= @build.admin_only? ? [] : ProcessingBrief.needs(flows: flows, brief: brief, entities: @results["entities"])
         nil
       end
 
@@ -259,16 +224,7 @@ module AiAssistant
         nil
       end
 
-      def run_report
-        message = nil
-        @build.transaction do
-          next unless finish!("finished")
-
-          message = post(Report.new(build: @build, results: @results).body)
-        end
-        after_post(message) if message
-        :halt
-      end
+      def run_report = conclude!("finished", Report.new(build: @build, results: @results).body)
 
       def customer = @build.customer
       def conversation = @build.conversation
@@ -284,11 +240,8 @@ module AiAssistant
       end
 
       def allowed?
-        user = @build.user
-        return false unless user&.active?
-        return false unless user.platform_owner? || (user.admin? && user.customer_id == customer.id)
-
-        FeatureModules::Module.enabled?(key: AiAssistant::Activities::Preflight::MODULE_KEY, customer_id: customer.id) &&
+        AiAssistant::Assistant::ExecutionPolicy.authorized_user?(@build.user, customer.id) &&
+          FeatureModules::AiAssistant::Registration.enabled_for?(customer.id) &&
           AiAssistant::ProviderSettings.active_for(:generation).present?
       end
 
@@ -436,34 +389,29 @@ module AiAssistant
         @build.clear_attribute_changes(attributes.keys)
       end
 
-      def pause!(questions, intro: nil)
+      def pause!(questions)
         questions = AiAssistant::Assistant::Questions.sanitize(questions)
-        message = nil
-        @build.transaction do
-          next unless finish!("waiting_for_answers", questions: questions)
-
-          body = AiAssistant::Assistant::Markdown.paragraphs(intro, I18n.t("ai_assistant.subsystems.build.questions_intro", name: @build.name))
-          message = post(body, "questions" => questions)
-        end
-        after_post(message) if message
-        :halt
+        conclude!("waiting_for_answers", I18n.t("ai_assistant.subsystems.build.questions_intro", name: @build.name),
+                  questions: questions, metadata: { "questions" => questions })
       end
 
       def stop!(reason, errors: [])
         @results["error"] = reason
         @results["errors"] = errors if errors.any?
+        conclude!("failed", AiAssistant::Assistant::Markdown.paragraphs(I18n.t("ai_assistant.subsystems.build.#{reason}", name: @build.name),
+                                                                        errors.map { |error| "- #{error}" }.join("\n")))
+      end
+
+      # Ends the run with +status+ and posts +body+ in the same transaction, so
+      # a build cancelled in the meantime posts nothing.
+      def conclude!(status, body, questions: [], metadata: {})
         message = nil
         @build.transaction do
-          next unless finish!("failed")
-
-          message = post(AiAssistant::Assistant::Markdown.paragraphs(I18n.t("ai_assistant.subsystems.build.#{reason}", name: @build.name),
-                                                                     errors.map { |error| "- #{error}" }.join("\n")))
+          message = Messages.post(@build, body, metadata) if finish!(status, questions: questions)
         end
         after_post(message) if message
         :halt
       end
-
-      def post(body, metadata = {}) = Messages.post(@build, body, metadata)
 
       # Earlier build messages show the build's state and a Cancel button, so
       # they are re-rendered once it changes.

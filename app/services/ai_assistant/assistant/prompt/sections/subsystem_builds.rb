@@ -10,7 +10,7 @@ module AiAssistant
 
           private
 
-          def body = document
+          def body = context.admin_only_builds? ? Document.read("subsystem_builds_admin") : document
         end
       end
     end

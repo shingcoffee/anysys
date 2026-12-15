@@ -56,10 +56,9 @@ module AiAssistant
         return mapped.merge(http_status: res.status) unless mapped[:outcome] == :success
 
         items = Array(mapped[:raw].is_a?(Hash) ? mapped[:raw]["items"] : nil)
-        models = items.filter_map { |item| model_entry(item) }
-        { outcome: :success, text: nil, raw: mapped[:raw], models: models }
+        outcome_hash(:success, mapped[:raw], models: items.filter_map { |item| model_entry(item) })
       rescue OutboundHttp::TransportError, Faraday::Error => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       end
 
       private
@@ -72,7 +71,7 @@ module AiAssistant
 
         poll_run(created[:text], created[:run_id])
       rescue OutboundHttp::TransportError, Faraday::Error => e
-        { outcome: :unreachable, text: nil, raw: { "error" => e.message } }
+        failure(:unreachable, e)
       end
 
       def create_agent(messages, model)
@@ -91,9 +90,9 @@ module AiAssistant
         payload = mapped[:raw].is_a?(Hash) ? mapped[:raw] : {}
         agent_id = payload.dig("agent", "id").to_s
         run_id = payload.dig("run", "id").to_s
-        return { outcome: :unreachable, text: nil, raw: payload } if agent_id.blank? || run_id.blank?
+        return outcome_hash(:unreachable, payload) if agent_id.blank? || run_id.blank?
 
-        { outcome: :success, text: agent_id, run_id: run_id, raw: payload }
+        outcome_hash(:success, payload, text: agent_id, run_id: run_id)
       end
 
       def poll_run(agent_id, run_id)
@@ -107,12 +106,11 @@ module AiAssistant
           payload = mapped[:raw]
           status = payload.is_a?(Hash) ? (payload["status"] || payload[:status]).to_s : ""
           if RUN_TERMINAL_STATUSES.include?(status)
-            return { outcome: :unreachable, text: nil, raw: payload } unless status == "FINISHED"
+            return outcome_hash(:unreachable, payload) unless status == "FINISHED"
 
-            text = payload["result"].to_s.strip
-            return { outcome: text.present? ? :success : :empty, text: text.presence, raw: payload }
+            return transcript(payload["result"].to_s.strip, payload)
           end
-          return { outcome: :unreachable, text: nil, raw: payload } if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+          return outcome_hash(:unreachable, payload) if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
 
           poll_wait
         end
@@ -177,13 +175,12 @@ module AiAssistant
 
       def map_status(status, raw)
         code = status.to_i
-        if (200..299).cover?(code)
-          { outcome: :success, text: nil, raw: raw }
-        elsif code != RETRYABLE_CLIENT_STATUS && (400..499).cover?(code)
-          { outcome: :configuration_error, text: nil, raw: raw }
-        else
-          { outcome: :unreachable, text: nil, raw: raw }
-        end
+        outcome =
+          if (200..299).cover?(code) then :success
+          elsif code != RETRYABLE_CLIENT_STATUS && (400..499).cover?(code) then :configuration_error
+          else :unreachable
+          end
+        outcome_hash(outcome, raw)
       end
 
       def parse_json(body)

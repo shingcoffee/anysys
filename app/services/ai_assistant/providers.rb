@@ -12,5 +12,12 @@ module AiAssistant
   #   AiAssistant::Providers.default_key
   module Providers
     extend PluginRegistry.build(label: "AI Assistant provider", dir: "app/services/ai_assistant/providers")
+
+    # The stripped reply of a successful chat result, or nil.
+    def self.success_text(result)
+      return unless result.is_a?(Hash) && result[:outcome] == :success
+
+      result[:text].to_s.strip.presence
+    end
   end
 end

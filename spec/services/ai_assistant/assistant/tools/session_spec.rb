@@ -80,6 +80,29 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     expect(pages.first["processing_id"]).to be_a(Integer)
   end
 
+  it "lists only the entities, pages and processing of the domain the conversation works on" do
+    facilities = create(:entity_domain, customer: customer, name: "Facilities")
+    course = create(:entity, :with_name_status_schema, customer: customer, name: "Course")
+    room = create(:entity, :with_name_status_schema, customer: customer, name: "Room")
+    EntityDomains::Memberships.place!(course, domain)
+    EntityDomains::Memberships.place!(room, facilities)
+    pages = [course, room].to_h do |entity|
+      page = create(:page, customer: customer, entity: entity, action_key: "#{entity.name.downcase}_add", launched: true)
+      flowchart = create(:flowchart, customer: customer, name: "#{entity.name} processing")
+      page.update_column(:flowchart_id, flowchart.id)
+      [entity.name, flowchart]
+    end
+    shared = Flowcharts::DefaultPageFlowchart.fetch
+    create(:ai_assistant_message, conversation: conversation, customer: customer, role: "user", body: "Add a waitlist to Academics")
+
+    result = session.call("list_catalog")
+
+    expect(result["entities"].pluck("name")).to eq(["Course"])
+    expect(result["pages"].pluck("action_key")).to eq(["course_add"])
+    expect(result["processing"].pluck("id")).to contain_exactly(pages["Course"].id, shared.id)
+    expect(result["domains"].pluck("name")).to contain_exactly("Academics", "Facilities")
+  end
+
   it "generates a page for the entity whose id it is given when another has the same name" do
     create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     chosen = create(:entity, :with_name_status_schema, customer: customer, name: "Student")

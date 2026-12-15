@@ -2,7 +2,10 @@
 
 module Billing
   module Entitlements
-    State = Struct.new(:source, :plan_snapshot, :expires_at, :limits, :reason, keyword_init: true)
+    State = Struct.new(:source, :plan_snapshot, :expires_at, :limits, :reason, keyword_init: true) do
+      # The free fallback, or a subscription to a plan that costs nothing.
+      def free? = source == :free || (source != :platform && plan_snapshot["amount_cents"] == 0)
+    end
     module_function
 
     def for(customer:, at: Time.current)

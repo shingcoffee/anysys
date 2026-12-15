@@ -7,10 +7,6 @@ module AiAssistant
         class Clarifying < Section
           heads "Asking questions and stating assumptions"
           document "clarifying"
-
-          private
-
-          def body = document
         end
       end
     end

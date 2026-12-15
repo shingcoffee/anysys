@@ -15,8 +15,6 @@ module AiAssistant
     #   ::Result         — a Preflight::Result subclass (add a domain alias for
     #                      #record, e.g. `alias_method :clip, :record`)
     module Preflight
-      MODULE_KEY = "ai_assistant"
-
       # One shape for both activities. `record` is whatever row the activity
       # created; each activity aliases it to a domain name for its callers.
       Result = Struct.new(:success?, :record, :http_status, :errors, :error_code, keyword_init: true)
@@ -59,9 +57,9 @@ module AiAssistant
         )
       end
 
-      def fail_result(status, errors, error_code: nil)
+      def fail_result(status, errors, error_code: nil, record: nil)
         self.class::Result.new(
-          success?: false, record: nil, http_status: status,
+          success?: false, record: record, http_status: status,
           errors: Array(errors), error_code: error_code
         )
       end
@@ -69,7 +67,7 @@ module AiAssistant
       private
 
       def disabled_failure
-        return nil if FeatureModules::Module.enabled?(key: MODULE_KEY, customer_id: customer.id)
+        return nil if FeatureModules::AiAssistant::Registration.enabled_for?(customer.id)
 
         fail_result(403, [ I18n.t("ai_assistant.errors.module_disabled") ])
       end
@@ -95,17 +93,11 @@ module AiAssistant
       def rate_limited_failure
         # Consume each window atomically, including rejected attempts. A read
         # followed by a write lets concurrent paid requests share one slot.
-        breached = nil
-        AiAssistant::Limits::WINDOWS.each do |window|
-          exceeded = throttle_for(window).hit!
-          breached ||= window if exceeded
-        end
-        if breached
-          return fail_result(429, [ I18n.t("#{rate_limited_scope}.#{breached.message_key}") ],
-                             error_code: breached.name)
-        end
+        # `select`, not `find`: a breach must not skip the later windows' hits.
+        breached = AiAssistant::Limits::WINDOWS.select { |window| throttle_for(window).hit! }.first
+        return nil unless breached
 
-        nil
+        fail_result(429, [ I18n.t("#{rate_limited_scope}.#{breached.message_key}") ], error_code: breached.name)
       end
 
       # I18n scope holding a key per Limits::Window#message_key. Overridden by

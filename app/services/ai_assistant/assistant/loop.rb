@@ -8,17 +8,9 @@ module AiAssistant
       MAX_STEPS = 8
       Result = Struct.new(:text, :outcome, keyword_init: true)
 
-      def self.call(text:, conversation:, customer:, chat:, tool_session: nil)
-        new(
-          text: text,
-          conversation: conversation,
-          customer: customer,
-          chat: chat,
-          tool_session: tool_session
-        ).call
-      end
+      def self.call(...) = new(...).call
 
-      def initialize(text:, conversation:, customer:, chat:, tool_session:)
+      def initialize(text:, conversation:, customer:, chat:, tool_session: nil)
         @text = text
         @conversation = conversation
         @customer = customer
@@ -43,8 +35,7 @@ module AiAssistant
             { role: "user", content: { "tool_result" => result }.to_json }
           ]
           reply = @chat.call(messages)
-          return Result.new(outcome: :provider_failure) unless reply.is_a?(Hash) &&
-                                                                reply[:outcome] == :success
+          return Result.new(outcome: :provider_failure) unless reply.is_a?(Hash) && reply[:outcome] == :success
 
           text = reply[:text].to_s
           current = parse(text) || { "intent" => "chat", "reply" => text }

@@ -10,9 +10,7 @@ module AiAssistant
         alias_method :conversation, :record
       end
 
-      def self.call(customer:, user:, conversation_id: nil)
-        new(customer: customer, user: user, conversation_id: conversation_id).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(customer:, user:, conversation_id: nil)
         @customer = customer
@@ -34,7 +32,7 @@ module AiAssistant
           # Nothing was live, so the panel that asked to stop is showing Stop
           # over a turn that already ended. Without this it would sit unusable
           # until its own watchdog fires minutes later.
-          publish_idle(conversation)
+          AiAssistant::Stream.broadcast_idle(conversation)
         end
         success_result(conversation)
       end
@@ -42,11 +40,6 @@ module AiAssistant
       private
 
       attr_reader :customer, :user, :conversation_id
-
-      def publish_idle(conversation)
-        AiAssistant::Stream.broadcast_running(conversation, false)
-        AiAssistant::Stream.broadcast_status(conversation, "")
-      end
     end
   end
 end

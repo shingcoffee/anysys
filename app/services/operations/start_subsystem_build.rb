@@ -32,7 +32,7 @@ module Operations
       build = AiAssistant::SubsystemBuild.create!(
         customer_id: context.customer.id, conversation: conversation, user: context.actor,
         stage: AiAssistant::SubsystemBuild::STAGES.first,
-        blueprint: { "domain" => brief(input).domain_name, "brief" => input },
+        blueprint: { "domain" => brief(input).domain_name, "brief" => input, "admin_only" => admin_only? },
         results: { "warnings" => warnings }
       )
       AiAssistant::SubsystemBuildJob.perform_later(build.id)
@@ -46,7 +46,13 @@ module Operations
 
     private
 
-    def brief(input) = AiAssistant::Subsystems::Brief.new(input)
+    def brief(input) = AiAssistant::Subsystems::Brief.new(input, admin_only: admin_only?)
+
+    def admin_only?
+      return @admin_only if defined?(@admin_only)
+
+      @admin_only = AiAssistant::SubsystemBuild.admin_only_for?(context.customer)
+    end
 
     def conversation
       found = context.conversation

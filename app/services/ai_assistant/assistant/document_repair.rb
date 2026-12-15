@@ -18,14 +18,21 @@ module AiAssistant
     # that is unusable — vendor failure, unparsable text, or a document that no
     # longer writes anything — comes back as nil, which the caller treats the
     # same as "could not be repaired".
+    #
+    # `prompt_messages` are the messages the rejected document was written
+    # from, when the caller composed its own (a build's request): the repair
+    # continues them instead of replaying the conversation.
     class DocumentRepair
-      def initialize(conversation:, chat:, mode:, instructions:, parser:, catalog_entity_ids: nil)
+      def initialize(conversation:, chat:, mode:, instructions:, parser:, catalog_entity_ids: nil, domain_id: nil,
+                     prompt_messages: nil)
         @conversation = conversation
         @chat = chat
         @mode = mode
         @instructions = instructions
         @parser = parser
         @catalog_entity_ids = catalog_entity_ids
+        @domain_id = domain_id
+        @prompt_messages = prompt_messages
       end
 
       def call(document:, errors:)
@@ -46,15 +53,11 @@ module AiAssistant
       end
 
       def prompt_messages
-        PromptBuilder.call(conversation: @conversation, mode: @mode, catalog_entity_ids: @catalog_entity_ids)
+        @prompt_messages ||
+          PromptBuilder.call(conversation: @conversation, mode: @mode, catalog_entity_ids: @catalog_entity_ids, domain_id: @domain_id)
       end
 
-      def complete(messages)
-        result = @chat.call(messages)
-        return nil unless result.is_a?(Hash) && result[:outcome] == :success
-
-        result[:text].to_s.strip.presence
-      end
+      def complete(messages) = AiAssistant::Providers.success_text(@chat.call(messages))
 
       def joined(errors)
         Array(errors).map(&:to_s).reject(&:blank?).join("\n")

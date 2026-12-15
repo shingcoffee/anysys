@@ -14,9 +14,7 @@ module AiAssistant
         alias_method :message, :record
       end
 
-      def self.call(customer:, user:, message_id:)
-        new(customer: customer, user: user, message_id: message_id).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(customer:, user:, message_id:)
         @customer = customer
@@ -28,20 +26,13 @@ module AiAssistant
         failure = preflight_failure
         return failure if failure
 
-        message = owned_reply
+        message = owned_reply(message_id)
         return not_found_failure unless message
 
         declined = message.conversation.with_lock do
           AiAssistant::Assistant::PendingConfirmation.decline!(message.reload, actor: user)
         end
-        unless declined
-          return Result.new(
-            success?: false,
-            record: message,
-            http_status: 422,
-            errors: [ I18n.t("ai_assistant.assistant.proposal_not_pending") ]
-          )
-        end
+        return fail_result(422, [ I18n.t("ai_assistant.assistant.proposal_not_pending") ], record: message) unless declined
 
         broadcast(message)
         success_result(message, http_status: 200)
@@ -50,13 +41,6 @@ module AiAssistant
       private
 
       attr_reader :customer, :user, :message_id
-
-      def owned_reply
-        AiAssistant::Message
-          .where(customer_id: customer.id, role: "assistant")
-          .where(conversation_id: AiAssistant::Conversation.owned_by(customer: customer, user: user).select(:id))
-          .find_by(id: message_id)
-      end
 
       def broadcast(message)
         AiAssistant::Stream.broadcast_message_replace(message)

@@ -11,10 +11,9 @@ module AiAssistant
     # streams, the reply as it is written.
     class Reply
       LOG_TAG = "[ai_assistant.reply]"
+      GENERATION_STATUSES = { "complete" => "completed", "cancelled" => "cancelled" }.freeze
 
-      def self.call(generation:)
-        new(generation: generation).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(generation:)
         @generation = generation
@@ -59,12 +58,8 @@ module AiAssistant
         return if superseded?
         return complete_cancelled if cancelled?
 
-        text = result[:text].to_s.strip
-        if result[:outcome] == :success && text.present?
-          handle_success(text)
-        else
-          complete_failure(failure_code_for(result))
-        end
+        text = AiAssistant::Providers.success_text(result)
+        text ? handle_success(text) : complete_failure(failure_code_for(result))
       rescue AiAssistant::Assistant::GenerationWriteGuard::Rejected => e
         handle_rejected_write(e)
       rescue ActiveRecord::RecordNotFound => e
@@ -178,9 +173,7 @@ module AiAssistant
       # A spent call budget is an operational condition, not a vendor outage,
       # so it gets its own code rather than hiding inside the generic failure.
       def failure_code_for(result)
-        return "vendor_call_budget" if result[:outcome] == :budget_exceeded
-
-        nil
+        "vendor_call_budget" if result[:outcome] == :budget_exceeded
       end
 
       def complete_failure(failure_code = nil)
@@ -223,12 +216,7 @@ module AiAssistant
           status: status,
           failure_code: failure_code
         )
-        publish_idle if pointer_cleared
-      end
-
-      def publish_idle
-        AiAssistant::Stream.broadcast_running(conversation, false)
-        AiAssistant::Stream.broadcast_status(conversation, "")
+        AiAssistant::Stream.broadcast_idle(conversation) if pointer_cleared
       end
 
       # Website pages commit before the reply is written. A turn that is then
@@ -287,9 +275,7 @@ module AiAssistant
         return unless @website_result&.applied
 
         message = conversation.with_lock do
-          existing = conversation.messages.find_by(
-            "role = 'assistant' AND json_extract(metadata, '$.generation_id') = ?", generation.id
-          )
+          existing = conversation.messages.where(role: "assistant").with_metadata("generation_id", generation.id).take
           next existing if existing
 
           finalized = AiAssistant::Assistant::Finalizer.call(
@@ -321,13 +307,7 @@ module AiAssistant
         finish_generation(status: :failed, failure_code: "unexpected_error")
       end
 
-      def generation_status(message_status)
-        case message_status
-        when "complete" then "completed"
-        when "cancelled" then "cancelled"
-        else "failed"
-        end
-      end
+      def generation_status(message_status) = GENERATION_STATUSES.fetch(message_status, "failed")
 
       def report(error, context)
         Rails.logger.error(

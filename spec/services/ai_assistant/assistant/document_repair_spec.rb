@@ -70,6 +70,23 @@ RSpec.describe AiAssistant::Assistant::DocumentRepair do
     )
   end
 
+  it "continues the messages the document was written from when the caller gives them" do
+    written_from = [{ role: "system", content: "Build contract" }, { role: "user", content: "Build request" }]
+    sent = nil
+    chat = ->(messages) do
+      sent = messages
+      { outcome: :success, text: { "reply" => "Fixed.", "intent" => "apply_flowchart", "flowchart" => nil }.to_json }
+    end
+
+    described_class.new(conversation: conversation, chat: chat, mode: :flowchart, instructions: "flowchart_repair",
+                        parser: FlowchartDefinitions::Assistant::Extraction, prompt_messages: written_from)
+                   .call(document: document, errors: errors)
+
+    expect(sent.first(2)).to eq(written_from)
+    expect(sent[2]).to eq(role: "assistant", content: document.to_json)
+    expect(sent.size).to eq(4)
+  end
+
   describe "an unusable reply is not a repair" do
     it "returns nil when the vendor fails" do
       expect(repair(->(_messages) { { outcome: :error, text: "" } })).to be_nil

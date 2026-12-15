@@ -27,10 +27,7 @@ module AiAssistant
 
           def operation_listings
             ops_context = context.operations_context
-            Operations.all.filter_map do |operation|
-              next unless operation.is_a?(Class) && operation < Operations::Base
-              next unless operation.available?(ops_context)
-
+            Operations.all.select { |operation| operation.available?(ops_context) }.map do |operation|
               definition = operation.tool_definition(ops_context)
               <<~TEXT
                 ### `#{definition[:name]}`

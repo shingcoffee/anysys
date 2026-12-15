@@ -219,7 +219,7 @@ RSpec.describe AiAssistant::ConversationListComponent, type: :component do
   end
 
   it "caps the archived disclosure" do
-    stub_const("#{described_class}::ARCHIVED_LIMIT", 2)
+    stub_const("AiAssistant::Conversation::ARCHIVED_LIMIT", 2)
     3.times { |i| chat(title: "Filed #{i}", archived: true, last_active_at: i.minutes.ago) }
 
     render_list

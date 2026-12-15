@@ -13,9 +13,7 @@ module AiAssistant
         alias_method :message, :record
       end
 
-      def self.call(customer:, user:, message_id:)
-        new(customer: customer, user: user, message_id: message_id).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(customer:, user:, message_id:)
         @customer = customer
@@ -27,15 +25,12 @@ module AiAssistant
         failure = preflight_failure
         return failure if failure
 
-        message = owned_reply
+        message = owned_reply(message_id)
         build = message && owned_build(message)
         return not_found_failure unless build
 
         cancelled = build.with_lock { build.active? && build.update!(status: "cancelled") }
-        unless cancelled
-          return Result.new(success?: false, record: message, http_status: 422,
-                            errors: [I18n.t("ai_assistant.subsystems.cancel.not_active")])
-        end
+        return fail_result(422, [ I18n.t("ai_assistant.subsystems.cancel.not_active") ], record: message) unless cancelled
 
         broadcast(message, build)
         success_result(message, http_status: 200)
@@ -44,13 +39,6 @@ module AiAssistant
       private
 
       attr_reader :customer, :user, :message_id
-
-      def owned_reply
-        AiAssistant::Message
-          .where(customer_id: customer.id, role: "assistant")
-          .where(conversation_id: AiAssistant::Conversation.owned_by(customer: customer, user: user).select(:id))
-          .find_by(id: message_id)
-      end
 
       def owned_build(message)
         AiAssistant::SubsystemBuild.unscoped.find_by(
@@ -61,7 +49,7 @@ module AiAssistant
       end
 
       def broadcast(message, build)
-        message.conversation.messages.where("json_extract(metadata, '$.subsystem_build.id') = ?", build.id)
+        message.conversation.messages.with_metadata("subsystem_build.id", build.id)
                .find_each { |shown| AiAssistant::Stream.broadcast_message_replace(shown) }
       rescue StandardError => e
         Rails.logger.error("[ai_assistant.cancel_subsystem_build] broadcast failed: #{e.class}: #{e.message}")

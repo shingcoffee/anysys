@@ -7,10 +7,6 @@ module AiAssistant
         class Role < Section
           heads "Role"
           document "role"
-
-          private
-
-          def body = document
         end
       end
     end

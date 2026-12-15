@@ -6,11 +6,12 @@ RSpec.describe AiAssistant::Subsystems::EarlierProcessing do
   let(:customer) { create(:customer) }
   let(:admin) { create(:user, :admin, customer: customer) }
   let(:need) { { "name" => "Record a booking: Booking details", "journey" => "record_booking", "step" => "booking" } }
+  let(:domain) { create(:entity_domain, customer: customer) }
 
-  def build_for(customer: self.customer, status: "finished", needs: [need], processing: {})
+  def build_for(customer: self.customer, status: "finished", needs: [need], processing: {}, domain_id: domain.id)
     conversation = create(:ai_assistant_conversation, customer: customer, user: admin)
     AiAssistant::SubsystemBuild.create!(customer_id: customer.id, conversation: conversation, user: admin, status: status,
-                                        stage: "report", results: { "needs" => needs, "processing" => processing })
+                                        stage: "report", results: { "domain_id" => domain_id, "needs" => needs, "processing" => processing })
   end
 
   def written(flowchart, status: "created") = { need["name"] => { "status" => status, "flowchart_id" => flowchart.id } }
@@ -22,6 +23,14 @@ RSpec.describe AiAssistant::Subsystems::EarlierProcessing do
     build_for(processing: written(newer))
 
     expect(described_class.find(build_for(status: "running"), need)).to eq(newer)
+  end
+
+  it "looks only at earlier builds of the same domain" do
+    elsewhere = create(:flowchart, customer: customer, name: need["name"])
+    build_for(processing: written(elsewhere), domain_id: create(:entity_domain, customer: customer).id)
+
+    expect(described_class.find(build_for(status: "running"), need)).to be_nil
+    expect(described_class.find(build_for(status: "running", domain_id: nil), need)).to be_nil
   end
 
   it "ignores a flowchart that only shares the need's name" do

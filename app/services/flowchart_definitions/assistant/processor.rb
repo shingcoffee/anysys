@@ -20,10 +20,14 @@ module FlowchartDefinitions
       # `replaceable` is the id of the one flowchart the caller already
       # approved rewriting; repairs still run, and an update of any other
       # flowchart still waits for confirmation.
-      # `catalog_entity_ids` limits the prompt's entity catalog (see
+      # `catalog_entity_ids` limits the prompt's entity catalog and `domain_id`
+      # everything it lists to one domain (see
       # AiAssistant::Assistant::Prompt::Context).
+      # `prompt_messages` are the messages `text` was written from, when the
+      # caller composed its own; repairs continue them.
       def self.call(conversation:, customer:, chat:, text: nil, confirmed: false,
-                    write_guard: nil, screen: nil, replaceable: nil, catalog_entity_ids: nil)
+                    write_guard: nil, screen: nil, replaceable: nil, catalog_entity_ids: nil, domain_id: nil,
+                    prompt_messages: nil)
         new(
           conversation: conversation,
           customer: customer,
@@ -33,12 +37,14 @@ module FlowchartDefinitions
           write_guard: write_guard,
           screen: screen,
           replaceable: replaceable,
-          catalog_entity_ids: catalog_entity_ids
+          catalog_entity_ids: catalog_entity_ids,
+          domain_id: domain_id,
+          prompt_messages: prompt_messages
         ).call
       end
 
       def initialize(conversation:, customer:, chat:, text:, confirmed:, write_guard:, screen:, replaceable: nil,
-                     catalog_entity_ids: nil)
+                     catalog_entity_ids: nil, domain_id: nil, prompt_messages: nil)
         @conversation = conversation
         @customer = customer
         @chat = chat
@@ -48,6 +54,8 @@ module FlowchartDefinitions
         @screen = screen
         @replaceable = replaceable
         @catalog_entity_ids = catalog_entity_ids
+        @domain_id = domain_id
+        @prompt_messages = prompt_messages
       end
 
       def call
@@ -119,24 +127,20 @@ module FlowchartDefinitions
           mode: :flowchart,
           instructions: "flowchart_repair",
           parser: Extraction,
-          catalog_entity_ids: @catalog_entity_ids
+          catalog_entity_ids: @catalog_entity_ids,
+          domain_id: @domain_id,
+          prompt_messages: @prompt_messages
         )
       end
 
-      def complete(messages)
-        result = @chat.call(messages)
-        text = result.is_a?(Hash) ? result[:text].to_s.strip : ""
-        outcome = result.is_a?(Hash) ? result[:outcome] : nil
-        return text if outcome == :success && text.present?
-
-        nil
-      end
+      def complete(messages) = AiAssistant::Providers.success_text(@chat.call(messages))
 
       def prompt_messages
-        AiAssistant::Assistant::PromptBuilder.call(
+        @prompt_messages || AiAssistant::Assistant::PromptBuilder.call(
           conversation: @conversation,
           mode: :flowchart,
-          catalog_entity_ids: @catalog_entity_ids
+          catalog_entity_ids: @catalog_entity_ids,
+          domain_id: @domain_id
         )
       end
 

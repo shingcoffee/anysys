@@ -10,9 +10,7 @@ module AiAssistant
         alias_method :message, :record
       end
 
-      def self.call(customer:, user:, conversation_id: nil)
-        new(customer: customer, user: user, conversation_id: conversation_id).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(customer:, user:, conversation_id: nil)
         @customer = customer
@@ -43,8 +41,7 @@ module AiAssistant
           conversation: conversation,
           user_message: last_user
         )
-        AiAssistant::Stream.broadcast_running(conversation, true)
-        AiAssistant::Stream.broadcast_status(conversation, I18n.t("ai_assistant.assistant.status.thinking"))
+        AiAssistant::Stream.broadcast_busy(conversation)
         generation_handoff_result(generation: generation, record: last_user)
       end
 

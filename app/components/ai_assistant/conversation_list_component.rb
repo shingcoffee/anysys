@@ -52,11 +52,6 @@ module AiAssistant
     HEADING_ID = "ai_assistant_conversations_heading"
     DELETE_DIALOG_ID = "ai_assistant_conversations_delete_dialog"
 
-    # Archived threads are a recovery aid, not a browsing surface: past a
-    # couple of dozen the disclosure becomes its own scrolling problem, and
-    # Conversation::MAX_PER_USER already caps the total a user can accumulate.
-    ARCHIVED_LIMIT = 20
-
     attr_reader :customer, :user, :current_id
 
     def initialize(customer:, user:, current_id: nil)
@@ -97,7 +92,7 @@ module AiAssistant
 
     def archived_conversations
       @archived_conversations ||= AiAssistant::Conversation.preload_fallback_titles(
-        conversations.archived.recent_first.limit(ARCHIVED_LIMIT).to_a
+        conversations.archived.recent_first.limit(AiAssistant::Conversation::ARCHIVED_LIMIT).to_a
       )
     end
 
@@ -170,16 +165,14 @@ module AiAssistant
     end
 
     def timestamp_of(conversation)
-      at = conversation.last_active_at || conversation.updated_at
+      at = active_at(conversation)
       return nil if at.blank?
 
       I18n.t("chrome.admin_table.time_ago", time: helpers.time_ago_in_words(at))
     end
 
-
     def iso_timestamp_of(conversation)
-      at = conversation.last_active_at || conversation.updated_at
-      at&.iso8601
+      active_at(conversation)&.iso8601
     end
 
     def row_classes(conversation)
@@ -214,5 +207,9 @@ module AiAssistant
         ai_assistant_conversations_failed_label_value: I18n.t("ai_assistant.assistant.conversations.failed")
       }
     end
+
+    private
+
+    def active_at(conversation) = conversation.last_active_at || conversation.updated_at
   end
 end

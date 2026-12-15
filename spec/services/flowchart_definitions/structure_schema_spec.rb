@@ -64,9 +64,38 @@ RSpec.describe FlowchartDefinitions::StructureSchema do
     expect(Operations::SchemaLint.document_problems(JSON.parse(described_class::SCHEMA_PATH.read), closed_objects: false)).to eq([])
   end
 
+  describe "the form processing prompt" do
+    let(:prompt) { described_class.processing_prompt }
+    let(:example) { described_class.prompt_examples(described_class::PROCESSING_PROMPT_PATH).sole }
+
+    it "shares the modelling rules, schema and whole palette with the chat prompt" do
+      rules = described_class::RULES_PATH.read.strip
+
+      expect(prompt).to include(rules, JSON.pretty_generate(described_class.json), FlowchartDefinitions::Palette.prompt)
+      expect(described_class.prompt).to include(rules)
+    end
+
+    it "leaves out the chat turn's intents, update confirmation and launch rules" do
+      expect(prompt).not_to include("updates_confirmed is true only", "intent chat: not creating", "New flowcharts are launched")
+      expect(prompt).to include("Never reply with intent chat")
+    end
+
+    it "shows a page processing example that validates and compiles" do
+      extraction = FlowchartDefinitions::Assistant::Extraction.parse(example.to_json)
+      normalized = FlowchartDefinitions::Normalizer.call(extraction.flowchart)
+      draft = Flowchart.new(name: "Example", configuration: normalized.configuration.to_json)
+
+      expect(extraction).to be_persistable
+      expect(example["flowchart"]).not_to have_key("id")
+      expect(FlowchartDefinitions::Assistant::SchemaValidator.call(extraction).errors).to eq([])
+      expect(FlowchartDefinitions::GraphValidator.call(normalized: normalized, customer: nil).errors).to eq([])
+      expect { ActivityGenerator.new(FlowchartRuntime::RuntimeFlowchart.new(draft), entity: nil).generate }.not_to raise_error
+    end
+  end
+
   it "validates every example step against the target generator" do
-    examples = described_class.prompt_examples
-    expect(examples.size).to be >= 4
+    examples = described_class.prompt_examples + described_class.prompt_examples(described_class::PROCESSING_PROMPT_PATH)
+    expect(examples.size).to be >= 5
 
     examples.each do |document|
       next unless document["flowchart"].is_a?(Hash)

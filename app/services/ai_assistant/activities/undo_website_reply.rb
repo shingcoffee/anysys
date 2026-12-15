@@ -13,9 +13,7 @@ module AiAssistant
         alias_method :message, :record
       end
 
-      def self.call(customer:, user:, message_id:)
-        new(customer: customer, user: user, message_id: message_id).call
-      end
+      def self.call(...) = new(...).call
 
       def initialize(customer:, user:, message_id:)
         @customer = customer
@@ -30,13 +28,13 @@ module AiAssistant
           return fail_result(403, [ I18n.t("ai_assistant.assistant.website.module_disabled") ])
         end
 
-        message = owned_reply
+        message = owned_reply(message_id)
         return fail_result(404, [ I18n.t("ai_assistant.assistant.website.undo.errors.unavailable") ]) unless message
 
         outcome = message.conversation.with_lock do
           Websites::Assistant::Undo.call(message: message.reload, customer: customer)
         end
-        return Result.new(success?: false, record: message, http_status: 422, errors: outcome.errors) unless outcome.success?
+        return fail_result(422, outcome.errors, record: message) unless outcome.success?
 
         broadcast(message)
         success_result(message, http_status: 200)
@@ -45,13 +43,6 @@ module AiAssistant
       private
 
       attr_reader :customer, :user, :message_id
-
-      def owned_reply
-        AiAssistant::Message
-          .where(customer_id: customer.id, role: "assistant")
-          .where(conversation_id: AiAssistant::Conversation.owned_by(customer: customer, user: user).select(:id))
-          .find_by(id: message_id)
-      end
 
       # Other tabs on the thread, and the preview pane, which may be showing a
       # page that was just deleted or put back. The undo has committed, so a

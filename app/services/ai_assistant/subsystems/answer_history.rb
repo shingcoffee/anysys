@@ -3,15 +3,20 @@
 module AiAssistant
   module Subsystems
     # The admin's latest answers to a build's questions, as prompt text. The
-    # question prompts live only in the build's messages' metadata, so the
-    # reply alone would not say what it answers.
+    # question prompts live only in the build's messages' metadata, so a reply
+    # typed in the composer would not say what it answers; one sent from the
+    # questions form already quotes each prompt above its answer.
     module AnswerHistory
       ROUNDS = 3
 
       def self.text(build, rounds: ROUNDS)
         replies(build, rounds).map do |round, reply|
-          prompts = Array(round["questions"]).grep(Hash).map { |question| "- #{question["prompt"]}" }
-          [*prompts, "Reply: #{reply.body.to_s.strip}"].join("\n")
+          body = reply.body.to_s.strip
+          prompts = Array(round["questions"]).grep(Hash).filter_map do |question|
+            prompt = question["prompt"].to_s.strip
+            "- #{prompt}" unless prompt.empty? || body.include?(prompt)
+          end
+          [*prompts, "Reply: #{body}"].join("\n")
         end.join("\n\n")
       end
 

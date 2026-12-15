@@ -47,6 +47,18 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
     expect(prompt).to include("## What happens when a form is submitted", "## Finishing a sub-system in the background")
   end
 
+  it "teaches a free-plan workspace to brief staff-only builds, and a paid one the full build" do
+    staff_only = "workspace's plan the build makes back-office systems for the organisation's staff only"
+
+    expect(prompt).to include(staff_only, "Leave `values` empty")
+    expect(prompt).not_to include("gets the page skeleton (visual style)")
+
+    create(:billing_subscription, customer: customer)
+
+    expect(prompt).to include("gets the page skeleton (visual style)")
+    expect(prompt).not_to include(staff_only)
+  end
+
   it "places clarifying after operation tools and the pending proposal after entity focus" do
     entity = described_class::OUTLINES[:entity]
     sections = AiAssistant::Assistant::Prompt::Sections
@@ -237,6 +249,25 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
       create(:flowchart, customer: customer, name: "Create Student")
 
       expect(prompt(mode: :flowchart)).not_to include("This workspace's flowcharts")
+    end
+  end
+
+  describe "form processing mode" do
+    it "sends only the processing contract and the record types, with no chat role, tools or flowchart catalog" do
+      conversation.update!(user: find_or_create_platform_owner)
+      create(:flowchart, customer: customer, name: "Create Student")
+      course = create(:entity, customer: customer, name: "Course")
+
+      content = prompt(mode: :processing)
+
+      expect(content.scan(/^## (.+)$/).flatten.values_at(0, -1))
+        .to eq(["Form processing output contract", "Record types of this sub-system"])
+      expect(content).to include(FlowchartDefinitions::StructureSchema.processing_prompt, %("id":#{course.id}))
+      expect(content).not_to include("workspace assistant", "This workspace's flowcharts", "create_domain", "get_entity")
+    end
+
+    it "drops the record types when there are none" do
+      expect(prompt(mode: :processing)).not_to include("Record types of this sub-system")
     end
   end
 

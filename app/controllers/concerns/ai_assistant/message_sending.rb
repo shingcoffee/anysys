@@ -24,15 +24,16 @@ module AiAssistant
         proposal_message_id: message_params[:proposal_message_id],
         mentions: message_params[:mentions]
       )
+      return render_failure(result) unless result.success?
 
-      if result.success?
-        render json: { message_id: result.message.id }, status: :accepted
-      else
-        render json: { errors: result.errors }, status: result.http_status
-      end
+      render json: { message_id: result.message.id }, status: :accepted
     end
 
     private
+
+    def render_failure(result)
+      render json: { errors: result.errors }, status: result.http_status
+    end
 
     # Surfaces that cannot upload (the desktop client posts typed text only)
     # narrow this.

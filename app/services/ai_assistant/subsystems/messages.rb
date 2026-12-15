@@ -15,7 +15,7 @@ module AiAssistant
       def self.broadcast(build, message)
         AiAssistant::Stream.broadcast_message(message)
         build.conversation.messages.where.not(id: message.id)
-             .where("json_extract(metadata, '$.subsystem_build.id') = ?", build.id)
+             .with_metadata("subsystem_build.id", build.id)
              .find_each { |earlier| AiAssistant::Stream.broadcast_message_replace(earlier) }
       rescue StandardError => e
         Rails.logger.error("#{Build::LOG_TAG} broadcast failed build=#{build.id}: #{e.class}: #{e.message}")

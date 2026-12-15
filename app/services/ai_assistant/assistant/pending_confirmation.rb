@@ -4,7 +4,7 @@ module AiAssistant
   module Assistant
     class PendingConfirmation
       SUPPORTED_KINDS = %w[operation flowchart].freeze
-      SETTLED_KEYS = %w[applied_proposal declined_proposal superseded_proposal].freeze
+      SETTLED_STATES = %i[applied declined superseded].freeze
 
       class << self
         # `plan` is the reviewable diff shown alongside the proposal. It is
@@ -12,20 +12,15 @@ module AiAssistant
         # flowchart document) through the writer, so nothing here can widen a write.
         def build(kind:, document:, customer:, record: nil, records: nil, plan: nil)
           targets = Array(records || record).compact.map do |target|
-            {
-              "id" => target.id,
-              "name" => target.name,
-              "version_id" => current_version_id(target)
-            }
+            { "id" => target.id, "name" => target.name, "version_id" => current_version_id(target) }
           end
-          proposal = {
+          {
             "kind" => kind.to_s,
             "customer_id" => customer.id,
             "document" => document.deep_stringify_keys,
-            "targets" => targets
-          }
-          proposal["plan"] = Array(plan) if plan.present?
-          proposal
+            "targets" => targets,
+            "plan" => (Array(plan) if plan.present?)
+          }.compact
         end
 
         # Retires every proposal still pending in a thread, so the one being
@@ -55,14 +50,10 @@ module AiAssistant
         def decline!(message, actor:)
           return false unless message&.assistant?
 
-          metadata = message.metadata_json.deep_dup
-          declined = metadata.delete("pending_confirmation")
-          return false if declined.blank?
-
-          decline_operation!(declined, actor: actor, conversation: message.conversation)
-          metadata["declined_proposal"] = declined
-          message.update!(metadata: metadata)
-          true
+          moved = move_proposal!(message, to: "declined_proposal") do |proposal|
+            decline_operation!(proposal, actor: actor, conversation: message.conversation)
+          end
+          moved.present?
         end
 
         def consume(conversation:, user_message:, generation:)
@@ -83,20 +74,14 @@ module AiAssistant
             next not_pending_result if target == :not_pending
 
             if decision == :decline
-              if decline!(target, actor: conversation.user)
-                changed_message = target
-                declined_result
-              else
-                not_pending_result
-              end
+              next not_pending_result unless decline!(target, actor: conversation.user)
+
+              changed_message = target
+              declined_result
             else
               proposal = proposal_from(target)
               operation = -> { valid_proposal?(proposal, conversation) ? yield(proposal) : nil }
-              outcome = if proposal.is_a?(Hash) && proposal["kind"] == "operation"
-                          conversation.customer.with_lock(&operation)
-              else
-                          operation.call
-              end
+              outcome = operation_proposal?(proposal) ? conversation.customer.with_lock(&operation) : operation.call
               if confirmation_applied?(outcome)
                 consume_proposal!(target, generation)
                 changed_message = target
@@ -118,10 +103,9 @@ module AiAssistant
         private
 
         def decision_for(body)
-          return :approve if explicit_confirmation?(body)
-          return :decline if explicit_rejection?(body)
-
-          nil
+          if explicit_phrase?(body, "confirmation") then :approve
+          elsif explicit_phrase?(body, "rejection") then :decline
+          end
         end
 
         def target_message(conversation, user_message, decision)
@@ -141,11 +125,9 @@ module AiAssistant
         def typed_target(conversation, user_message)
           message = locked_complete_assistant_messages(conversation, user_message).order(id: :desc).first
           return if message.nil?
-          return if pending_proposal?(message) && questions?(message)
-          return message if pending_proposal?(message)
-          return :not_pending if settled_proposal?(message)
+          return (message unless questions?(message)) if pending_proposal?(message)
 
-          nil
+          :not_pending if settled_proposal?(message)
         end
 
         def locked_complete_assistant_messages(conversation, user_message)
@@ -164,8 +146,7 @@ module AiAssistant
         end
 
         def settled_proposal?(message)
-          metadata = message.metadata_json
-          SETTLED_KEYS.any? { |key| metadata[key].present? }
+          SETTLED_STATES.any? { |state| message.proposal(state) }
         end
 
         def not_pending_result
@@ -181,49 +162,45 @@ module AiAssistant
         end
 
         def retire_message!(message)
-          metadata = message.metadata_json.deep_dup
-          retired = metadata.delete("pending_confirmation")
-          return if retired.blank?
+          move_proposal!(message, to: "superseded_proposal") { |proposal| supersede_operation!(proposal) }
+        end
 
-          supersede_operation!(retired)
-          metadata["superseded_proposal"] = retired
-          message.update!(metadata: metadata)
+        # Moves the live `pending_confirmation` to +to+ (applied, declined or
+        # superseded) and returns it, or nil when there was none. The block
+        # runs before the write, with the proposal being moved.
+        def move_proposal!(message, to:, extra: {})
+          metadata = message.metadata_json.deep_dup
+          proposal = metadata.delete("pending_confirmation")
+          return if proposal.blank?
+
+          yield proposal if block_given?
+          message.update!(metadata: metadata.merge({ to => proposal }, extra))
+          proposal
+        end
+
+        def operation_proposal?(proposal) = proposal.is_a?(Hash) && proposal["kind"].to_s == "operation"
+
+        def parked_invocation(proposal, **scope)
+          return unless operation_proposal?(proposal) && proposal["invocation_id"].present?
+
+          OperationInvocation.find_by(id: proposal["invocation_id"], **scope)
         end
 
         # A parked invocation that Confirm already settled (conflict, invalid,
         # failed) can never apply, so its panel must stop offering Apply.
         def dead_operation_proposal?(proposal)
-          return false unless proposal.is_a?(Hash) && proposal["kind"] == "operation"
-
-          invocation = OperationInvocation.find_by(id: proposal["invocation_id"], customer_id: proposal["customer_id"])
+          invocation = parked_invocation(proposal, customer_id: proposal["customer_id"])
           invocation.present? && !invocation.awaiting_confirmation?
         end
 
         def supersede_operation!(proposal)
-          return unless proposal.is_a?(Hash) && proposal["kind"] == "operation"
-          return if proposal["invocation_id"].blank?
-
-          invocation = OperationInvocation.find_by(
-            id: proposal["invocation_id"],
-            customer_id: proposal["customer_id"]
-          )
-          return unless invocation&.awaiting_confirmation?
-
-          Operations::Activities::Confirm.supersede!(invocation)
+          invocation = parked_invocation(proposal, customer_id: proposal["customer_id"])
+          Operations::Activities::Confirm.supersede!(invocation) if invocation&.awaiting_confirmation?
         end
 
         def decline_operation!(proposal, actor:, conversation:)
-          return unless proposal.is_a?(Hash) && proposal["kind"].to_s == "operation"
-          return if proposal["invocation_id"].blank?
-
-          invocation = OperationInvocation.find_by(
-            id: proposal["invocation_id"],
-            customer_id: conversation.customer_id,
-            conversation_id: conversation.id
-          )
-          return unless invocation&.awaiting_confirmation?
-
-          Operations::Activities::Confirm.decline!(invocation, actor: actor)
+          invocation = parked_invocation(proposal, customer_id: conversation.customer_id, conversation_id: conversation.id)
+          Operations::Activities::Confirm.decline!(invocation, actor: actor) if invocation&.awaiting_confirmation?
         end
 
         def current_generation?(conversation:, user_message:, generation:)
@@ -240,19 +217,15 @@ module AiAssistant
         # but the plan the admin approved stays in the transcript instead of
         # vanishing from the conversation the moment it is applied.
         def consume_proposal!(message, generation)
-          metadata = message.metadata_json.deep_dup
-          applied = metadata.delete("pending_confirmation")
-          metadata["applied_proposal"] = applied if applied.present?
-          metadata["confirmation_consumed_by_generation_id"] = generation.id
-          message.update!(metadata: metadata)
+          move_proposal!(message, to: "applied_proposal", extra: { "confirmation_consumed_by_generation_id" => generation.id })
         end
 
         def confirmation_applied?(result)
           result.respond_to?(:confirmation_applied) && result.confirmation_applied == true
         end
 
-        # True only for a bare yes. Politeness words are dropped first, so
-        # "Yes please" and "ok, go ahead" confirm while "yes, and also add X"
+        # True only for a bare yes (or no). Politeness words are dropped first,
+        # so "Yes please" and "ok, go ahead" confirm while "yes, and also add X"
         # does not — that carries a new requirement and has to go back to the
         # model. The target resolution below is what makes this safe; this is
         # only the fast path that skips a vendor round-trip.
@@ -261,18 +234,13 @@ module AiAssistant
         # application default rather than whatever they were typing in. Every
         # locale's word lists are matched, so a Chinese "确认" is recognised on
         # an English-default worker and vice versa.
-        def explicit_confirmation?(body)
-          explicit_phrase?(body, tokens: confirmation_tokens, fillers: confirmation_fillers)
-        end
-
-        def explicit_rejection?(body)
-          explicit_phrase?(body, tokens: rejection_tokens, fillers: rejection_fillers)
-        end
-
-        def explicit_phrase?(body, tokens:, fillers:)
+        #
+        # +kind+ is "confirmation" or "rejection", naming its word lists.
+        def explicit_phrase?(body, kind)
           return false if question?(body)
 
-          phrase_variants(normalize(body), fillers).any? { |phrase| tokens_only?(phrase.split(" "), tokens) }
+          tokens = words("#{kind}_tokens")
+          phrase_variants(normalize(body), words("#{kind}_fillers")).any? { |phrase| tokens_only?(phrase.split(" "), tokens) }
         end
 
         # Punctuation is stripped before matching, which would otherwise turn a
@@ -329,32 +297,15 @@ module AiAssistant
           end
         end
 
-        def confirmation_tokens
-          @confirmation_tokens ||= words_from("confirmation_tokens")
-        end
-
-        def confirmation_fillers
-          @confirmation_fillers ||= words_from("confirmation_fillers")
-        end
-
-        def rejection_tokens
-          @rejection_tokens ||= words_from("rejection_tokens")
-        end
-
-        def rejection_fillers
-          @rejection_fillers ||= words_from("rejection_fillers")
-        end
-
-        def words_from(key)
-          I18n.available_locales.flat_map do |locale|
+        def words(key)
+          (@words ||= {})[key] ||= I18n.available_locales.flat_map do |locale|
             Array(I18n.t("ai_assistant.assistant.#{key}", locale: locale, default: []))
               .map { |word| word.to_s.strip.downcase }
           end.reject(&:blank?).uniq.freeze
         end
 
         def proposal_from(message)
-          value = message&.metadata_json&.fetch("pending_confirmation", nil)
-          value.deep_stringify_keys if value.is_a?(Hash)
+          message&.proposal(:pending)&.deep_stringify_keys
         end
 
         def valid_proposal?(proposal, conversation)
@@ -370,10 +321,8 @@ module AiAssistant
         end
 
         def valid_operation_proposal?(proposal, conversation)
-          invocation = OperationInvocation.find_by(id: proposal["invocation_id"], customer_id: conversation.customer_id)
-          invocation&.awaiting_confirmation? &&
-            invocation.customer_id == proposal["customer_id"].to_i &&
-            invocation.conversation_id == conversation.id
+          parked_invocation(proposal, customer_id: conversation.customer_id, conversation_id: conversation.id)
+            &.awaiting_confirmation?
         end
 
         def valid_flowchart_proposal?(proposal, conversation)
@@ -417,9 +366,7 @@ module AiAssistant
         end
 
         def current_version_id(record)
-          record.respond_to?(:current_line_head_version_id) ?
-            record.current_line_head_version_id :
-            record.try(:current_version_id)
+          record.respond_to?(:current_line_head_version_id) ? record.current_line_head_version_id : record.try(:current_version_id)
         end
       end
     end

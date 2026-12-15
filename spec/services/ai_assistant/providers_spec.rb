@@ -24,4 +24,16 @@ RSpec.describe AiAssistant::Providers do
       expect(described_class.default_key).to eq(:openai_whisper)
     end
   end
+
+  describe ".success_text" do
+    it "returns stripped text from a successful reply" do
+      expect(described_class.success_text({ outcome: :success, text: "  hello  " })).to eq("hello")
+    end
+
+    it "returns nil when the outcome is not success or the text is blank" do
+      expect(described_class.success_text({ outcome: :success, text: "  " })).to be_nil
+      expect(described_class.success_text({ outcome: :unreachable, text: "later" })).to be_nil
+      expect(described_class.success_text("nope")).to be_nil
+    end
+  end
 end

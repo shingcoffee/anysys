@@ -11,17 +11,10 @@ module AiAssistant
         alias_method :message, :record
       end
 
+      def self.call(...) = new(...).call
+
       # +mentions+: the `{ kind, id }` rows the admin picked from the `@`
       # menu (a JSON string from the composer), kept on the message.
-      def self.call(customer:, user:, body:, images: [], conversation_id: nil, idempotency_key: nil,
-                    proposal_message_id: nil, mentions: nil)
-        new(
-          customer: customer, user: user, body: body,
-          images: images, conversation_id: conversation_id, idempotency_key: idempotency_key,
-          proposal_message_id: proposal_message_id, mentions: mentions
-        ).call
-      end
-
       def initialize(customer:, user:, body:, images: [], conversation_id: nil, idempotency_key: nil,
                      proposal_message_id: nil, mentions: nil)
         @customer = customer
@@ -38,7 +31,7 @@ module AiAssistant
         # STT retries carry a stable clip key. The conversation lock below is
         # the authoritative deduplication guard; this precheck avoids spending
         # the paid request throttle for an already installed turn.
-        existing = target_conversation&.messages&.find_by(idempotency_conditions) if idempotency_key
+        existing = replayed_message(target_conversation)
         return success_result(existing) if existing
 
         failure = preflight_failure
@@ -59,10 +52,7 @@ module AiAssistant
 
         safely_publish { broadcast_conversations(current_id: conversation.id) }
         broadcast_message(message, remove_empty_state: first_turn)
-        safely_publish do
-          AiAssistant::Stream.broadcast_running(conversation, true)
-          AiAssistant::Stream.broadcast_status(conversation, I18n.t("ai_assistant.assistant.status.thinking"))
-        end
+        safely_publish { AiAssistant::Stream.broadcast_busy(conversation) }
         generation_handoff_result(generation: generation, record: message)
       end
 
@@ -116,9 +106,8 @@ module AiAssistant
       # the reply job's write guard.
       def claim_turn(conversation)
         conversation.with_lock do
-          if idempotency_key && (existing = conversation.messages.find_by(idempotency_conditions))
-            next [existing, false, nil]
-          end
+          existing = replayed_message(conversation)
+          next [existing, false, nil] if existing
           next nil if exhausted?(conversation)
 
           # Resolved before the insert: the dashboard's empty-state node only
@@ -182,13 +171,11 @@ module AiAssistant
       end
 
       def message_metadata
-        metadata = {}
-        metadata["idempotency_key"] = idempotency_key if idempotency_key
-        pin_id = parsed_proposal_message_id
-        metadata["confirms_message_id"] = pin_id if pin_id
-        picks = AiAssistant::Assistant::Mentions.sanitize_picks(mentions)
-        metadata["mentions"] = picks if picks.any?
-        metadata
+        {
+          "idempotency_key" => idempotency_key,
+          "confirms_message_id" => parsed_proposal_message_id,
+          "mentions" => AiAssistant::Assistant::Mentions.sanitize_picks(mentions).presence
+        }.compact
       end
 
       def parsed_proposal_message_id
@@ -200,14 +187,14 @@ module AiAssistant
       end
 
       def persisted_body
-        stripped = body.to_s.strip
-        return stripped if stripped.present?
-
-        I18n.t("ai_assistant.assistant.attached_images")
+        body.to_s.strip.presence || I18n.t("ai_assistant.assistant.attached_images")
       end
 
-      def idempotency_conditions
-        ["role = ? AND json_extract(metadata, '$.idempotency_key') = ?", "user", idempotency_key]
+      # A retried STT clip carries the key of the turn it already installed.
+      def replayed_message(conversation)
+        return unless idempotency_key && conversation
+
+        conversation.messages.where(role: "user").with_metadata("idempotency_key", idempotency_key).take
       end
 
       def safely_publish

@@ -9,8 +9,10 @@ RSpec.describe AiAssistant::Subsystems::Build do
   let(:user) { admin }
   let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: user) }
   let(:flowchart_word) { /flowchart|流程图/i }
+  let(:paid) { true }
 
   before do
+    create(:billing_subscription, customer: customer) if paid
     enable_ai_assistant!(customer)
     allow(AiAssistant::Stream).to receive(:broadcast_message)
     allow(AiAssistant::Stream).to receive(:broadcast_message_replace)
@@ -65,6 +67,12 @@ RSpec.describe AiAssistant::Subsystems::Build do
     end
   end
   def entities_json(input = venue_entities) = input.to_json
+
+  def in_domain(entity, name = "Venue Bookings")
+    domain = EntityDomain.find_by_name(customer.id, name) || create(:entity_domain, customer: customer, name: name)
+    EntityDomains::Memberships.place!(entity, domain)
+    entity
+  end
   def processing_name = "Record a booking: Booking details"
   def journey(key) = Journey.for_customer(customer.id).find_by!(key: key)
   def entity(name) = Entity.find_by!(customer_id: customer.id, name: name)
@@ -255,6 +263,61 @@ RSpec.describe AiAssistant::Subsystems::Build do
     end
   end
 
+  describe "on a free plan" do
+    let(:paid) { false }
+    let(:staff_flows) { venue_flows.tap { |flows| flows["journeys"].first["steps"].first.except!("processing", "values") } }
+
+    before { create(:page_skeleton, key: "calm_clinic", name: "Calm clinic", description: "Best for healthcare forms.") }
+
+    def contents(calls) = calls.map { |messages| messages.first[:content] }.join
+
+    it "designs staff journeys only, picks no skeleton, writes no processing and keeps the shared processing on every page" do
+      build = start
+      expect(build).to be_admin_only
+
+      calls = run(build, flows_json(staff_flows), entities_json)
+
+      expect(build.reload).to have_attributes(status: "finished", stage: "report")
+      expect(calls.size).to eq(2)
+      flows_prompt = calls.first.first[:content]
+      expect(flows_prompt).to include("This workspace's plan builds back-office systems", %("enum": [\n        "admin"\n      ]))
+      expect(flows_prompt).not_to include('"audience": "member"', '"public"', '"paid_status"', '"processing"')
+      expect(contents(calls)).not_to include("You choose the page skeleton")
+      expect(EntityDomain.find_by_name(customer.id, "Venue Bookings").page_skeleton_key).to be_nil
+
+      page_ids = build.results["journeys"].values.flat_map { |row| row["pages"].values }
+      expect(page_ids.size).to eq(3)
+      expect(Page.where(id: page_ids).map(&:flowchart)).to all(eq(Flowcharts::DefaultPageFlowchart.fetch))
+      expect(Flowchart.where(customer_id: customer.id)).to be_empty
+      expect(build.results).to include("needs" => [])
+      expect([journey("record_booking"), journey("review_booking")]).to all(be_launched)
+      expect(Entities::Lifecycle.next_states(entity("Booking"), "booking_status", "Requested", audience: "admin")).to eq(%w[Approved Declined])
+
+      report = build_messages.last.body
+      expect(report).to include(I18n.t("ai_assistant.subsystems.report.journey_launched", name: "Record a booking"))
+      expect(report).not_to include(I18n.t("ai_assistant.subsystems.report.processing"))
+      expect(report).not_to match(flowchart_word)
+    end
+
+    it "sends a journey for another audience or a step that needs processing back to the model" do
+      broken = venue_flows.tap { |flows| flows["journeys"].second["audience"] = "member" }
+
+      calls = run(start, flows_json(broken), flows_json(staff_flows), entities_json)
+
+      expect(calls.second.last[:content]).to include("/journeys/0/steps/0/processing", "/journeys/0/steps/0/values", "/journeys/1/audience")
+      expect(journey("review_booking")).to be_launched
+    end
+
+    it "leaves an existing domain's skeleton out of the report" do
+      create(:entity_domain, customer: customer, name: "Venue Bookings", page_skeleton_key: "calm_clinic")
+
+      run(start, flows_json(staff_flows), entities_json)
+
+      expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.report.title", name: "Venue Bookings"))
+      expect(build_messages.last.body).not_to include("Calm clinic")
+    end
+  end
+
   it "sends the flows' problems back to the model and builds the repaired flows" do
     broken = venue_flows.deep_dup
     broken["journeys"].second["steps"].first["status_choices"] = %w[Approved Cancelled]
@@ -305,30 +368,48 @@ RSpec.describe AiAssistant::Subsystems::Build do
   end
 
   it "reuses the existing entity the flows matched by id and reports it" do
-    venue = create(:entity, customer: customer, name: "Venue", display_label: "Venue",
-                            property_schema: [{ "name" => "Venue name", "name_slug" => "venue_name", "html_type" => "text", "type" => "String" }].to_json)
+    venue = in_domain(create(:entity, customer: customer, name: "Venue", display_label: "Venue",
+                                      property_schema: [{ "name" => "Venue name", "name_slug" => "venue_name", "html_type" => "text", "type" => "String" }].to_json))
     input = venue_entities.deep_dup
     input["entities"].shift
     input["entities"].first["attributes"].first["options"] = { "source" => "entity_entries", "entity_id" => venue.id, "label_field" => "venue_name" }
 
     calls = run(start, flows_json(flows_matching(Venue: venue.id)), entities_json(input), apply(log_step))
 
-    expect(calls.second.last[:content]).to include("reference it with entity_id #{venue.id}")
+    expect(calls.second.last[:content]).to include(
+      "reference it with entity_id #{venue.id} and label_field one of venue_name. Don't create it.",
+      "- Venue: a reference to Venue (html_type select, options source entity_entries, entity_id #{venue.id}, label_field one of venue_name)."
+    )
     expect(Entity.where(customer_id: customer.id, name: "Venue").sole).to eq(venue)
     booking_venue = entity("Booking").property_schema_json.find { |attribute| attribute["name_slug"] == "venue" }
     expect(booking_venue.dig("config", "entity_id")).to eq(venue.id.to_s)
     expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.report.entity_reused", name: "Venue"))
   end
 
-  it "counts only the objects the flows did not match to an entity id against the entity quota" do
-    venue = create(:entity, customer: customer, name: "Venue")
+  it "lists only the domain's own entities to the flows and sends an entity of another domain back" do
+    venue = in_domain(create(:entity, customer: customer, name: "Venue", display_label: "Venue"))
+    elsewhere = in_domain(create(:entity, customer: customer, name: "Room", display_label: "Room"), "Facilities")
+
+    calls = run(start, flows_json(flows_matching(Venue: elsewhere.id)), flows_json, entities_json, apply(log_step))
+
+    expect(calls.first.last[:content]).to include("## Entities the Venue Bookings domain already has (id: name)\n- #{venue.id}: Venue",
+                                                  "Design every journey of the Venue Bookings domain now, in this one reply")
+    expect(calls.first.last[:content]).not_to include("#{elsewhere.id}: Room")
+    expect(calls.second.last[:content]).to include("Object Venue: entity_id #{elsewhere.id} is not one of the Venue Bookings domain's entities listed")
+    expect(build_messages.last.body).not_to include(I18n.t("ai_assistant.subsystems.report.entity_reused", name: "Room"))
+  end
+
+  it "counts only the objects the flows matched to one of the domain's entities against the entity quota" do
+    venue = in_domain(create(:entity, customer: customer, name: "Venue"))
+    elsewhere = in_domain(create(:entity, customer: customer, name: "Guest"), "Facilities")
     plans = []
     allow(AiAssistant::Subsystems::Preflight).to receive(:call).and_wrap_original do |original, **kwargs|
       plans << kwargs[:plan]
       original.call(**kwargs)
     end
     build = start
-    build.update!(stage: "entities", results: build.results_json.merge("flows" => flows_matching(Venue: venue.id, Guest: 999_999)))
+    build.update!(stage: "entities", results: build.results_json.merge("domain_id" => EntityDomain.find_by_name(customer.id, "Venue Bookings").id,
+                                                                       "flows" => flows_matching(Venue: venue.id, Guest: elsewhere.id)))
 
     run(build, "not json", "not json", "not json")
 
@@ -347,7 +428,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
   end
 
   it "gives the customer its own entity when the shared one the flows matched lacks what they need" do
-    shared = create(:entity, :shared, name: "Booking", display_label: "Booking", property_schema: [].to_json)
+    shared = in_domain(create(:entity, :shared, name: "Booking", display_label: "Booking", property_schema: [].to_json))
 
     run(start, flows_json(flows_matching(Booking: shared.id)), entities_json, apply(log_step))
 
@@ -367,7 +448,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
   end
 
   it "stops when an existing entity lacks what the flows need" do
-    booking = create(:entity, customer: customer, name: "Booking", display_label: "Booking", property_schema: [].to_json)
+    booking = in_domain(create(:entity, customer: customer, name: "Booking", display_label: "Booking", property_schema: [].to_json))
     build = start
 
     run(build, flows_json(flows_matching(Booking: booking.id)))
@@ -392,62 +473,15 @@ RSpec.describe AiAssistant::Subsystems::Build do
   context "for the platform owner" do
     let(:user) { owner }
 
-    it "shows the flows and waits for approval before building, then builds" do
+    it "builds straight through without asking the owner to approve the flows" do
       build = start
 
-      run(build, flows_json)
+      run(build, flows_json, entities_json, apply(log_step))
 
-      expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "review")
-      expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.review.intro", name: "Venue Bookings"), "**Record a booking**")
-      expect(build.questions.sole).to include("prompt" => I18n.t("ai_assistant.subsystems.review.question"), "type" => "single")
-      expect(Entity.where(customer_id: customer.id)).to be_empty
-
-      answer = say("#{I18n.t('ai_assistant.subsystems.review.question')}\n#{I18n.t('ai_assistant.subsystems.review.approve')}")
-      build.update!(status: "running", questions: [], answers: [{ "message_id" => answer.id, "questions" => build.questions }])
-      run(build, entities_json, apply(log_step))
-
-      expect(build.reload.status).to eq("finished")
+      expect(build.reload).to have_attributes(status: "finished", stage: "report", questions: [])
+      expect(build.answers).to be_empty
+      expect(build_messages.filter_map { |message| message.metadata["questions"] }).to be_empty
       expect(journey("record_booking")).to be_launched
-    end
-
-    it "redesigns the flows with the owner's change and asks again" do
-      build = start
-      run(build, flows_json)
-      answer = say("#{I18n.t('ai_assistant.subsystems.review.question')}\nDrop the guests step.")
-      build.update!(status: "running", questions: [], answers: [{ "message_id" => answer.id, "questions" => build.questions }])
-      changed = venue_flows.deep_dup
-      changed["journeys"].first["steps"].pop
-
-      calls = run(build, flows_json(changed))
-
-      expect(calls.sole.last[:content]).to include("The platform owner's reply to your earlier flows\nDrop the guests step.", "Your earlier flows",
-                                                   AiAssistant::Subsystems::AuthorFlows::APPROVAL)
-      expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "review")
-      expect(build.results["flows"]).to eq(changed)
-    end
-
-    it "builds the flows as they are when the model reads a typed reply as approval" do
-      build = start
-      run(build, flows_json)
-      answer = say("#{I18n.t('ai_assistant.subsystems.review.question')}\ngo build them")
-      build.update!(status: "running", questions: [], answers: [{ "message_id" => answer.id, "questions" => build.questions }])
-
-      calls = run(build, { approved: true }.to_json, entities_json, apply(log_step))
-
-      expect(calls.first.last[:content]).to include("The platform owner's reply to your earlier flows\ngo build them")
-      expect(build.reload).to have_attributes(status: "finished", stage: "report")
-      expect(build.results["flows"]).to eq(venue_flows)
-      expect(build.results["review"]).to eq("status" => "approved")
-      expect(journey("record_booking")).to be_launched
-    end
-
-    it "treats an approval-only reply from the model as unusable when there was no reply to read" do
-      build = start
-
-      run(build, { approved: true }.to_json, flows_json)
-
-      expect(build.reload).to have_attributes(status: "waiting_for_answers", stage: "review")
-      expect(build.results["flows"]).to eq(venue_flows)
     end
 
     it "includes the last problem when the flows can't be repaired" do

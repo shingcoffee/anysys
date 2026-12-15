@@ -33,6 +33,15 @@ RSpec.describe AiAssistant::Subsystems::ChooseSkeleton do
     expect(instruction[:content]).to include('"Staff record venue bookings', "- calm_clinic | general | Calm clinic: Best for healthcare forms.",
                                              "- bold_blocks | landing | Bold blocks: Best for launches.")
     expect(instruction[:content]).not_to include("retired_look", "bookings@club.test")
+    expect(instruction[:content]).to end_with(described_class::ANSWER)
+  end
+
+  it "shows the model one worked example of the reply" do
+    system = AiAssistant::Assistant::Prompt::Document.read("subsystem_skeleton")
+    example = system[%r{<example_reply>(.*)</example_reply>}m, 1]
+    listed = system[%r{<example_user_message>(.*)</example_user_message>}m, 1].scan(/^- (\w+) \|/).flatten
+
+    expect(listed).to include(JSON.parse(example)["page_skeleton"])
   end
 
   it "sends a key that isn't listed back to the model and keeps the repaired choice" do
@@ -41,7 +50,7 @@ RSpec.describe AiAssistant::Subsystems::ChooseSkeleton do
     key = described_class.call(build: build, chat: chat({ page_skeleton: "glassy" }.to_json, { page_skeleton: "calm_clinic" }.to_json, calls: calls))
 
     expect(key).to eq("calm_clinic")
-    expect(calls.second.last[:content]).to include("glassy is not one of the listed keys.")
+    expect(calls.second.last[:content]).to include("glassy is not one of the listed keys. Choose one key from the Page skeletons list, copied exactly.")
   end
 
   it "chooses none once the attempts run out" do

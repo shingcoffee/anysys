@@ -5,9 +5,10 @@ module AiAssistant
     module Prompt
       # One heading-delimited block of the system prompt.
       #
-      # Subclasses declare a `heading` and implement `#body`. Static wording
-      # lives in a sibling markdown document (see {Document}) so prose can be
-      # edited without touching Ruby; anything derived from a registry or from
+      # Subclasses declare a `heading` and either a `document` or a `#body`.
+      # Static wording lives in a sibling markdown document (see {Document}) so
+      # prose can be edited without touching Ruby, and a section that only
+      # declares one renders it as is; anything derived from a registry or from
       # the tenant is composed in `#body`.
       #
       # A section that returns a blank body is dropped from the prompt, which
@@ -45,7 +46,9 @@ module AiAssistant
         attr_reader :context
 
         def body
-          raise NotImplementedError, "#{self.class.name} must implement #body"
+          return document if self.class.document_name
+
+          raise NotImplementedError, "#{self.class.name} must declare a document or implement #body"
         end
 
         # The markdown document declared with `document`, as a String.

@@ -14,15 +14,12 @@ module Admin
           user: current_user,
           conversation_id: params[:conversation_id]
         )
+        return render_failure(result) unless result.success?
 
-        if result.success?
-          render json: {
-            messages: result.messages.map { |message| serialize_message(message) },
-            pending_reply: result.pending_reply
-          }
-        else
-          render json: { errors: result.errors }, status: result.http_status
-        end
+        render json: {
+          messages: result.messages.map { |message| serialize_message(message) },
+          pending_reply: result.pending_reply
+        }
       end
 
       private
