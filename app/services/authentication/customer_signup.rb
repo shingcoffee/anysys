@@ -39,6 +39,7 @@ module Authentication
         end
 
         assign_admin!(user, customer)
+        enable_offered_modules!(customer)
       end
     rescue ActiveRecord::RecordInvalid => e
       Result.new(success?: false, user: user, customer: customer, errors: [ e.record.errors.full_messages.presence || e.message ].flatten)
@@ -99,6 +100,23 @@ module Authentication
     def assign_admin!(user, customer)
       role = customer.roles.system.find_by!(key: "admin")
       user.users_roles.create!(role: role)
+    end
+
+    # A new tenant starts on the default (free) plan with every module the
+    # platform offers switched on. Required modules were enabled by Customer's
+    # after_create, which also keeps the Authentication provisioner skipped.
+    # A module that fails to provision is left off for the admin to enable
+    # later rather than refusing the sign-up.
+    def enable_offered_modules!(customer)
+      ::FeatureModules::Module.available.where(required: false).find_each do |feature_module|
+        Customer.transaction(requires_new: true) do
+          feature_module.registration_class.provision!(customer)
+          customer.customer_feature_modules.create!(feature_module: feature_module, status: :active,
+                                                    enabled_at: Time.current, configuration: {}.to_json)
+        end
+      rescue StandardError => e
+        Rails.logger.warn("[customer_signup] #{feature_module.key} not enabled: #{e.class}: #{e.message}")
+      end
     end
 
     def default_name
