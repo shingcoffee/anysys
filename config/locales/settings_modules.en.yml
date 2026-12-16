@@ -153,6 +153,8 @@ en:
           private_key_pem: "Merchant private key (PEM)"
           platform_public_key_pem: "WeChat Pay platform public key"
           wechat_cert_serial: "Merchant cert serial"
+          api_key_v2: "APIv2 key (periodic deduction)"
+          papay_plan_id: "Periodic deduction plan ID"
         stripe:
           secret_key: "Secret key"
           publishable_key: "Publishable key"

@@ -3,6 +3,8 @@
 module Admin
   module Settings
     module Billing
+      # Shows the subscription page and changes a live subscriber's plan. Buying
+      # a first paid plan goes through CheckoutsController instead.
       class SubscriptionsController < BaseController
         def show
           assign_subscription_overview
@@ -22,18 +24,14 @@ module Admin
           if !live_subscription && attributes[:coupon_code].present? && !coupon
             @form.errors.add(:coupon_code, t("admin_settings.errors.validations.coupon_not_found"))
           end
-          if @form.errors.any?
-            return render_subscription_failure(::Billing::Result.new(status: :invalid, form: @form,
-                                                                      errors: @form.errors.messages))
-          end
+          return render_subscription_failure(::Billing::Result.invalid(form: @form)) if @form.errors.any?
 
-          result = if live_subscription
-                     ::Billing::Activities::ChangePlan.call(subscription: live_subscription, new_plan: plan,
-                                                           request_key: @request_key)
-                   else
-                     ::Billing::Activities::Subscribe.call(customer: current_customer, plan: plan, coupon: coupon,
-                                                          request_key: @request_key)
-                   end
+          result =
+            if live_subscription
+              ::Billing::Activities::ChangePlan.call(subscription: live_subscription, new_plan: plan, request_key: @request_key)
+            else
+              ::Billing::Activities::Subscribe.call(customer: current_customer, plan: plan, coupon: coupon, request_key: @request_key)
+            end
           assign_billing_result(result)
           case result.status
           when :active, :trialing
@@ -53,11 +51,7 @@ module Admin
 
         private
 
-        def subscription_params
-          params.require(:billing_subscription).permit(:plan_code, :coupon_code, :request_key)
-        end
-
-        # An upgrade charged now continues to checkout for its proration invoice.
+        # An upgrade charged now continues to the payment page for its proration invoice.
         def collect_plan_change_payment(result)
           invoice = result.plan_change.proration_invoice
           return redirect_subscription("plan_change_pending") unless invoice
@@ -66,13 +60,11 @@ module Admin
             customer: current_customer, subscription: result.subscription, invoice_id: invoice.id
           )
           case prepared.status
-          when :succeeded
-            redirect_to admin_settings_billing_invoice_path(current_customer_id, prepared.invoice),
-                        status: :see_other, notice: t("admin_settings.flash.billing.collection.succeeded")
+          when :succeeded then redirect_to_paid_invoice(prepared.invoice)
           when :ready
-            redirect_to_checkout(prepared.invoice)
-          else
-            redirect_subscription("plan_change_pending")
+            redirect_to admin_settings_billing_invoice_one_time_payment_path(current_customer_id, prepared.invoice),
+                        status: :see_other
+          else redirect_subscription("plan_change_pending")
           end
         end
       end

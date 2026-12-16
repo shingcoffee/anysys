@@ -2,10 +2,12 @@
 
 module Billing
   module Admin
+    # Payment-method authorization panel: the method's status, its pending
+    # provider step and the providers that can be added.
     class PaymentAuthorizationComponent < PaymentMethodComponent
-      def initialize(available_providers:, customer_id:, provider_options: nil, currency: nil, authorization: nil, request_key: nil, payment_method: nil)
-        super(payment_methods: [], available_providers: available_providers, customer_id: customer_id,
-              provider_options: provider_options, currency: currency, authorization: authorization, request_key: request_key)
+      def initialize(customer_id:, provider_options: nil, currency: nil, authorization: nil, request_key: nil, payment_method: nil)
+        super(payment_methods: [], customer_id: customer_id, provider_options: provider_options, currency: currency,
+              authorization: authorization, request_key: request_key)
         @payment_method = payment_method
       end
 
@@ -15,18 +17,23 @@ module Billing
         provider_options.select { |option| fact(option, :enabled) != false }
       end
 
+      def addable_provider_options
+        enabled_provider_options.reject { |option| pay_and_sign?(option) }
+      end
+
+      def pay_and_sign_provider_options
+        enabled_provider_options.select { |option| pay_and_sign?(option) }
+      end
+
+      def pay_and_sign?(option)
+        fact(option, :setup_kind).to_s == "pay_and_sign"
+      end
+
       def disabled_provider_options
         provider_options.select { |option| fact(option, :enabled) == false }
       end
 
-      def authorization_kind
-        kind = fact(authorization, :kind).to_s
-        return if kind == "stripe_setup" && fact(authorization, :publishable_key).blank?
-
-        kind.presence_in(%w[redirect provider_form stripe_setup])
-      end
-
-      def redirect_provider_key
+      def authorization_provider
         payment_method&.provider.presence || fact(authorization, :provider).presence || "alipay"
       end
 
@@ -35,24 +42,21 @@ module Billing
           (payment_method && helpers.confirmation_admin_settings_billing_payment_method_path(customer_id, payment_method))
       end
 
-      def stripe_data
-        {
-          controller: "payments--stripe-card", payments__stripe_card_publishable_key_value: fact(authorization, :publishable_key),
-          payments__stripe_card_billing_setup_value: true,
-          payments__stripe_card_setup_intent_url_value: setup_intent_path,
-          payments__stripe_card_setup_client_secret_value: fact(authorization, :client_secret),
-          payments__stripe_card_confirmation_url_value: confirmation_url,
-          payments__stripe_card_request_key_value: request_key,
-          payments__stripe_card_result_url_value: fact(authorization, :result_url).presence || helpers.admin_settings_billing_payment_methods_url(customer_id, authorization_request_key: request_key),
-          payments__stripe_card_unavailable_text_value: I18n.t("comp_payments.shared.stripe_unavailable"),
-          payments__stripe_card_unexpected_error_value: I18n.t("comp_payments.stripe.unexpected_error"),
-          payments__stripe_card_setup_intent_failed_value: I18n.t("comp_payments.stripe.setup_intent_failed"),
-          payments__stripe_card_missing_client_secret_value: I18n.t("comp_payments.stripe.missing_client_secret"),
-          payments__stripe_card_missing_payment_method_value: I18n.t("comp_payments.stripe.missing_payment_method"),
-          payments__stripe_card_missing_confirmation_url_value: I18n.t("comp_billing.stripe.missing_confirmation_url"),
-          payments__stripe_card_server_error_value: I18n.t("comp_payments.stripe.server_error"),
-          payments__stripe_card_processing_text_value: I18n.t("comp_payments.stripe.processing")
-        }.transform_keys { |key| key.to_s.gsub("__", "--") }
+      def authorization_action
+        stripe = fact(authorization, :kind).to_s == "stripe_setup"
+        hint =
+          if stripe
+            I18n.t("settings_billing.payment_methods.stripe_setup_hint")
+          elsif fact(authorization, :kind).to_s == "redirect"
+            I18n.t("settings_billing.payment_methods.authorize_redirect_hint", provider: humanized_provider(authorization_provider))
+          end
+        AuthorizationActionComponent.new(
+          action: authorization, provider: authorization_provider, hint: hint,
+          submit_label: I18n.t(stripe ? "comp_payments.member.payment_methods.save_card" : "common.actions.continue"),
+          confirmation_url: confirmation_url, setup_intent_url: setup_intent_path, request_key: request_key,
+          result_url: fact(authorization, :result_url).presence ||
+                      helpers.admin_settings_billing_payment_methods_url(customer_id, authorization_request_key: request_key)
+        )
       end
     end
   end

@@ -36,17 +36,6 @@ RSpec.describe Payments::PlatformGateway do
     end
   end
 
-  describe ".available?" do
-    it "returns false for a newly created row" do
-      expect(described_class.available?("paypal")).to be(false)
-    end
-
-    it "returns true after marking a provider available" do
-      described_class.for_provider("alipay").update!(available: true)
-      expect(described_class.available?("alipay")).to be(true)
-    end
-  end
-
   describe "validations" do
     it "requires a provider" do
       gw = described_class.new(available: false)

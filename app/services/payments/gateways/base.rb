@@ -16,7 +16,8 @@ module Payments
     #   - declare a human-readable `display_name`
     #   - declare `credential_fields` — vendor-specific credential fields the
     #     Settings UI should render. Stored encrypted inside MerchantAccount#credentials.
-    #     Each is `{ name:, label:, type: (:string|:password|:text), encrypted: bool }`.
+    #     Each is `{ name:, label:, type: (:string|:password|:text), encrypted: bool, optional: bool }`.
+    #     `optional: true` is ignored by MerchantAccount#configured?.
     #   - declare `supported_flows` — subset of [:qr, :h5, :jsapi]
     #   - implement the API surface used by Payments::Activities::*:
     #       charge / query / refund / close / subscribe /
@@ -29,6 +30,11 @@ module Payments
     #
     # See Payments::Gateways::Alipay / WechatPay for reference implementations.
     class Base
+      # PSP calls must never hang a request thread: connect fast, allow slower
+      # reads for bill downloads and slow acquirer responses.
+      OPEN_TIMEOUT = 5
+      READ_TIMEOUT = 30
+
       class << self
         def key
           raise NotImplementedError, "#{name} must declare .key"
@@ -38,9 +44,10 @@ module Payments
           raise NotImplementedError, "#{name} must declare .display_name"
         end
 
-        # Array of `{ name:, label:, type:, encrypted: }`. Encrypted values are
-        # stored inside the JSON credentials blob and never round-trip back to
-        # the form (placeholder shown instead).
+        # Array of `{ name:, label:, type:, encrypted:, optional: }`. Encrypted values
+        # are stored inside the JSON credentials blob and never round-trip back to
+        # the form (placeholder shown instead). `optional: true` fields are not
+        # required for MerchantAccount#configured?.
         def credential_fields
           []
         end
@@ -54,10 +61,15 @@ module Payments
 
         # Subset of [:one_time, :recurring, :tokenized_cards, :refunds,
         # :reconciliation, :webhooks]. Drives Settings UI badges and feature
-        # guards (e.g. only show "save card for later" when :tokenized_cards).
+        # guards. :tokenized_cards means saved, merchant-chargeable payment
+        # tokens of any kind (cards or wallets).
         def capabilities
           %i[one_time refunds webhooks]
         end
+
+        # Whether #vault_card saves cards through a hosted setup flow; gates
+        # "save this card" at checkout and member card vaulting.
+        def vaults_cards? = false
 
         # ISO 4217 lowercase codes this gateway can transact in.
         def supported_currencies
@@ -84,18 +96,18 @@ module Payments
           new(account: nil).reported_capture(payload.is_a?(Hash) ? payload : {})
         end
 
-        # Zero-decimal (no minor unit) currencies per ISO 4217, sourced from
-        # RubyMoney via Billing::CurrencyResolver rather than a hand-maintained list.
-        def zero_decimal_currency?(code)
-          Billing::CurrencyResolver.zero_decimal?(code)
-        end
-
         # Per-gateway parser of incoming webhook bodies. Must return the
         # tenant-scoped merchant_id used to look up the right MerchantAccount,
         # without trusting the body cryptographically (verify_notification is
         # what does that, *after* the credential row is loaded).
         def extract_merchant_id(_headers, _body)
           raise NotImplementedError, "#{name} must implement .extract_merchant_id"
+        end
+
+        # Routes webhooks that echo no merchant id (disputes, async refunds)
+        # through the PSP operation id we stored as a payment's psp_transaction_id.
+        def merchant_id_for_psp_operation(psp_transaction_id)
+          Payments::CredentialResolver.for_psp_operation(provider: key, psp_transaction_id: psp_transaction_id)&.merchant_id
         end
 
         # Stable, PSP-assigned unique id for a verified notification, used by the
@@ -146,6 +158,34 @@ module Payments
           raise Payments::Errors::SignatureInvalid, "notification identifier must be a string"
         end
 
+        # Per-account readiness for recurring. Gateways may override.
+        def recurring_ready?(account) = capabilities.include?(:recurring)
+
+        # How a member authorizes recurring charges: :card_vault, :wallet,
+        # :pay_and_sign. nil = this gateway has no member recurring flow.
+        def member_recurring_flow = nil
+
+        def recurring_cycles = Payments::Subscription::CYCLES
+
+        # nil = unlimited live payments-managed agreements per member.
+        def live_agreements_per_member = nil
+
+        # Whether the browser may be sent to +url+ (approval, signing or H5 checkout pages).
+        def redirect_url_allowed?(_url) = false
+
+        private def https_destination?(url, hosts:, path: nil)
+          return false unless url.is_a?(String)
+
+          uri = URI.parse(url)
+          uri.scheme == "https" && hosts.include?(uri.host) && uri.port == 443 && uri.userinfo.nil? &&
+            uri.fragment.nil? && (path.nil? || uri.path == path)
+        rescue URI::InvalidURIError
+          false
+        end
+
+        # nil => controller answers `head :ok`; otherwise `{ body:, content_type: }`.
+        def notification_ack(_body) = nil
+
         def register!
           Payments::Gateways.register(self)
         end
@@ -178,19 +218,39 @@ module Payments
       def charge_token(order:, payment:, payment_method:);   raise NotImplementedError; end
       def fetch_payment_method(psp_pm_id);                   raise NotImplementedError; end
 
+      def start_wallet_setup(reference:, return_url:, cancel_url:)
+        raise NotImplementedError
+      end
+
+      def complete_wallet_setup(setup_id:, psp_customer_id:, request_id:)
+        raise NotImplementedError
+      end
+
+      def sign_with_payment(order:, payment:, subscription:, flow:, openid: nil, client_ip: nil)
+        raise NotImplementedError
+      end
+
+      def query_agreement(subscription:)
+        raise NotImplementedError
+      end
+
       def reported_capture(_payload)
         { amount: nil, currency: nil, settled_at: nil }
       end
 
       # Turns a verified notification into the plain-hash events that
       # Payments::Activities::HandleWebhook applies; unknown events return []:
-      #   { kind: :payment, out_trade_no:, state: (:succeeded | :closed | nil), psp_transaction_id:,
-      #     amount:, currency:, settled_at:, notify:, card_setup: (optional :card_setup event) }
+      #   { kind: :payment, out_trade_no:, state: (:succeeded | :closed | :failed | :retry | nil),
+      #     psp_transaction_id:, amount:, currency:, settled_at:, notify:, reason:,
+      #     card_setup: (optional :card_setup event) }
       #   { kind: :refund, success:, out_refund_no:, psp_refund_id:, settled_at:, notify:,
       #     assertion: { out_trade_no:, psp_transaction_id:, amount:, currency: } }
       #   { kind: :dispute, psp_dispute_id:, psp_transaction_id:, reason:, status:, raw:,
       #     amount: (major units) or amount_minor: (minor units of the payment's currency) }
       #   { kind: :card_setup, setup_intent_id:, psp_customer_id:, psp_payment_method_id:, raw: }
+      #   { kind: :agreement, agreement_code:, psp_agreement_id:, state: (:signed | :terminated),
+      #     payer_ref:, plan_ref:, at:, raw: }
+      #   { kind: :payment_method_revoked, psp_payment_method_id:, raw: }
       # A nil amount/currency means "not asserted"; state nil is non-terminal.
       def parse_webhook(_payload); raise NotImplementedError; end
 
@@ -250,11 +310,6 @@ module Payments
         raise Payments::Errors::CredentialsMissing, "invalid canonical application URL configuration"
       end
 
-      # PSP calls must never hang a request thread: connect fast, allow slower
-      # reads for bill downloads and slow acquirer responses.
-      OPEN_TIMEOUT = 5
-      READ_TIMEOUT = 30
-
       # Transport goes through OutboundHttp (the app-level Faraday wrapper);
       # this layer only owns the payments-specific error mapping.
       def http_post(url, body:, headers: {})
@@ -263,6 +318,10 @@ module Payments
 
       def http_get(url, headers: {})
         do_request(:get, url, headers: headers)
+      end
+
+      def http_delete(url, headers: {})
+        do_request(:delete, url, headers: headers)
       end
 
       # JSON convenience over the transport layer: issue the request and parse the
@@ -284,7 +343,7 @@ module Payments
 
         # A server error or throttled/conflicting write does not prove the PSP
         # did not execute it. Keep the caller's financial idempotency key alive.
-        if method == :post && (res.code.to_i >= 500 || [409, 429].include?(res.code.to_i))
+        if method == :post && Payments::Errors.uncertain_http_status?(res.code)
           raise Payments::Errors::TransportError, "uncertain PSP write (HTTP #{res.code})"
         end
 

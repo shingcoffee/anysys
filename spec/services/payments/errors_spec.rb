@@ -67,6 +67,13 @@ RSpec.describe Payments::Errors do
     end
   end
 
+  describe ".uncertain_http_status?" do
+    it "flags server errors, conflicts and throttling, but not definitive client errors" do
+      expect([500, "503", 409, 429].map { |status| described_class.uncertain_http_status?(status) }).to all(be(true))
+      expect([200, 400, "402", 404, nil].map { |status| described_class.uncertain_http_status?(status) }).to all(be(false))
+    end
+  end
+
   it "always classifies transport/timeouts as uncertain" do
     error = Payments::Errors::TransportError.new("timeout")
     expect(error).to be_uncertain

@@ -7,7 +7,7 @@ module Billing
         Result.transaction(coupon) do
           form = Contracts::Coupon.new(coupon)
           unless form.validate(params.to_h.except(:archived_at, "archived_at"))
-            next Result.invalid(:validation_failed, record: coupon, form: form, errors: form.errors.messages)
+            next Result.invalid(:validation_failed, record: coupon, form: form)
           end
           form.sync
           coupon.save!

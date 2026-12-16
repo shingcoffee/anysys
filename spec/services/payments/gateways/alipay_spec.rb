@@ -35,9 +35,29 @@ RSpec.describe Payments::Gateways::Alipay do
       expect("AlipayClient/9.9").to match(described_class.jsapi_user_agent_pattern)
     end
 
+    it "sends the browser only to signed https gateway.do pages" do
+      expect(described_class.redirect_url_allowed?("https://openapi.alipay.com/gateway.do?sign=abc")).to be(true)
+      expect(described_class.redirect_url_allowed?("#{described_class::SANDBOX_GATEWAY}?sign=abc")).to be(true)
+      expect(described_class.redirect_url_allowed?("http://openapi.alipay.com/gateway.do")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://openapi.alipay.com/other.do")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://openapi.alipay.com/gateway.do#frag")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://evil.example/gateway.do")).to be(false)
+    end
+
     it "extracts the merchant_id from a webhook body's app_id" do
       body = URI.encode_www_form(app_id: "2088app", trade_status: "TRADE_SUCCESS")
       expect(described_class.extract_merchant_id({}, body)).to eq("2088app")
+    end
+
+    it "acks notifications with the plaintext success body Alipay requires" do
+      expect(described_class.notification_ack(nil)).to eq(body: "success", content_type: "text/plain")
+    end
+
+    it "has no member recurring flow" do
+      expect(described_class.member_recurring_flow).to be_nil
+      expect(described_class.recurring_cycles).to eq(Payments::Subscription::CYCLES)
+      expect(described_class.live_agreements_per_member).to be_nil
+      expect(described_class.redirect_url_allowed?("https://paypal.com/agreements/approve")).to be(false)
     end
   end
 

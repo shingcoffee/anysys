@@ -132,6 +132,44 @@ RSpec.describe Payments::MerchantAccount, type: :model do
       a.write_credentials(private_key_pem: "x") # platform_public_key_pem missing
       expect(a).not_to be_configured
     end
+
+    it "ignores credential fields declared with optional: true" do
+      allow(Payments::Gateways::Alipay).to receive(:credential_fields).and_return([
+        { name: :private_key_pem, label: "k", type: :text, encrypted: true },
+        { name: :platform_public_key_pem, label: "p", type: :text, encrypted: true },
+        { name: :plan_id, label: "optional", type: :string, encrypted: false, optional: true }
+      ])
+      expect(acct).to be_configured
+    end
+  end
+
+  describe "placeholder merchant ids" do
+    it "builds the provisioner placeholder for a (provider, mode, customer)" do
+      expect(described_class.placeholder_merchant_id(provider: "alipay", mode: "sandbox", customer_id: 7))
+        .to eq("unset-alipay-sandbox-7")
+    end
+
+    it "recognizes only the exact placeholder for this row" do
+      expect(acct(merchant_id: "unset-alipay-sandbox-#{customer.id}")).to be_placeholder_merchant_id
+      expect(acct(merchant_id: "unset-real-account")).not_to be_placeholder_merchant_id
+    end
+  end
+
+  describe "#credentials_saved?" do
+    it "is true for a real merchant_id with every credential stored, even when disabled" do
+      expect(acct(status: "disabled")).to be_credentials_saved
+    end
+
+    it "is false for the placeholder merchant_id or a missing credential" do
+      expect(acct(merchant_id: "unset-alipay-sandbox-#{customer.id}")).not_to be_credentials_saved
+      partial = described_class.new(customer_id: customer.id, provider: "alipay", mode: "sandbox", merchant_id: "M1")
+      partial.write_credentials(private_key_pem: "x")
+      expect(partial).not_to be_credentials_saved
+    end
+
+    it "is false for a provider that is no longer registered" do
+      expect(described_class.new(provider: "legacy_psp", merchant_id: "M1")).not_to be_credentials_saved
+    end
   end
 
   it "rejects a merchant_id already used on the same provider" do

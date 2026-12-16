@@ -30,13 +30,15 @@ module Payments
              .merge(VERIFICATION_KEY => { "merchant_account_id" => signing_account_id })
     end
 
+    def self.strip_envelope(payload)
+      payload.except(VERIFICATION_KEY, PROCESSING_KEY)
+    end
+
     def signing_account_id
       payload.dig(VERIFICATION_KEY, "merchant_account_id")
     end
 
-    def verified_payload
-      payload.except(VERIFICATION_KEY, PROCESSING_KEY)
-    end
+    def verified_payload = self.class.strip_envelope(payload)
 
     # Only these short ledger mutations hold an event transaction. Provider HTTP
     # and projection run after claim commits; handlers retain domain idempotency.
@@ -86,11 +88,6 @@ module Payments
 
         update!(status: "failed")
       end
-    end
-
-    def mark_processed!(customer_id: nil)
-      update!(status: "processed", processed_at: Time.current,
-              customer_id: customer_id || self.customer_id)
     end
   end
 end

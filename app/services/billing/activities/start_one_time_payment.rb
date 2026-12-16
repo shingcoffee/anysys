@@ -10,12 +10,14 @@ module Billing
     class StartOneTimePayment
       def self.call(...) = new(...).call
 
-      def initialize(invoice:, provider:, request: nil, openid: nil, at: Time.current)
+      def initialize(invoice:, provider:, request: nil, openid: nil, at: Time.current, actor: nil, authorize_renewal: false)
         @invoice = invoice
         @provider = provider.to_s.strip
         @request = request || OpenStruct.new(user_agent: "", remote_ip: nil)
         @openid = openid
         @at = at
+        @actor = actor
+        @authorize_renewal = authorize_renewal
       end
 
       def call
@@ -23,30 +25,16 @@ module Billing
 
         form = Contracts::OneTimePayment.new(OpenStruct.new)
         unless form.validate(provider: provider, invoice_id: invoice&.id, openid: @openid)
-          return Billing::Result.invalid(:validation_failed, form: form, errors: form.errors.messages, invoice: invoice)
+          return Billing::Result.invalid(:validation_failed, form: form, invoice: invoice)
         end
-        if (blocked = payability_result)
-          return blocked
-        end
-        unless OneTimeProviders.call(currency: invoice.currency).any? { |entry| entry[:key] == provider }
-          form.errors.add(:provider, I18n.t("admin_settings.flash.billing.reasons.provider_unavailable"))
-          return Billing::Result.invalid(:provider_unavailable, form: form, errors: form.errors.messages, invoice: invoice)
-        end
+        rejection = payability_result || provider_rejection(form) || renewal_rejection(form)
+        return rejection if rejection
 
-        resolved = resume_or_replace_existing
-        return resolved if resolved
-
-        prepare_attempt || submit
+        resume_or_replace_existing || prepare_attempt || submit
       rescue ActiveRecord::RecordNotUnique
         Billing::Result.new(status: :conflict, invoice: invoice.reload, reason: :concurrent_collection)
       rescue Payments::Errors::ApiError => error
-        if Payments::Activities::AttemptSafety.definitive_rejection?(error)
-          @payment&.mark_failed!(reason: Providers.failure_code(error))
-          Collector.complete(@attempt, { status: :failed, failure_code: Providers.failure_code(error) }, at: at) if @attempt
-          Billing::Result.new(status: :invalid, invoice: invoice.reload, reason: :one_time_charge_failed)
-        else
-          unresolved_charge
-        end
+        Payments::Activities::AttemptSafety.definitive_rejection?(error) ? charge_rejected(error) : unresolved_charge
       rescue Payments::Errors::TransportError, Payments::Errors::CredentialsMissing
         unresolved_charge
       end
@@ -63,36 +51,27 @@ module Billing
         identity_reason = Providers.invoice_identity_reason(invoice)
         return blocked(identity_reason) if identity_reason
 
-        blocked(:request_expired) if at > invoice.collection_deadline || %w[cancelled expired].include?(invoice.subscription.status)
+        blocked(:request_expired) if Collector.request_expired?(invoice, at)
       end
 
-      def submit
-        CollectionAttempt.where(id: @attempt.id, state: "prepared").update_all(
-          state: "submitting", submitted_at: at, claimed_at: at, reconcile_at: at + Collector::RECONCILE_DELAY
-        )
-        result = Payments::Gateway.charge(customer: Providers.platform, order: @order, payment: @payment,
-                                          flow: @payment.flow.to_sym, openid: @openid)
-        @payment.mark_submitted!(result[:psp_transaction_id], result[:prepay_payload])
-        Collector.with_invoice(invoice) do
-          @attempt.reload
-          unless %w[succeeded failed].include?(@attempt.state)
-            @attempt.update!(state: "pending", claimed_at: nil, reconcile_at: at + Collector::RECONCILE_DELAY)
-          end
-        end
-        if @payment.reload.status == "succeeded"
-          MarkInvoicePaid.call(invoice: invoice, payment: @payment, source: :gateway)
-          return succeeded(reload: true)
-        end
-        Billing::Result.new(status: :action_required, invoice: invoice, record: @attempt.reload,
-                            action: OneTimePaymentAction.for(invoice: invoice.reload))
+      def provider_rejection(form)
+        return if OneTimeProviders.call(currency: invoice.currency).any? { |entry| entry[:key] == provider }
+
+        reject(form, :provider_unavailable)
       end
 
-      # The PSP may have accepted the charge; reconciliation decides.
-      def unresolved_charge
-        return Billing::Result.new(status: :invalid, invoice: invoice, reason: :provider_unavailable) unless @attempt
+      def renewal_rejection(form)
+        return unless @authorize_renewal
+        return reject(form, :authorize_renewal_unavailable) unless Providers.adapter_class(provider)&.setup_kind == :pay_and_sign
+        return reject(form, :admin_required) unless PaymentAuthorization.authorizer?(@actor, invoice.customer_id)
 
-        Collector.complete(@attempt, { status: :unknown }, at: at)
-        Billing::Result.new(status: :pending, invoice: invoice.reload, reason: :in_flight)
+        available = AvailableProviders.call(customer: invoice.customer, currency: invoice.currency, interval: invoice.renewal_interval)
+        reject(form, :provider_unavailable) unless available.any? { |entry| entry[:key] == provider }
+      end
+
+      def reject(form, reason)
+        form.errors.add(:provider, I18n.t("admin_settings.flash.billing.reasons.#{reason}"))
+        Billing::Result.invalid(reason, form: form, invoice: invoice)
       end
 
       # Returns a Result when an earlier attempt decides the outcome, else nil
@@ -102,26 +81,43 @@ module Billing
           reconciled = Collector.reconcile(invoice, at: at)
           return reconciled if invoice.reload.paid? || reconciled.status == :blocked
         end
-        return conflict if invoice.collection_attempts.inflight.where.not(billing_payment_method_id: nil).exists?
+        return conflict if invoice.collection_attempts.inflight.off_session.exists?
 
-        existing = invoice.collection_attempts.inflight.where(billing_payment_method_id: nil).order(:ordinal).last
-        return unless existing
+        existing = invoice.collection_attempts.inflight.one_time.order(:ordinal).last
+        replace_existing(existing) if existing
+      end
+
+      def replace_existing(existing)
+        if (retired = Collector.retire_unissued_checkout(existing, at: at))
+          return retired if invoice.reload.paid? || retired.status == :blocked
+
+          return
+        end
         return conflict unless existing.state == "pending"
 
-        existing_payment = existing.payment
-        if existing_payment&.provider == provider && existing_payment.status == "pending" &&
-           !Payments::Activities::AttemptSafety.expired?(existing_payment, provider: provider)
-          action = OneTimePaymentAction.for(invoice: invoice.reload)
-          return Billing::Result.new(status: :action_required, invoice: invoice, record: existing, action: action) if action
-        end
+        payment = existing.payment
+        resumed = resume_checkout(existing, payment)
+        return resumed if resumed
 
-        if existing_payment&.status == "pending"
-          resolved = query_existing(existing_payment) || close_existing(existing_payment)
+        if payment&.status == "pending"
+          resolved = query_existing(payment) || close_existing(payment)
           return resolved if resolved
 
-          existing_payment.mark_closed!
+          payment.mark_closed!
         end
+        retire_switched(existing)
+      end
 
+      # The same provider's live checkout is returned instead of charging again.
+      def resume_checkout(existing, payment)
+        return unless payment&.provider == provider && payment.status == "pending" &&
+                      !Payments::Activities::AttemptSafety.expired?(payment, provider: provider)
+
+        action = OneTimePaymentAction.for(invoice: invoice.reload)
+        Billing::Result.new(status: :action_required, invoice: invoice, record: existing, action: action) if action
+      end
+
+      def retire_switched(existing)
         Collector.with_invoice(invoice) do
           existing.reload
           if existing.state == "pending"
@@ -177,50 +173,117 @@ module Billing
       # write. Returns a Result instead when the invoice is no longer payable.
       def prepare_attempt
         prepared = Collector.with_invoice(invoice) do
-          if (blocked = payability_result)
-            next blocked
-          end
-          next conflict if Collector.unresolved?(invoice)
-
-          account = Payments::CredentialResolver.call(customer: Providers.platform, provider: provider)
-          amount = BigDecimal(invoice.total_cents.to_s) / 100
-          order = Payments::Order.unscoped_by_tenant.find_or_create_by!(
-            customer_id: Collector::PLATFORM_OWNER_CUSTOMER_ID, external_ref: Payments::Order.billing_invoice_ref(invoice.id)
-          ) do |row|
-            row.amount = amount
-            row.currency = invoice.currency
-            row.subject = invoice.terms_snapshot.fetch("name")
-          end
-          unless order.amount == amount && order.currency == invoice.currency
-            raise Payments::Errors::OrderInFlight, "billing order financial identity mismatch"
-          end
-          order.update!(status: "pending") if %w[failed closed].include?(order.status)
-
-          key = Payments::OutTradeNo.generate(prefix: "bi", customer_id: invoice.customer_id)
-          payment = Payments::Payment.create!(
-            customer_id: Collector::PLATFORM_OWNER_CUSTOMER_ID, payment_order: order, provider: provider,
-            flow: Payments::FlowSelector.call(request: @request, provider: provider).to_s, out_trade_no: key, amount: amount
-          )
-          context = Payments::Activities::PrepareAttempt.call(
-            customer: Providers.platform, order: order, payment: payment, operation: "charge",
-            attributes: { billing_invoice_id: invoice.id, billing_one_time: true, openid: @openid, save_card: false,
-                          client_ip: (@request.remote_ip if @request.respond_to?(:remote_ip)) }
-          )
-          unless context["merchant_account_id"] == account.id
-            raise Payments::Errors::CredentialsMissing, "pinned billing account differs from prepared payment"
-          end
-          attempt = invoice.collection_attempts.create!(
-            customer_id: invoice.customer_id, ordinal: invoice.collection_attempts.maximum(:ordinal).to_i + 1,
-            request_key: key, payment: payment, billing_payment_method_id: nil, merchant_account_id: account.id,
-            state: "prepared", reconcile_at: at + Collector::RECONCILE_DELAY
-          )
-          invoice.update!(collection_state: "pending", collection_claimed_at: at)
-          [order, payment, attempt]
+          payability_result || (conflict if Collector.unresolved?(invoice)) || create_attempt
         end
         return prepared if prepared.is_a?(Billing::Result)
 
         @order, @payment, @attempt = prepared
+        @renewal_method = renewal_method_for(@payment)
         nil
+      end
+
+      # Runs under the invoice lock. Returns [order, payment, attempt], or a
+      # Result when the renewal authorization cannot be prepared.
+      def create_attempt
+        if @authorize_renewal
+          renewal = prepare_renewal_authorization
+          return Billing::Result.invalid(:authorize_renewal_unavailable, invoice: invoice) if renewal.status == :invalid
+
+          renewal_method = renewal.payment_method
+        end
+        account = Payments::CredentialResolver.call(customer: Providers.platform, provider: provider)
+        order = Collector.platform_order!(invoice)
+        order.update!(status: "pending") if %w[failed closed].include?(order.status)
+        key = Payments::OutTradeNo.generate(prefix: "bi", customer_id: invoice.customer_id)
+        payment = Payments::Payment.create!(
+          customer_id: Collector::PLATFORM_OWNER_CUSTOMER_ID, payment_order: order, provider: provider,
+          flow: Payments::FlowSelector.call(request: @request, provider: provider).to_s, out_trade_no: key, amount: order.amount
+        )
+        pin_attempt_context!(order, payment, account, renewal_method)
+        attempt = invoice.collection_attempts.create!(
+          customer_id: invoice.customer_id, ordinal: Collector.next_ordinal(invoice),
+          request_key: key, payment: payment, billing_payment_method_id: nil, merchant_account_id: account.id,
+          state: "prepared", reconcile_at: at + Collector::RECONCILE_DELAY
+        )
+        invoice.update!(collection_state: "pending", collection_claimed_at: at)
+        [order, payment, attempt]
+      end
+
+      def prepare_renewal_authorization
+        PrepareRenewalAuthorization.call(
+          customer: invoice.customer, actor: @actor, provider: provider, request_key: SecureRandom.uuid,
+          currency: invoice.currency, cycle: invoice.renewal_interval, subscription: invoice.subscription
+        )
+      end
+
+      def pin_attempt_context!(order, payment, account, renewal_method)
+        attributes = { billing_invoice_id: invoice.id, billing_one_time: true, openid: @openid, save_card: false,
+                       client_ip: Payments::ClientIp.from(@request) }
+        if renewal_method
+          attributes[:billing_renewal_method_id] = renewal_method.id
+          attributes[:request_serial] = Time.current.to_i * 1000 + SecureRandom.random_number(1000)
+        end
+        context = Payments::Activities::PrepareAttempt.call(
+          customer: Providers.platform, order: order, payment: payment,
+          operation: renewal_method ? "sign_with_payment" : "charge", attributes: attributes
+        )
+        return if context["merchant_account_id"] == account.id
+
+        raise Payments::Errors::CredentialsMissing, "pinned billing account differs from prepared payment"
+      end
+
+      # The attempt stays one-time (no billing_payment_method_id) so confirmation
+      # and failure handling follow the one-time path; the contract being signed
+      # is carried in the payment's attempt context only.
+      def renewal_method_for(payment)
+        id = payment.attempt_context["billing_renewal_method_id"]
+        return unless id
+
+        Billing::PaymentMethod.unscoped_by_tenant.find_by!(id: id, customer_id: invoice.customer_id)
+      end
+
+      def submit
+        Collector.claim_submission!(@attempt, at)
+        response = submit_to_provider
+        @payment.mark_submitted!(response[:psp_transaction_id], response[:prepay_payload])
+        Collector.with_invoice(invoice) do
+          @attempt.reload
+          unless %w[succeeded failed].include?(@attempt.state)
+            @attempt.update!(state: "pending", claimed_at: nil, reconcile_at: at + Collector::RECONCILE_DELAY)
+          end
+        end
+        if @payment.reload.status == "succeeded"
+          MarkInvoicePaid.call(invoice: invoice, payment: @payment, source: :gateway)
+          return succeeded(reload: true)
+        end
+        Billing::Result.new(status: :action_required, invoice: invoice, record: @attempt.reload,
+                            action: OneTimePaymentAction.for(invoice: invoice.reload))
+      end
+
+      def submit_to_provider
+        if @renewal_method
+          Payments::Gateway.sign_with_payment(customer: Providers.platform, order: @order, payment: @payment,
+            subscription: @renewal_method.payments_subscription, flow: @payment.flow.to_sym,
+            merchant_account: @renewal_method.merchant_account)
+        else
+          Payments::Gateway.charge(customer: Providers.platform, order: @order, payment: @payment,
+                                   flow: @payment.flow.to_sym, openid: @openid)
+        end
+      end
+
+      def charge_rejected(error)
+        code = Providers.failure_code(error)
+        @payment&.mark_failed!(reason: code)
+        Collector.complete(@attempt, { status: :failed, failure_code: code }, at: at) if @attempt
+        Billing::Result.new(status: :invalid, invoice: invoice.reload, reason: :one_time_charge_failed)
+      end
+
+      # The PSP may have accepted the charge; reconciliation decides.
+      def unresolved_charge
+        return Billing::Result.new(status: :invalid, invoice: invoice, reason: :provider_unavailable) unless @attempt
+
+        Collector.complete(@attempt, { status: :unknown }, at: at)
+        Billing::Result.new(status: :pending, invoice: invoice.reload, reason: :in_flight)
       end
 
       def succeeded(reload: false)

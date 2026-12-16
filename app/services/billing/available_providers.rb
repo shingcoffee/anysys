@@ -3,20 +3,23 @@
 module Billing
   module AvailableProviders
     def self.call(customer:, currency:, interval: nil)
-      return [] unless %w[USD CNY].include?(currency.to_s.upcase)
-      platform = Customer.find_by(id: Collector::PLATFORM_OWNER_CUSTOMER_ID)
-      return [] unless platform
-      interval ||= Entitlements.current_subscription(customer: customer)&.interval || "monthly"
+      gateways = Providers.platform_gateways(currency)
+      return [] if gateways.empty?
 
-      Payments::EligibleGateways.for(platform, currency: currency).filter_map do |gateway|
-        key = gateway.key.to_s
+      interval ||= Entitlements.current_subscription(customer: customer)&.interval || "monthly"
+      mode = Payments::CredentialResolver.default_mode
+      gateways.filter_map do |gateway|
+        adapter = Providers.adapter_class(gateway.key)
         caps = gateway.capabilities
-        next unless Providers.supported?(key) && caps.include?(:recurring) &&
-          (caps.include?(:billing_agreements) || caps.include?(:tokenized_cards))
-        next if key == "alipay" && (currency.to_s.upcase != "CNY" || interval != "monthly")
-        { key: key, label_key: "comp_payments.gateways.#{key}.name",
-          setup_kind: key == "stripe" ? :stripe_setup : :redirect,
-          supported_currencies: gateway.supported_currencies.map(&:upcase) }
+        next unless adapter && caps.include?(:recurring) && (caps.include?(:billing_agreements) || caps.include?(:tokenized_cards))
+        next unless adapter.available?(currency: currency, interval: interval)
+
+        account = Payments::MerchantAccount.unscoped_by_tenant.active.find_by(
+          customer_id: Collector::PLATFORM_OWNER_CUSTOMER_ID, provider: gateway.key.to_s, mode: mode
+        )
+        next unless gateway.recurring_ready?(account)
+
+        Providers.descriptor(gateway, setup_kind: adapter.setup_kind)
       end
     end
   end

@@ -19,12 +19,14 @@ en:
       name: "Payments"
       entries:
         transactions: "Transactions"
+        subscriptions: "Subscriptions"
         reconciliations: "Reconciliations"
         disputes: "Disputes"
       settings:
         merchant_accounts: "Merchant Accounts"
       titles:
         transactions: "Transactions"
+        subscriptions: "Subscriptions"
       member:
         label: "Payments"
         title: "Payments"

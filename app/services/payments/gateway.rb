@@ -34,9 +34,7 @@ module Payments
       end
 
       def cancel_subscription(customer:, subscription:, merchant_account: nil)
-        validate_subscription_customer!(customer, subscription)
-        billing_account!(customer, subscription.provider, merchant_account) if subscription.billing_owned?
-        gateway_for(customer, subscription.provider, merchant_account: merchant_account, historical: merchant_account.present?).cancel_subscription(subscription: subscription)
+        subscription_gateway(customer, subscription, merchant_account).cancel_subscription(subscription: subscription)
       end
 
       def charge_subscription(customer:, subscription:, payment:, merchant_account: nil)
@@ -66,7 +64,7 @@ module Payments
       end
 
       def detach_token(customer:, payment_method:, merchant_account: nil)
-        raise Payments::Errors::TenantMismatch, "token customer mismatch" unless payment_method.customer_id == customer.id
+        validate_token_customer!(customer, payment_method)
         billing_account!(customer, payment_method.provider, merchant_account) if payment_method.billing_token?
         gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: merchant_account.present?).detach_token(payment_method: payment_method)
       end
@@ -88,20 +86,17 @@ module Payments
       end
 
       def billing_setup_intent(customer:, payment_method:, merchant_account:)
-        billing_method_account!(customer, payment_method, merchant_account)
-        gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: true)
+        billing_method_gateway(customer, payment_method, merchant_account)
           .billing_setup_intent(authorization_reference: payment_method.authorization_reference)
       end
 
       def billing_cancel_setup_intent(customer:, payment_method:, merchant_account:)
-        billing_method_account!(customer, payment_method, merchant_account)
-        gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: true)
+        billing_method_gateway(customer, payment_method, merchant_account)
           .billing_cancel_setup_intent(authorization_reference: payment_method.authorization_reference)
       end
 
       def billing_find_setup_intent(customer:, payment_method:, merchant_account:)
-        billing_method_account!(customer, payment_method, merchant_account)
-        gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: true)
+        billing_method_gateway(customer, payment_method, merchant_account)
           .billing_find_setup_intent(billing_payment_method_id: payment_method.id)
       end
 
@@ -113,6 +108,42 @@ module Payments
         gateway = gateway_for(customer, subscription.provider, merchant_account: merchant_account, historical: return_url.nil?)
         return gateway.billing_authorization(subscription: subscription, return_url: return_url) if return_url
         gateway.query_agreement(subscription: subscription)
+      end
+
+      def start_wallet_setup(customer:, provider:, reference:, return_url:, cancel_url:, merchant_account: nil)
+        billing_account!(customer, provider, merchant_account) if merchant_account
+        gateway_for(customer, provider, merchant_account: merchant_account).start_wallet_setup(
+          reference: reference, return_url: return_url, cancel_url: cancel_url
+        )
+      end
+
+      def complete_wallet_setup(customer:, payment_method:, request_id:, merchant_account: nil)
+        validate_token_customer!(customer, payment_method)
+        setup_id = payment_method.pending_setup_id
+        raise Payments::Errors::Error, "wallet setup is not pending" if setup_id.blank?
+
+        billing_account!(customer, payment_method.provider, merchant_account) if payment_method.billing_token?
+        gateway_for(customer, payment_method.provider, merchant_account: merchant_account).complete_wallet_setup(
+          setup_id: setup_id, psp_customer_id: payment_method.psp_customer_id, request_id: request_id
+        )
+      end
+
+      def sign_with_payment(customer:, order:, payment:, subscription:, flow:, merchant_account: nil)
+        validate_payment_order!(customer, order, payment)
+        validate_subscription_customer!(customer, subscription) unless subscription.billing_owned?
+        billing_account!(customer, subscription.provider, merchant_account) if subscription.billing_owned?
+        unless payment.provider == subscription.provider
+          raise Payments::Errors::TenantMismatch, "subscription payment provider mismatch"
+        end
+        gateway_for_payment(customer, payment, merchant_account: merchant_account, historical: false).sign_with_payment(
+          order: order, payment: payment, subscription: subscription, flow: flow,
+          openid: payment.attempt_context["openid"].presence,
+          client_ip: payment.attempt_context["client_ip"].presence
+        )
+      end
+
+      def query_agreement(customer:, subscription:, merchant_account: nil)
+        subscription_gateway(customer, subscription, merchant_account).query_agreement(subscription: subscription)
       end
 
       def fetch_payment_method(customer:, provider:, psp_pm_id:, merchant_account: nil, historical: false)
@@ -143,12 +174,25 @@ module Payments
       private
 
       def pending_setup_call(customer, payment_method, operation, historical:)
-        raise Payments::Errors::TenantMismatch, "token customer mismatch" unless payment_method.customer_id == customer.id
+        validate_token_customer!(customer, payment_method)
         setup_intent_id = payment_method.pending_setup_id
         return if setup_intent_id.blank?
 
         gateway_for(customer, payment_method.provider, historical: historical)
           .public_send(operation, setup_intent_id: setup_intent_id)
+      end
+
+      # An explicit (pinned) merchant account may be disabled by now; without
+      # one, the operation needs a currently usable account.
+      def subscription_gateway(customer, subscription, merchant_account)
+        validate_subscription_customer!(customer, subscription)
+        billing_account!(customer, subscription.provider, merchant_account) if subscription.billing_owned?
+        gateway_for(customer, subscription.provider, merchant_account: merchant_account, historical: merchant_account.present?)
+      end
+
+      def billing_method_gateway(customer, payment_method, merchant_account)
+        billing_method_account!(customer, payment_method, merchant_account)
+        gateway_for(customer, payment_method.provider, merchant_account: merchant_account, historical: true)
       end
 
       def gateway_for_payment(customer, payment, merchant_account: nil, historical: true)
@@ -173,6 +217,10 @@ module Payments
 
       def validate_subscription_customer!(customer, subscription)
         raise Payments::Errors::TenantMismatch, "subscription customer mismatch" unless subscription.customer_id == customer.id
+      end
+
+      def validate_token_customer!(customer, payment_method)
+        raise Payments::Errors::TenantMismatch, "token customer mismatch" unless payment_method.customer_id == customer.id
       end
 
       def validate_payment_order!(customer, order, payment)

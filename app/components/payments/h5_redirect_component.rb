@@ -8,9 +8,13 @@ module Payments
   class H5RedirectComponent < ApplicationComponent
     def initialize(payment:)
       @payment = payment
-      @url     = payment.prepay_payload["h5_url"]
+      url      = payment.prepay_payload["h5_url"]
+      @url     = url if Payments::Gateways.find(payment.provider)&.redirect_url_allowed?(url)
     end
 
     attr_reader :payment, :url
+
+    # The Stimulus jump would reload this page in a loop without a destination.
+    def render? = url.present?
   end
 end

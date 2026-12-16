@@ -32,6 +32,14 @@ RSpec.describe Payments::Gateways::Stripe do
 
     it "declares card capabilities" do
       expect(described_class.capabilities).to include(:tokenized_cards, :recurring, :one_time)
+      expect(described_class.vaults_cards?).to be(true)
+    end
+
+    it "authorizes member recurring via a vaulted card" do
+      expect(described_class.member_recurring_flow).to eq(:card_vault)
+      expect(described_class.recurring_cycles).to eq(Payments::Subscription::CYCLES)
+      expect(described_class.live_agreements_per_member).to be_nil
+      expect(described_class.redirect_url_allowed?("https://paypal.com/agreements/approve")).to be(false)
     end
 
     it "declares a broad set of supported currencies including usd" do

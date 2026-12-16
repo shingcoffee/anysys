@@ -6,12 +6,29 @@ en:
           attributes:
             provider:
               tokenized_cards_unsupported: does not support saved cards
+        "payments/contracts/subscription":
+          attributes:
+            provider:
+              recurring_unavailable: does not support recurring payments
+            currency:
+              currency_unsupported: is not supported by this payment provider
+            cycle:
+              cycle_unsupported: is not supported by this payment provider
+            payment_method:
+              payment_method_invalid: must be a saved payment method of this member for this provider
+            user:
+              member_invalid: must be a member of this customer
+              live_subscription_exists: already has an active subscription with this provider
   comp_payments:
     gateways:
       stripe:
         name: "Stripe"
       alipay:
         name: "Alipay"
+      paypal:
+        name: "PayPal"
+      wechat_pay:
+        name: "WeChat Pay (China)"
     flash:
       no_active_request: "No active payment request."
       refunded: "Refund submitted."
@@ -22,6 +39,17 @@ en:
       refund_exceeds_remainder: "The refund amount %{amount} exceeds the refundable balance of %{remainder}."
       refund_billing_collection: "Invoice collections are refunded from Billing, not from Payments."
       subscription_cancel_unavailable: "The payment provider is not configured, so this subscription could not be cancelled."
+      subscription_created: "Subscription created."
+      subscription_cancelled: "Subscription cancelled."
+      subscription_create_unavailable: "The payment provider is not configured, so this subscription could not be created."
+      wallet_unavailable: "%{provider} can't be added right now."
+      wallet_setup_failed: "We couldn't start saving your %{provider} account. Please try again."
+      wallet_setup_limit: "You have too many unfinished %{provider} setups. Finish or cancel one, then try again."
+      wallet_approve_invalid: "%{provider} returned an unexpected approval link, so nothing was saved."
+      wallet_tenant_mismatch: "This %{provider} account can't be saved for this account."
+      agreement_signup_invalid: "This subscription cannot start automatic renewal authorization right now."
+      agreement_signup_unavailable: "The payment provider is not configured, so authorization could not be started."
+      agreement_signup_openid_invalid: "The payer identifier is not valid."
       webhook_redriven: "Webhook event re-queued for processing."
       webhook_redrive_not_retryable: "Only received or failed webhook events can be redriven."
       already_settled: "This order has already been paid."
@@ -274,6 +302,7 @@ en:
         add_card_title: "Add card"
         save_card: "Save card"
         not_configured: "Card payments are not configured for this account. Please contact support."
+        add_wallet: "Add %{name}"
       subscriptions:
         page_title: "Subscriptions"
         table_aria: "Your subscriptions"
@@ -300,6 +329,62 @@ en:
           paused: "Paused"
           cancelled: "Cancelled"
           expired: "Expired"
+        sign_and_pay: "Pay first period and enable auto-renewal"
+        sign_hint: "Pay the first period now to authorize automatic renewal."
+      wallet:
+        page_title: "%{provider}"
+        saved_title: "%{provider} account saved"
+        saved_body: "Your %{provider} account is ready for checkout and recurring payments."
+        pending_title: "Waiting for %{provider}"
+        pending_body: "Waiting for %{provider} to confirm this account."
+        failed_title: "%{provider} could not be saved"
+        failed_body: "We could not save your %{provider} account. Go back and try again."
+        check_again: "Check again"
+
+    admin:
+      subscriptions:
+        title: "Subscriptions"
+        new: "New subscription"
+        empty: "No subscriptions yet"
+        empty_hint: "Create a subscription to start recurring charges for a member."
+        table_aria: "Subscriptions"
+        headers:
+          member: "Member"
+          plan: "Plan"
+          provider: "Provider"
+          amount: "Amount"
+          cycle: "Cycle"
+          next_charge: "Next charge"
+        form:
+          choose_title: "New subscription"
+          details_title: "Subscription details"
+          member: "Member"
+          provider: "Provider"
+          plan_name: "Plan name"
+          amount: "Amount"
+          currency: "Currency"
+          cycle: "Cycle"
+          payment_method: "Payment method"
+          create: "Create subscription"
+          member_prompt: "Select a member"
+          provider_prompt: "Select a provider"
+          payment_method_prompt: "Select a payment method"
+          missing_payment_method: "This member has no saved payment method for this provider. Ask them to save one on their payment methods page first."
+          agreement_note: "The member pays the first period and authorizes automatic renewal on their own page."
+          agreement_limit: "The member can have at most %{count} live subscriptions with this provider."
+          errors_heading: "Please fix the following errors:"
+        detail:
+          title: "Subscription"
+          signed_at: "Signed at"
+          next_charge: "Next charge"
+          agreement: "Agreement ID"
+          payment_method: "Payment method"
+          recent_payments: "Recent payments"
+          no_payments: "No payments yet"
+          cancel: "Cancel subscription"
+          payments_aria: "Recent payments"
+          out_trade_no: "Payment number"
+          created_at: "Created"
 
     payment_method:
       brands:
@@ -311,6 +396,7 @@ en:
         jcb: "Jcb"
         link: "Link"
         mastercard: "Mastercard"
+        paypal: "PayPal"
         unionpay: "Unionpay"
         unknown: "Unknown"
         visa: "Visa"

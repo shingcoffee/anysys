@@ -12,6 +12,7 @@ RSpec.describe Payments::WebhookEvent do
     expect(event.signing_account_id).to eq(123)
     expect(event.verified_payload).to eq("id" => "evt_1")
   end
+
   it "enforces one row per (provider, psp_event_id)" do
     described_class.create!(provider: "stripe", psp_event_id: "evt_1", status: "processed")
     dup = described_class.new(provider: "stripe", psp_event_id: "evt_1", status: "processed")
@@ -25,23 +26,10 @@ RSpec.describe Payments::WebhookEvent do
     expect(other).to be_valid
   end
 
-  it "mark_processed! stamps status and processed_at" do
-    e = described_class.create!(provider: "wechat_pay", psp_event_id: "w1", status: "received")
-    e.mark_processed!
-    expect(e.reload.status).to eq("processed")
-    expect(e.processed_at).to be_present
-  end
-
-  it "mark_processed! backfills customer_id when one is passed" do
-    e = described_class.create!(provider: "wechat_pay", psp_event_id: "w2", status: "received")
-    e.mark_processed!(customer_id: 42)
-    expect(e.reload.customer_id).to eq(42)
-  end
-
-  it "mark_processed! keeps the existing customer_id when none is passed" do
-    e = described_class.create!(provider: "wechat_pay", psp_event_id: "w3", status: "received", customer_id: 7)
-    e.mark_processed!
-    expect(e.reload.customer_id).to eq(7)
+  it ".strip_envelope drops the internal verification and processing keys" do
+    payload = { "id" => "evt_2", "_anysys_verification" => { "merchant_account_id" => 1 },
+                "_anysys_processing" => { "token" => "t" } }
+    expect(described_class.strip_envelope(payload)).to eq("id" => "evt_2")
   end
 
   it "persists the verified payload as JSON" do

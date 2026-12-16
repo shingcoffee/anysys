@@ -6,12 +6,29 @@ zh-CN:
           attributes:
             provider:
               tokenized_cards_unsupported: 不支持保存卡片
+        "payments/contracts/subscription":
+          attributes:
+            provider:
+              recurring_unavailable: 不支持周期扣款
+            currency:
+              currency_unsupported: 不受此支付服务商支持
+            cycle:
+              cycle_unsupported: 不受此支付服务商支持
+            payment_method:
+              payment_method_invalid: 必须是该成员在此服务商下已保存的支付方式
+            user:
+              member_invalid: 必须是本客户的成员
+              live_subscription_exists: 已有该服务商下生效中的订阅
   comp_payments:
     gateways:
       stripe:
         name: "Stripe"
       alipay:
         name: "支付宝"
+      paypal:
+        name: "PayPal"
+      wechat_pay:
+        name: "微信支付（中国）"
     flash:
       no_active_request: "没有有效的支付请求。"
       refunded: "退款已提交。"
@@ -22,6 +39,17 @@ zh-CN:
       refund_exceeds_remainder: "退款金额 %{amount} 超出可退余额 %{remainder}。"
       refund_billing_collection: "发票收款请在「账单」中退款，而非在「支付」中操作。"
       subscription_cancel_unavailable: "未配置支付服务商，无法取消该订阅。"
+      subscription_created: "订阅已创建。"
+      subscription_cancelled: "订阅已取消。"
+      subscription_create_unavailable: "未配置支付服务商，无法创建该订阅。"
+      wallet_unavailable: "目前无法添加 %{provider}。"
+      wallet_setup_failed: "无法开始保存您的 %{provider} 账户，请稍后重试。"
+      wallet_setup_limit: "未完成的 %{provider} 绑定过多，请先完成或取消一项后再试。"
+      wallet_approve_invalid: "%{provider} 返回了意外的确认链接，本次未保存任何内容。"
+      wallet_tenant_mismatch: "该 %{provider} 账户无法保存到此账户。"
+      agreement_signup_invalid: "该订阅目前无法发起自动续费授权。"
+      agreement_signup_unavailable: "未配置支付服务商，无法开始授权。"
+      agreement_signup_openid_invalid: "付款人标识无效。"
       webhook_redriven: "该 Webhook 事件已重新加入处理队列。"
       webhook_redrive_not_retryable: "仅可重新处理已接收或失败的 Webhook 事件。"
       already_settled: "该订单已支付。"
@@ -274,6 +302,7 @@ zh-CN:
         add_card_title: "添加卡"
         save_card: "保存卡"
         not_configured: "此账户尚未配置银行卡支付，请联系客服。"
+        add_wallet: "添加 %{name}"
       subscriptions:
         page_title: "订阅"
         table_aria: "您的订阅"
@@ -300,6 +329,62 @@ zh-CN:
           paused: "已暂停"
           cancelled: "已取消"
           expired: "已过期"
+        sign_and_pay: "支付首期并开通自动续费"
+        sign_hint: "请先支付首期费用，以授权自动续费。"
+      wallet:
+        page_title: "%{provider}"
+        saved_title: "%{provider} 账户已保存"
+        saved_body: "您的 %{provider} 账户已可用于结账与周期扣款。"
+        pending_title: "正在等待 %{provider}"
+        pending_body: "正在等待 %{provider} 确认此账户。"
+        failed_title: "未能保存 %{provider}"
+        failed_body: "无法保存您的 %{provider} 账户，请返回后重试。"
+        check_again: "再次确认"
+
+    admin:
+      subscriptions:
+        title: "订阅"
+        new: "新建订阅"
+        empty: "暂无订阅"
+        empty_hint: "创建订阅后，即可为成员发起周期扣款。"
+        table_aria: "订阅"
+        headers:
+          member: "成员"
+          plan: "套餐"
+          provider: "服务商"
+          amount: "金额"
+          cycle: "周期"
+          next_charge: "下次扣款"
+        form:
+          choose_title: "新建订阅"
+          details_title: "订阅详情"
+          member: "成员"
+          provider: "服务商"
+          plan_name: "套餐名称"
+          amount: "金额"
+          currency: "货币"
+          cycle: "周期"
+          payment_method: "支付方式"
+          create: "创建订阅"
+          member_prompt: "请选择成员"
+          provider_prompt: "请选择服务商"
+          payment_method_prompt: "请选择支付方式"
+          missing_payment_method: "该成员尚未在此服务商下保存支付方式，请先让其在支付方式页面完成保存。"
+          agreement_note: "成员需在其本人页面支付首期并授权自动续费。"
+          agreement_limit: "该服务商下每位成员最多可有 %{count} 个生效中的订阅。"
+          errors_heading: "请修正以下错误："
+        detail:
+          title: "订阅"
+          signed_at: "签约时间"
+          next_charge: "下次扣款"
+          agreement: "协议编号"
+          payment_method: "支付方式"
+          recent_payments: "最近付款"
+          no_payments: "暂无付款"
+          cancel: "取消订阅"
+          payments_aria: "最近付款"
+          out_trade_no: "支付单号"
+          created_at: "创建时间"
 
     payment_method:
       brands:
@@ -311,6 +396,7 @@ zh-CN:
         jcb: "JCB"
         link: "Link"
         mastercard: "Mastercard"
+        paypal: "PayPal"
         unionpay: "银联"
         unknown: "未知"
         visa: "Visa"

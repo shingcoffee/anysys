@@ -3,103 +3,108 @@
 module Billing
   module Activities
     class SetUpPaymentMethod
-      def self.call(customer:, actor:, provider:, return_url:, request_key:)
+      def self.call(...) = new(...).call
+
+      def initialize(customer:, actor:, provider:, return_url:, request_key:)
+        @customer = customer
+        @actor = actor
+        @provider = provider.to_s
+        @return_url = return_url
+        @request_key = request_key
+      end
+
+      def call
         raise ArgumentError, "setup must run after domain commit" if PaymentMethod.connection.transaction_open?
-        unless actor && ((actor.admin? && actor.customer_id == customer.id) || (actor.owner? && actor.customer_id == Collector::PLATFORM_OWNER_CUSTOMER_ID))
-          return Billing::Result.new(status: :invalid, reason: :admin_required)
-        end
-        scope = PaymentMethod.unscoped_by_tenant.where(customer_id: customer.id, request_key: request_key)
-        method = scope.first
-        if method && (method.provider != provider.to_s || method.removed?)
-          return Billing::Result.new(status: :invalid, payment_method: method, reason: :request_key_used)
-        end
-        if method&.active?
-          reason = Providers.readiness_reason(payment_method: method)
-          return Billing::Result.new(status: reason ? :invalid : :active, payment_method: method, reason: reason)
-        end
-        if method&.authorization_expires_at && method.authorization_expires_at <= Time.current
-          return Billing::Result.new(status: :invalid, payment_method: method, reason: :authorization_expired)
-        end
+        return Billing::Result.invalid(:admin_required) unless PaymentAuthorization.authorizer?(actor, customer.id)
+
+        @method = requests.first
+        replayed = replay_result
+        return replayed if replayed
+
         subscription = Entitlements.current_subscription(customer: customer)
         currency = subscription&.currency || CurrencyResolver.for_customer(customer)
-        form = Contracts::PaymentMethod.new(method || PaymentMethod.new)
+        form = Contracts::PaymentMethod.new(@method || PaymentMethod.new)
         form.customer, form.currency = customer, currency
         unless form.validate(provider: provider, request_key: request_key)
-          return Billing::Result.new(status: :invalid, payment_method: method, form: form, errors: form.errors.messages, reason: :provider_unavailable)
+          return Billing::Result.invalid(:provider_unavailable, payment_method: @method, form: form)
         end
-        cycle = subscription&.interval || "monthly"
-        if provider.to_s == "alipay" && cycle != "monthly"
-          return Billing::Result.new(status: :invalid, payment_method: method, reason: :reauthorization_required)
+        if Providers.adapter_class(provider).setup_kind == :pay_and_sign
+          return Billing::Result.invalid(:pay_and_sign_required, payment_method: @method)
         end
         uri = URI.parse(return_url)
-        unless %w[https http].include?(uri.scheme) && uri.host.present? && uri.userinfo.nil? && uri.path.start_with?("/#{customer.id}/admin/settings/billing/")
-          return Billing::Result.new(status: :invalid, reason: :invalid_return_url)
-        end
-        Billing::Result.transaction(customer) do
-          method = scope.first
-          if method && (method.provider != provider.to_s || method.removed?)
-            return Billing::Result.new(status: :invalid, payment_method: method, reason: :request_key_used)
-          end
-          unless method
-            account = Payments::CredentialResolver.call(customer: Providers.platform, provider: provider.to_s)
-            method = scope.create!(provider: provider, status: "pending", merchant_account_id: account.id, authorized_by_id: actor.id,
-              requested_default: true, is_default: false, authorization_expires_at: 24.hours.from_now, revocation_state: "none")
-            ceiling = authorization_ceiling(currency, cycle, subscription)
-            mandate = Payments::Subscription.create!(customer_id: Collector::PLATFORM_OWNER_CUSTOMER_ID,
-              provider: provider, currency: currency.downcase, cycle: cycle, amount: BigDecimal(ceiling.to_s) / 100,
-              plan_name: I18n.t("settings_billing.payment_methods.mandate_name"),
-              external_ref: "billing-pm-#{customer.id}-#{provider}-#{method.id}", status: "pending_sign",
-              managed_by: "billing", metadata: { "billing_owned" => true, "billing_payment_method_id" => method.id, "billing_customer_id" => customer.id,
-                "billing_authorization_context" => { "merchant_account_id" => account.id, "provider" => account.provider,
-                  "merchant_id" => account.merchant_id, "mode" => account.mode } }, next_charge_at: nil)
-            method.update!(payments_subscription: mandate,
-              authorization_reference: provider.to_s == "alipay" ? mandate.external_ref : nil)
-          end
-        end
-        uri.path = "/#{customer.id}/admin/settings/billing/payment_methods/#{method.id}/authorization"
-        return_url = uri.to_s
-        setup = Providers.for(method).setup(return_url: return_url)
-        Billing::Result.transaction(customer) do
-          method.reload
-          if provider.to_s == "stripe"
-            reference = setup.fetch(:setup_intent_id)
-            raise Payments::Errors::TenantMismatch, "setup intent correlation changed" if method.authorization_reference.present? && method.authorization_reference != reference
-            method.update!(authorization_reference: reference)
-            PaymentAuthorization.ensure_stripe_token!(method, setup.fetch(:psp_customer_id))
-          end
-        end
-        return Billing::Result.new(status: :invalid, payment_method: method, reason: :method_removed) if method.removed?
-        return Billing::Result.new(status: :active, payment_method: method) if method.active?
-        return PaymentAuthorization.confirm!(payment_method: method) unless setup[:action]
-        Billing::Result.new(status: :authorization_required, payment_method: method, action: setup.fetch(:action))
+        return Billing::Result.invalid(:invalid_return_url) unless billing_settings_url?(uri)
+
+        prepared = PrepareRenewalAuthorization.call(customer: customer, actor: actor, provider: provider, request_key: request_key,
+          currency: currency, cycle: subscription&.interval || "monthly", subscription: subscription)
+        return prepared if prepared.status == :invalid
+
+        @method = prepared.payment_method
+        uri.path = "/#{customer.id}/admin/settings/billing/payment_methods/#{@method.id}/authorization"
+        adapter = Providers.for(@method)
+        setup = adapter.setup(return_url: uri.to_s)
+        record_setup!(adapter, setup)
+        outcome(setup)
       rescue Payments::Errors::TransportError
-        method&.update!(failure_code: "authorization_unknown") unless method&.removed? || method&.active?
-        Billing::Result.new(status: :pending, payment_method: method, reason: :authorization_unknown)
+        @method&.update!(failure_code: "authorization_unknown") unless @method&.removed? || @method&.active?
+        Billing::Result.new(status: :pending, payment_method: @method, reason: :authorization_unknown)
       rescue Payments::Errors::CredentialsMissing
-        Billing::Result.new(status: :invalid, payment_method: method, reason: :provider_unavailable)
+        Billing::Result.invalid(:provider_unavailable, payment_method: @method)
       rescue Payments::Errors::ApiError => error
-        method&.update!(status: "failed", failure_code: Providers.failure_code(error)) unless method&.removed? || method&.active?
-        Billing::Result.new(status: :invalid, payment_method: method, reason: :authorization_failed)
+        @method&.update!(status: "failed", failure_code: Providers.failure_code(error)) unless @method&.removed? || @method&.active?
+        Billing::Result.invalid(:authorization_failed, payment_method: @method)
       rescue URI::InvalidURIError
-        Billing::Result.new(status: :invalid, reason: :invalid_return_url)
+        Billing::Result.invalid(:invalid_return_url)
       rescue ActiveRecord::RecordNotUnique
-        method = scope.first!
+        method = requests.first!
         Billing::Result.new(status: method.active? ? :active : :pending, payment_method: method, reason: :concurrent_authorization)
       end
 
-      def self.authorization_ceiling(currency, cycle, subscription)
-        # Compare only prices in the actual authorization currency/cadence.
-        catalog = Billing::Plan.active.where(interval: cycle).map { |plan| plan.price_cents_for(currency) }.max.to_i
-        base = [catalog, subscription&.amount_cents.to_i, 1].max
-        issued = if subscription
-          subscription.invoices.where(currency: currency, status: %w[open uncollectible])
-            .select { |invoice| invoice.terms_snapshot["interval"] == cycle }.map(&:total_cents).max.to_i
-        else
-          0
+      private
+
+      attr_reader :customer, :actor, :provider, :return_url, :request_key
+
+      def requests = PaymentMethod.unscoped_by_tenant.where(customer_id: customer.id, request_key: request_key)
+
+      # Resolves a repeated request key without starting another setup.
+      def replay_result
+        return unless @method
+        return Billing::Result.invalid(:request_key_used, payment_method: @method) if @method.provider != provider || @method.removed?
+        if @method.active?
+          reason = Providers.readiness_reason(payment_method: @method)
+          return Billing::Result.new(status: reason ? :invalid : :active, payment_method: @method, reason: reason)
         end
-        [base + base * Billing::Settings.current.tax_rate_bps / 10_000, issued, 1].max
+        Billing::Result.invalid(:authorization_expired, payment_method: @method) if @method.authorization_expired?
       end
-      private_class_method :authorization_ceiling
+
+      def billing_settings_url?(uri)
+        %w[https http].include?(uri.scheme) && uri.host.present? && uri.userinfo.nil? &&
+          uri.path.start_with?("/#{customer.id}/admin/settings/billing/")
+      end
+
+      def record_setup!(adapter, setup)
+        Billing::Result.transaction(customer) do
+          @method.reload
+          bind_token_setup!(setup) if adapter.class.kind == :token
+          adapter.remember_approval!(setup)
+        end
+      end
+
+      def bind_token_setup!(setup)
+        reference = setup.fetch(:reference)
+        if @method.authorization_reference.present? && @method.authorization_reference != reference
+          raise Payments::Errors::TenantMismatch, "setup intent correlation changed"
+        end
+        @method.update!(authorization_reference: reference)
+        PaymentAuthorization.ensure_billing_token!(@method, setup.fetch(:psp_customer_id))
+      end
+
+      def outcome(setup)
+        return Billing::Result.invalid(:method_removed, payment_method: @method) if @method.removed?
+        return Billing::Result.new(status: :active, payment_method: @method) if @method.active?
+        return PaymentAuthorization.confirm!(payment_method: @method) unless setup[:action]
+
+        Billing::Result.new(status: :authorization_required, payment_method: @method, action: setup.fetch(:action))
+      end
     end
   end
 end

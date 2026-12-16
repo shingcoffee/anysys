@@ -106,7 +106,7 @@ module Payments
 
         case row["status"]
         when "succeeded" then refund.status == "succeeded"
-        when "processing" then refund.status.in?(%w[requested processing succeeded])
+        when "processing" then refund.status.in?(Payments::Refund::IN_FLIGHT_STATUSES + ["succeeded"])
         when "failed", "abnormal" then refund.status == "failed"
         else false
         end
@@ -121,9 +121,8 @@ module Payments
         nil
       end
 
-      # Gateways may return canonical rows alongside the original bill file.
-      # WeChat's native trade bill has localized headers, backtick-prefixed
-      # values and a second summary table; only its transaction table is data.
+      # Gateways may return canonical rows alongside the original bill file
+      # (WeChat does); the others' CSV bill goes through their parse_bill.
       def self.normalized_rows(result, provider)
         return result[:rows].map { |row| row.to_h.stringify_keys } if result[:rows].is_a?(Array)
 

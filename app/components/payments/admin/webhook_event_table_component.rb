@@ -36,11 +36,7 @@ module Payments
         end
       end
 
-      def provider_label(provider)
-        Payments::Gateways.for(provider).display_name
-      rescue ArgumentError
-        provider.to_s
-      end
+      def provider_label(provider) = Payments::Gateways.display_name_for(provider)
     end
   end
 end

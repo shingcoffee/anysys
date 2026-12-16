@@ -67,11 +67,12 @@ module Payments
       order.currency.to_s.upcase
     end
 
-    # Full data hash for the widget wrapper div, consumed by the tag helper.
-    # Includes `controller:` plus every value attribute from widget_data.
-    # String keys are used throughout so Rails does not transform `--` separators.
+    # Data hash for the widget wrapper div: the controller's translated
+    # messages, result/status URLs, and each of the gateway's value_keys
+    # projected from payment.prepay_payload (string-keyed JSON).
     def widget_container_data
-      { "controller" => controller_id }.merge(widget_data)
+      values = widget[:value_keys].to_h { |key| [key, payment.prepay_payload[key.to_s]] }
+      Payments::WidgetData.for(controller_id, result_url: result_url, status_url: status_url, **values)
     end
 
     # Data hash for the widget mount-point div (element target).
@@ -87,50 +88,6 @@ module Payments
     # Data hash for the Pay button (action attribute).
     def pay_button_data
       { "action" => "click->#{controller_id}#submit" }
-    end
-
-    private
-
-    # Hash of bare data-attribute names (without leading "data-") → values
-    # for the widget wrapper. Always includes result-url and status-url, then
-    # projects each of the gateway's value_keys from payment.prepay_payload
-    # (string-keyed JSON). Used by widget_container_data.
-    def widget_data
-      base = {
-        "#{controller_id}-result-url-value" => result_url,
-        "#{controller_id}-status-url-value" => status_url,
-        # Read only by payments--stripe-card today; harmless (unused) for
-        # gateways whose controller doesn't declare an unavailableText value.
-        "#{controller_id}-unavailable-text-value" => I18n.t("comp_payments.shared.stripe_unavailable")
-      }
-      widget[:value_keys].each do |key|
-        attr_name = "#{controller_id}-#{key.to_s.tr('_', '-')}-value"
-        base[attr_name] = payment.prepay_payload[key.to_s]
-      end
-      base.merge!(controller_i18n_data)
-      base
-    end
-
-    def controller_i18n_data
-      case controller_id
-      when "payments--paypal-buttons"
-        {
-          "#{controller_id}-sdk-error-value"      => I18n.t("comp_payments.paypal.sdk_error"),
-          "#{controller_id}-cancelled-text-value" => I18n.t("comp_payments.paypal.cancelled"),
-          "#{controller_id}-error-text-value"     => I18n.t("comp_payments.paypal.error")
-        }
-      when "payments--stripe-card"
-        {
-          "#{controller_id}-unexpected-error-value"       => I18n.t("comp_payments.stripe.unexpected_error"),
-          "#{controller_id}-setup-intent-failed-value"    => I18n.t("comp_payments.stripe.setup_intent_failed"),
-          "#{controller_id}-missing-client-secret-value"  => I18n.t("comp_payments.stripe.missing_client_secret"),
-          "#{controller_id}-missing-payment-method-value" => I18n.t("comp_payments.stripe.missing_payment_method"),
-          "#{controller_id}-server-error-value"           => I18n.t("comp_payments.stripe.server_error"),
-          "#{controller_id}-processing-text-value"        => I18n.t("comp_payments.stripe.processing")
-        }
-      else
-        {}
-      end
     end
   end
 end

@@ -24,9 +24,10 @@ module Payments
 
       # No event ID means no ledger/queue handoff. Run outside our transaction:
       # the handler owns its own locks and may perform historical PSP lookups.
-      if gateway_class.event_id(payload).blank?
+      event_id = gateway_class.event_id(payload)
+      if event_id.blank?
         Payments::Activities::HandleWebhook.call(
-          provider: provider, verified_payload: payload.except(Payments::WebhookEvent::VERIFICATION_KEY, Payments::WebhookEvent::PROCESSING_KEY),
+          provider: provider, verified_payload: Payments::WebhookEvent.strip_envelope(payload),
           signing_merchant_id: account.merchant_id, signing_account_id: account.id
         )
         return :ok
@@ -36,7 +37,7 @@ module Payments
       # that defer enqueue until commit (or use another database) still need
       # RedriveWebhookEvents to recover a committed row after a queue outage.
       ActiveRecord::Base.transaction do
-        event = record_event(provider, gateway_class, payload, account)
+        event = record_event(provider, gateway_class, event_id, payload, account)
         next :duplicate if event == :duplicate
 
         Payments::ProcessWebhookEventJob.perform_later(event.id, event.signing_merchant_id, event.signing_account_id)
@@ -44,13 +45,9 @@ module Payments
       end
     end
 
-    # Returns the persisted WebhookEvent, :duplicate if the event id was already
-    # recorded (and not eligible for re-drive), or nil when the gateway exposes
-    # no event id (dedup skipped, processed inline).
-    def self.record_event(provider, gateway_class, payload, account)
-      event_id = gateway_class.event_id(payload)
-      return nil if event_id.blank?
-
+    # Returns the persisted WebhookEvent, or :duplicate if the event id was
+    # already recorded (and not eligible for re-drive).
+    def self.record_event(provider, gateway_class, event_id, payload, account)
       event = Payments::WebhookEvent.new(
         provider: provider, psp_event_id: event_id, signing_merchant_id: account.merchant_id,
         event_type: gateway_class.event_type(payload), status: "received",

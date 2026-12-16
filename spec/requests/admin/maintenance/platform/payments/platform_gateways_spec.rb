@@ -124,13 +124,13 @@ RSpec.describe "Admin::Maintenance::Platform::Payments::PlatformGateways", type:
     it "enables a tender platform-wide" do
       gateway.update!(available: false)
       patch toggle_path, params: { available: "1" }
-      expect(Payments::PlatformGateway.available?(provider_key)).to be(true)
+      expect(Payments::PlatformGateway.for_provider(provider_key)).to be_available
     end
 
     it "disables a tender platform-wide" do
       gateway.update!(available: true)
       patch toggle_path, params: { available: "0" }
-      expect(Payments::PlatformGateway.available?(provider_key)).to be(false)
+      expect(Payments::PlatformGateway.for_provider(provider_key)).not_to be_available
     end
 
     it "returns 404 for an unknown provider" do

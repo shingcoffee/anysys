@@ -84,11 +84,12 @@ module Banners
 
         def unpaid_action(prompt, customer)
           if prompt.invoice_id.present?
-            Action.new(
-              label: I18n.t("comp_billing.invoice_detail.pay_invoice"),
-              href: routes.admin_settings_billing_invoice_path(customer.id, prompt.invoice_id),
-              primary: true
-            )
+            href = if prompt.reason == :activate
+              routes.admin_settings_billing_checkout_path(customer.id, prompt.invoice_id)
+            else
+              routes.admin_settings_billing_invoice_path(customer.id, prompt.invoice_id)
+            end
+            Action.new(label: I18n.t("comp_billing.invoice_detail.pay_invoice"), href: href, primary: true)
           else
             Action.new(
               label: I18n.t("settings_billing.subscription.overview.view_invoices"),

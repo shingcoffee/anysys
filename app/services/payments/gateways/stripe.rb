@@ -19,7 +19,19 @@ module Payments
     # Flow: :card only (no QR/H5/JSAPI). The browser confirms via Stripe Payment Element
     # or SetupIntent — the PAN never reaches our servers (PCI SAQ-A).
     class Stripe < Base
+      include Base::TokenRecurring
+
       REPLAY_WINDOW = 300 # seconds — Stripe webhook signature tolerance
+      REUSABLE_SETUP_INTENT_STATUSES = %w[requires_payment_method requires_confirmation requires_action].freeze
+      INTENT_STATUSES = {
+        "succeeded" => :succeeded, "requires_action" => :requires_action, "canceled" => :closed,
+        "processing" => :pending, "requires_confirmation" => :pending,
+        "requires_payment_method" => :pending, "requires_capture" => :pending
+      }.freeze
+      DISPUTE_STATUSES = {
+        "won" => "won", "lost" => "lost", "warning_closed" => "closed", "charge_refunded" => "closed",
+        "under_review" => "under_review", "warning_under_review" => "under_review"
+      }.freeze
 
       class << self
         def key          = "stripe"
@@ -32,6 +44,9 @@ module Payments
           # here (download_bill raises); reconciliation is Alipay/WeChat only.
           %i[one_time recurring tokenized_cards refunds webhooks]
         end
+
+        def vaults_cards? = true
+        def member_recurring_flow = :card_vault
 
         def idempotency_window = 23.hours
         def refund_replay_window = 23.hours
@@ -76,7 +91,7 @@ module Payments
           metadata = notification_hash(object["metadata"])
           operation_id = notification_id(object["payment_intent"])
           operation_id ||= notification_id(object["id"]) if json["type"].to_s.start_with?("payment_intent.")
-          bound = merchant_id_for_payment_intent(operation_id)
+          bound = merchant_id_for_psp_operation(operation_id)
           return bound if bound
 
           routed = notification_id(metadata["merchant_id"]) ||
@@ -92,12 +107,11 @@ module Payments
         # uncorrelated signed event the official verifier can identify a unique
         # configured account; known local operations always take precedence.
         def authenticated_notification_account(headers:, body:)
-          signature = headers["Stripe-Signature"] || headers["HTTP_STRIPE_SIGNATURE"]
           matches = Payments::MerchantAccount.unscoped_by_tenant.where(provider: key).select do |account|
             secret = account.credential(:webhook_signing_secret).to_s
             next false if secret.blank?
 
-            ::Stripe::Webhook::Signature.verify_header(body.to_s, signature.to_s, secret, tolerance: REPLAY_WINDOW)
+            verify_signature!(headers, body, secret)
           rescue ::Stripe::SignatureVerificationError
             false
           end
@@ -107,23 +121,18 @@ module Payments
           matches.first
         end
 
+        # Stripe-Signature (HMAC-SHA256, 5-minute replay window) via the gem's
+        # timing-safe verifier; raises ::Stripe::SignatureVerificationError.
+        def verify_signature!(headers, body, secret)
+          signature = headers["Stripe-Signature"] || headers["HTTP_STRIPE_SIGNATURE"]
+          ::Stripe::Webhook::Signature.verify_header(body.to_s, signature.to_s, secret, tolerance: REPLAY_WINDOW)
+        end
+
         def notification_payload(body)
           payload = parse_notification(body)
           object = notification_hash(notification_hash(payload["data"])["object"])
           notification_hash(object["metadata"])
           payload
-        end
-
-        # Look up the tenant's Stripe merchant id from a PaymentIntent id we
-        # previously stored as a payment's psp_transaction_id. Lets dispute and
-        # async-refund webhooks — which carry no metadata of their own — still
-        # route to the right tenant + credentials.
-        def merchant_id_for_payment_intent(payment_intent_id)
-          return nil if payment_intent_id.blank?
-
-          Payments::CredentialResolver.for_psp_operation(
-            provider: key, psp_transaction_id: payment_intent_id
-          )&.merchant_id
         end
 
         def event_id(payload)   = payload["id"].presence
@@ -143,7 +152,7 @@ module Payments
         # Reopening an existing intent must not create another Customer or change
         # the original opt-in/parameters under its idempotency key.
         if payment.psp_transaction_id.present?
-          res = stripe_call { as_hash(client.v1.payment_intents.retrieve(payment.psp_transaction_id)) }
+          res = stripe_hash { client.v1.payment_intents.retrieve(payment.psp_transaction_id) }
           return charge_result(res, customer_id: payment.prepay_payload["psp_customer_id"],
                                save_card: payment.prepay_payload["save_card"] == true)
         end
@@ -161,12 +170,8 @@ module Payments
         if save_card
           params[:setup_future_usage] = "off_session"
           stripe_customer_id = context["psp_customer_id"].presence
-          if stripe_customer_id.nil? && user
-            stripe_customer_id = create_stripe_customer(user, idempotency_key: "#{payment.out_trade_no}-customer")
-          end
-          if stripe_customer_id
-            params[:customer] = stripe_customer_id
-          end
+          stripe_customer_id ||= create_stripe_customer(user, idempotency_key: "#{payment.out_trade_no}-customer") if user
+          params[:customer] = stripe_customer_id if stripe_customer_id
         end
         res = create_payment_intent(params, idempotency_key: payment.out_trade_no)
         charge_result(res, customer_id: stripe_customer_id, save_card: save_card)
@@ -181,8 +186,8 @@ module Payments
 
       # Issue a refund against a captured PaymentIntent.
       def refund(payment:, refund:)
-        res = stripe_call(financial_write: true) do
-          as_hash(client.v1.refunds.create(
+        res = stripe_hash(financial_write: true) do
+          client.v1.refunds.create(
             {
               payment_intent: payment.psp_transaction_id,
               amount: Payments::Money.new(
@@ -194,7 +199,7 @@ module Payments
               metadata: { out_refund_no: refund.out_refund_no }
             },
             { idempotency_key: refund.out_refund_no }
-          ))
+          )
         end
         { psp_refund_id: res["id"], status: (res["status"] == "succeeded" ? :succeeded : :processing), raw: res }
       end
@@ -211,12 +216,12 @@ module Payments
       # Returns { client_secret:, psp_customer_id: }.
       def vault_card(user:, return_url:)
         customer_id = create_stripe_customer(user)
-        seti = stripe_call do
-          as_hash(client.v1.setup_intents.create(
+        seti = stripe_hash do
+          client.v1.setup_intents.create(
             customer: customer_id,
             usage:    "off_session",
             metadata: { merchant_id: account.merchant_id }
-          ))
+          )
         end
         { client_secret: seti["client_secret"], psp_customer_id: customer_id,
           setup_intent_id: seti["id"] }
@@ -229,19 +234,19 @@ module Payments
         metadata = { merchant_id: context.fetch("merchant_id", account.merchant_id), merchant_account_id: account.id,
           billing_payment_method_id: payment_method.id, billing_customer_id: payment_method.customer_id }
         prefix = "billing-method-#{payment_method.id}"
-        customer = stripe_call(financial_write: true) do
-          as_hash(client.v1.customers.create({ metadata: metadata }, { idempotency_key: "#{prefix}-customer" }))
+        customer = stripe_hash(financial_write: true) do
+          client.v1.customers.create({ metadata: metadata }, { idempotency_key: "#{prefix}-customer" })
         end
-        intent = stripe_call(financial_write: true) do
-          as_hash(client.v1.setup_intents.create({ customer: customer.fetch("id"), usage: "off_session",
-            payment_method_types: ["card"], metadata: metadata }, { idempotency_key: "#{prefix}-setup" }))
+        intent = stripe_hash(financial_write: true) do
+          client.v1.setup_intents.create({ customer: customer.fetch("id"), usage: "off_session",
+            payment_method_types: ["card"], metadata: metadata }, { idempotency_key: "#{prefix}-setup" })
         end
         { setup_intent_id: intent.fetch("id"), psp_customer_id: customer.fetch("id"),
           action: { kind: :stripe_setup, publishable_key: account.credential(:publishable_key), client_secret: intent.fetch("client_secret") } }
       end
 
       def billing_setup_intent(authorization_reference:)
-        stripe_call { as_hash(client.v1.setup_intents.retrieve(authorization_reference, { expand: ["payment_method"] })) }
+        stripe_hash { client.v1.setup_intents.retrieve(authorization_reference, { expand: ["payment_method"] }) }
       end
 
       def billing_cancel_setup_intent(authorization_reference:)
@@ -249,12 +254,12 @@ module Payments
       end
 
       def billing_find_setup_intent(billing_payment_method_id:)
-        customers = stripe_call do
-          as_hash(client.v1.customers.search({ query: "metadata['billing_payment_method_id']:'#{Integer(billing_payment_method_id)}'", limit: 2 }))
+        customers = stripe_hash do
+          client.v1.customers.search({ query: "metadata['billing_payment_method_id']:'#{Integer(billing_payment_method_id)}'", limit: 2 })
         end.fetch("data")
         return nil unless customers.length == 1
-        intents = stripe_call do
-          as_hash(client.v1.setup_intents.list({ customer: customers.first.fetch("id"), limit: 100, expand: ["data.payment_method"] }))
+        intents = stripe_hash do
+          client.v1.setup_intents.list({ customer: customers.first.fetch("id"), limit: 100, expand: ["data.payment_method"] })
         end.fetch("data")
         matches = intents.select { |intent| intent.dig("metadata", "billing_payment_method_id").to_s == billing_payment_method_id.to_s }
         matches.one? ? matches.first : nil
@@ -272,7 +277,6 @@ module Payments
       # Off-session charge against a vaulted PaymentMethod token.
       # Returns { psp_transaction_id:, status:, raw: }
       def charge_token(order:, payment:, payment_method:)
-        description = order.respond_to?(:subject) ? order.subject : order.plan_name
         res = create_payment_intent({
           amount:         amount_for(order),
           currency:       order.currency.to_s.downcase,
@@ -280,7 +284,7 @@ module Payments
           payment_method: payment_method.psp_payment_method_id,
           off_session:    true,
           confirm:        true,
-          description:    description,
+          description:    order.subject,
           metadata:       { merchant_id: account.merchant_id, out_trade_no: payment.out_trade_no }
         }, idempotency_key: payment.out_trade_no)
         charge_token_result(res)
@@ -295,26 +299,6 @@ module Payments
         requires_action_result(pi)
       end
 
-      # Card-recurring: delegate to charge_token via subscription.payment_method.
-      # The subscription duck-types as an order (amount, currency) plus plan_name.
-      def charge_subscription(subscription:, payment:)
-        order = ChargeAmount.new(
-          amount:   payment.amount,
-          currency: payment_currency(payment, subscription),
-          subject:  subscription.plan_name,
-          plan_name: subscription.plan_name
-        )
-        charge_token(order: order, payment: payment, payment_method: subscription.payment_method)
-      end
-
-      ChargeAmount = Struct.new(:amount, :currency, :subject, :plan_name, keyword_init: true)
-
-      def payment_currency(payment, subscription)
-        order = payment.respond_to?(:payment_order) ? payment.payment_order : nil
-        order&.currency.presence || subscription.currency
-      end
-      private :payment_currency
-
       # Revoke a vaulted token at the PSP.
       def detach_token(payment_method:)
         stripe_call { client.v1.payment_methods.detach(payment_method.psp_payment_method_id) }
@@ -324,12 +308,10 @@ module Payments
         { status: :removed }
       end
 
-      REUSABLE_SETUP_INTENT_STATUSES = %w[requires_payment_method requires_confirmation requires_action].freeze
-
       # The client_secret of an unconfirmed vault SetupIntent the browser can
       # still confirm, or nil when it has moved on.
       def resume_setup_intent(setup_intent_id:)
-        intent = stripe_call { as_hash(client.v1.setup_intents.retrieve(setup_intent_id)) }
+        intent = stripe_hash { client.v1.setup_intents.retrieve(setup_intent_id) }
         intent["client_secret"] if REUSABLE_SETUP_INTENT_STATUSES.include?(intent["status"])
       end
 
@@ -342,7 +324,7 @@ module Payments
       # Returns { brand:, last4:, exp_month:, exp_year: } (string/integer values as
       # returned by Stripe). Used to backfill vault rows after setup_intent.succeeded.
       def fetch_payment_method(psp_pm_id)
-        res = stripe_call { as_hash(client.v1.payment_methods.retrieve(psp_pm_id)) }
+        res = stripe_hash { client.v1.payment_methods.retrieve(psp_pm_id) }
         card = res.dig("card") || {}
         {
           brand:     card["brand"],
@@ -352,58 +334,27 @@ module Payments
         }
       end
 
-      def create_stripe_customer(user, idempotency_key: nil)
-        params = { metadata: { user_id: user.id, merchant_id: account.merchant_id } }
-        # Email is mutable and optional at Stripe. A checkout's keyed Customer
-        # creation uses immutable identity only, so even a profile edit between
-        # ambiguous retries cannot change the request behind that key.
-        # https://docs.stripe.com/api/customers/create
-        params[:email] = user.email unless idempotency_key
-        stripe_call(financial_write: true) do
-          as_hash(client.v1.customers.create(params, { idempotency_key: idempotency_key }.compact))
-        end["id"]
-      end
-      private :create_stripe_customer
-
-      # Card-recurring lifecycle is managed by our engine (Subscription + cron).
-      # subscribe ensures a vaulted token exists; local-state stub only.
-      def subscribe(subscription:)
-        { status: :pending_sign }
-      end
-
-      # Local-state flip; actual token detach handled separately when last use.
-      def cancel_subscription(subscription:)
-        { status: :cancelled }
-      end
-
       # Stripe reconciliation uses Sigma/Report Runs — not the bill-download model.
       def download_bill(bill_date:, bill_type:)
         raise Payments::Errors::ApiError.new(
-          "Stripe reconciliation uses report runs (unsupported in this integration)",
-          code: "unsupported", payload: {}
+          "Stripe reconciliation uses report runs (unsupported in this integration)", code: "unsupported"
         )
       end
 
-      # Lightweight connectivity check via GET /v1/account.
-      # Returns { ok: Boolean, message: String, verified_at: Time }.
-      # A valid secret key grants access to the account object; a 401 means the key is wrong.
+      # Connectivity check via GET /v1/account: a valid secret key can read the
+      # account object; a 401 means the key is wrong.
       def ping
         # GET /v1/account is not surfaced as a v19 service method; raw_request
         # keeps the exact endpoint while still going through the gem's transport.
         ping_via("Stripe") { stripe_call { client.raw_request(:get, "/v1/account") } }
       end
 
-      # Verify the Stripe-Signature header (HMAC-SHA256, 5-minute replay window)
-      # via the gem's timing-safe verifier.
       # Raises Payments::Errors::SignatureInvalid on bad or stale signatures.
       def verify_notification(headers:, body:)
         secret = account.credential(:webhook_signing_secret).to_s
         raise Payments::Errors::CredentialsMissing, "Stripe webhook signing secret is not configured" if secret.blank?
 
-        sig = headers["Stripe-Signature"] || headers["HTTP_STRIPE_SIGNATURE"]
-        ::Stripe::Webhook::Signature.verify_header(
-          body.to_s, sig.to_s, secret, tolerance: REPLAY_WINDOW
-        )
+        self.class.verify_signature!(headers, body, secret)
         self.class.notification_payload(body)
       rescue ::Stripe::SignatureVerificationError => e
         # Preserve the pre-gem failure taxonomy the dispatcher/specs rely on:
@@ -411,11 +362,6 @@ module Payments
         reason = e.message.match?(/timestamp/i) ? "stale" : "bad signature"
         raise Payments::Errors::SignatureInvalid, reason
       end
-
-      DISPUTE_STATUSES = {
-        "won" => "won", "lost" => "lost", "warning_closed" => "closed", "charge_refunded" => "closed",
-        "under_review" => "under_review", "warning_under_review" => "under_review"
-      }.freeze
 
       def parse_webhook(payload)
         object = payload.dig("data", "object") || {}
@@ -436,6 +382,18 @@ module Payments
 
       private
 
+      def create_stripe_customer(user, idempotency_key: nil)
+        params = { metadata: { user_id: user.id, merchant_id: account.merchant_id } }
+        # Email is mutable and optional at Stripe. A checkout's keyed Customer
+        # creation uses immutable identity only, so even a profile edit between
+        # ambiguous retries cannot change the request behind that key.
+        # https://docs.stripe.com/api/customers/create
+        params[:email] = user.email unless idempotency_key
+        stripe_hash(financial_write: true) do
+          client.v1.customers.create(params, { idempotency_key: idempotency_key }.compact)
+        end["id"]
+      end
+
       # A lost create response cannot be retrieved by our trade number. Search
       # finds the metadata correlation without creating a charge; an empty,
       # eventually-consistent search is NOT proof of absence.
@@ -446,7 +404,7 @@ module Payments
       end
 
       def search_lost_intent(payment)
-        response = stripe_call { as_hash(client.v1.payment_intents.search({ query: "metadata['out_trade_no']:'#{payment.out_trade_no}'", limit: 2 })) }
+        response = stripe_hash { client.v1.payment_intents.search({ query: "metadata['out_trade_no']:'#{payment.out_trade_no}'", limit: 2 }) }
         matches = response.fetch("data")
         return { status: :unknown } unless matches.length == 1
 
@@ -457,9 +415,9 @@ module Payments
       def retrieve_intent(payment)
         id = payment.psp_transaction_id.presence ||
              payment.prepay_payload["psp_payment_intent_id"].presence || payment.out_trade_no
-        res = stripe_call { as_hash(client.v1.payment_intents.retrieve(id)) }
+        res = stripe_hash { client.v1.payment_intents.retrieve(id) }
         currency = reported_currency(res["currency"])
-        { status: map_status(res["status"]), psp_transaction_id: res["id"], raw: res,
+        { status: INTENT_STATUSES.fetch(res["status"], :failed), psp_transaction_id: res["id"], raw: res,
           currency: currency,
           amount: reported_amount(res["amount_received"] || res["amount"], currency: currency, minor_units: true),
           settled_at: settlement_time(res) }
@@ -467,11 +425,7 @@ module Payments
 
       def capture_timestamp(payload)
         created = charge_created(payload)
-        return nil if created.blank?
-
-        Time.zone.at(Integer(created))
-      rescue ArgumentError, TypeError
-        raise Payments::Errors::TransportError, "invalid Stripe capture timestamp"
+        stripe_time(created) if created.present?
       end
 
       # Capture time lives on the settled Charge (expanded latest_charge, or the
@@ -480,6 +434,20 @@ module Payments
       def charge_created(intent)
         latest = intent["latest_charge"]
         (latest["created"] if latest.is_a?(Hash)) || intent.dig("charges", "data", 0, "created")
+      end
+
+      def settlement_time(res)
+        return nil unless res["status"] == "succeeded"
+
+        charge = res["latest_charge"]
+        charge = stripe_hash { client.v1.charges.retrieve(charge) } if charge.is_a?(String) && charge.present?
+        stripe_time(charge["created"]) if charge.is_a?(Hash) && charge["created"].present?
+      end
+
+      def stripe_time(value)
+        Time.zone.at(Integer(value))
+      rescue ArgumentError, TypeError
+        raise Payments::Errors::TransportError, "invalid Stripe capture timestamp"
       end
 
       # Keyed on metadata.out_trade_no. Checkout save-card placeholders are keyed
@@ -522,20 +490,6 @@ module Payments
         { prepay_payload: payload, psp_transaction_id: res["id"], psp_customer_id: customer_id }
       end
 
-      def settlement_time(res)
-        return nil unless res["status"] == "succeeded"
-
-        charge = res["latest_charge"]
-        if charge.is_a?(String) && charge.present?
-          charge = stripe_call { as_hash(client.v1.charges.retrieve(charge)) }
-        end
-        return nil unless charge.is_a?(Hash) && charge["created"].present?
-
-        Time.zone.at(Integer(charge["created"]))
-      rescue ArgumentError, TypeError
-        raise Payments::Errors::TransportError, "invalid Stripe capture timestamp"
-      end
-
       # Convert major-unit decimal amount to the smallest Stripe unit.
       def amount_for(order)
         Payments::Money.new(order.amount, order.currency).smallest_unit
@@ -546,23 +500,12 @@ module Payments
       def charge_token_result(res)
         return requires_action_result(res) if res["status"] == "requires_action"
 
-        { psp_transaction_id: res["id"], status: map_status(res["status"]), raw: res }
+        { psp_transaction_id: res["id"], status: INTENT_STATUSES.fetch(res["status"], :failed), raw: res }
       end
 
       def requires_action_result(payment_intent)
         { psp_transaction_id: payment_intent["id"], status: :requires_action,
           client_secret: payment_intent["client_secret"], raw: payment_intent }
-      end
-
-      def map_status(s)
-        case s
-        when "succeeded"                                                 then :succeeded
-        when "requires_action"                                           then :requires_action
-        when "processing", "requires_confirmation",
-             "requires_payment_method", "requires_capture"               then :pending
-        when "canceled"                                                  then :closed
-        else :failed
-        end
       end
 
       # Per-tenant API client built from this account's secret key — credentials
@@ -583,9 +526,15 @@ module Payments
       # committed PSP write cannot double-charge. Keyed on our own out_trade_no /
       # out_refund_no (globally unique) by the callers.
       def create_payment_intent(params, idempotency_key:)
-        stripe_call(financial_write: true) do
-          as_hash(client.v1.payment_intents.create(params, { idempotency_key: idempotency_key }))
+        stripe_hash(financial_write: true) do
+          client.v1.payment_intents.create(params, { idempotency_key: idempotency_key })
         end
+      end
+
+      # `raw:` results are persisted and read back downstream — keep them plain
+      # string-keyed hashes, never Stripe::StripeObject instances.
+      def stripe_hash(financial_write: false)
+        stripe_call(financial_write: financial_write) { response_json(yield.to_json) }
       end
 
       # Run a stripe-gem call, mapping its exceptions onto the payments error
@@ -602,7 +551,7 @@ module Payments
         # https://docs.stripe.com/error-low-level#server-errors
         should_retry = e.http_headers["stripe-should-retry"].to_s == "true"
         malformed_success = e.is_a?(::Stripe::APIError) && e.http_status.to_i.between?(200, 299)
-        if financial_write && (e.http_status.to_i >= 500 || [409, 429].include?(e.http_status.to_i) || should_retry || malformed_success)
+        if financial_write && (Payments::Errors.uncertain_http_status?(e.http_status) || should_retry || malformed_success)
           raise Payments::Errors::TransportError, "uncertain Stripe write (HTTP #{e.http_status})"
         end
         raise Payments::Errors::ApiError.new("HTTP #{e.http_status} from api.stripe.com",
@@ -623,7 +572,7 @@ module Payments
       # A refused detach is still a removal when the token is no longer
       # attached to any Stripe customer, or Stripe no longer has it.
       def token_detached?(psp_pm_id)
-        stripe_call { as_hash(client.v1.payment_methods.retrieve(psp_pm_id)) }["customer"].blank?
+        stripe_hash { client.v1.payment_methods.retrieve(psp_pm_id) }["customer"].blank?
       rescue Payments::Errors::ApiError => e
         e.code.to_i == 404
       end
@@ -632,12 +581,6 @@ module Payments
         JSON.parse(error.http_body.to_s)
       rescue JSON::ParserError
         { "raw" => error.http_body.to_s }
-      end
-
-      # `raw:` results are persisted and read back downstream — keep them plain
-      # string-keyed hashes, never Stripe::StripeObject instances.
-      def as_hash(obj)
-        response_json(obj.to_json)
       end
     end
   end

@@ -86,6 +86,25 @@ RSpec.describe Billing::Activities::ConfirmOneTimePayment do
     expect(Billing::Notice.where(kind: "payment_failed", billing_invoice_id: invoice.id)).to be_empty
   end
 
+  it "fails an unknown attempt whose provider never returned a checkout so the admin can pay again" do
+    aggregate = billing_aggregate
+    offer_providers("stripe")
+    allow(Payments::Gateway).to receive(:charge).and_raise(Payments::Errors::TransportError, "timeout")
+    Billing::Activities::StartOneTimePayment.call(invoice: aggregate.fetch(:invoice), provider: "stripe")
+    allow(Payments::Activities::Query).to receive(:call)
+
+    result = described_class.call(invoice: aggregate.fetch(:invoice).reload)
+
+    invoice = aggregate.fetch(:invoice).reload
+    expect(result.status).to eq(:failed)
+    expect(result.reason).to eq(:one_time_charge_failed)
+    expect(invoice.collection_attempts.sole).to have_attributes(state: "failed", failure_code: "checkout_not_issued")
+    expect(invoice.collection_state).to eq("ready")
+    expect(invoice.attempt_count).to eq(0)
+    expect(Billing::Collector.unresolved?(invoice)).to be(false)
+    expect(Payments::Activities::Query).not_to have_received(:call)
+  end
+
   it "returns payment_not_found for a mismatched out_trade_no" do
     aggregate = billing_aggregate
     start_stripe(aggregate)

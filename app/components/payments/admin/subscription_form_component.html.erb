@@ -1,0 +1,107 @@
+<div class="mx-auto w-full max-w-xl" data-subscription-form-step="<%= step %>">
+  <%= render ::Admin::Settings::SectionComponent.new(
+        title: t(choose_step? ? "comp_payments.admin.subscriptions.form.choose_title" : "comp_payments.admin.subscriptions.form.details_title")
+      ) do |section| %>
+    <% section.with_actions do %>
+      <%= link_to t("common.actions.back"), back_url, class: "btn btn-ghost btn-sm" %>
+    <% end %>
+
+    <% if errors? %>
+      <div class="mb-4" role="alert">
+        <%= render AlertComponent.new(message: t("comp_payments.admin.subscriptions.form.errors_heading"), type: :error, auto_dismiss: false) %>
+        <ul class="mt-2 list-disc pl-5 text-body-sm text-danger">
+          <% error_messages.each do |message| %>
+            <li><%= message %></li>
+          <% end %>
+        </ul>
+      </div>
+    <% end %>
+
+    <% if choose_step? %>
+      <%= form_with url: url, method: :get, local: true, class: "flex flex-col gap-4" do |f| %>
+        <div>
+          <%= f.label :user_id, t("comp_payments.admin.subscriptions.form.member"), class: "form-label" %>
+          <%= f.select :user_id, member_options,
+                { selected: selected_user_id, prompt: t("comp_payments.admin.subscriptions.form.member_prompt") },
+                class: "mt-1 input-field", required: true %>
+        </div>
+        <div>
+          <%= f.label :provider, t("comp_payments.admin.subscriptions.form.provider"), class: "form-label" %>
+          <%= f.select :provider, provider_options,
+                { selected: selected_provider_key, prompt: t("comp_payments.admin.subscriptions.form.provider_prompt") },
+                class: "mt-1 input-field", required: true %>
+        </div>
+        <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <%= f.submit t("common.actions.continue"), class: "btn btn-primary min-h-10 pointer-coarse:min-h-11 w-full sm:w-auto" %>
+        </div>
+      <% end %>
+    <% else %>
+      <% if missing_token_payment_methods? %>
+        <div class="mb-4" role="alert">
+          <%= render AlertComponent.new(message: t("comp_payments.admin.subscriptions.form.missing_payment_method"), type: :warning, auto_dismiss: false) %>
+        </div>
+      <% end %>
+      <% if agreement_provider? %>
+        <div class="mb-4">
+          <%= render AlertComponent.new(message: agreement_info_message, type: :info, auto_dismiss: false) %>
+        </div>
+      <% end %>
+
+      <%= form_with url: url, method: :post, scope: :subscription, local: true, class: "flex flex-col gap-4" do |f| %>
+        <%= f.hidden_field :user_id, value: selected_user_id %>
+        <%= f.hidden_field :provider, value: selected_provider_key %>
+
+        <div>
+          <%= f.label :plan_name, t("comp_payments.admin.subscriptions.form.plan_name"), class: "form-label" %>
+          <%= f.text_field :plan_name, value: field_value(:plan_name),
+                class: "mt-1 input-field",
+                required: true,
+                aria: field_aria(:plan_name) %>
+          <%= field_error(:plan_name) %>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <%= f.label :amount, t("comp_payments.admin.subscriptions.form.amount"), class: "form-label" %>
+            <%= f.number_field :amount, value: field_value(:amount), min: 0.01, step: "0.01",
+                  class: "mt-1 input-field tabular-nums",
+                  required: true,
+                  aria: field_aria(:amount) %>
+            <%= field_error(:amount) %>
+          </div>
+          <div>
+            <%= f.label :currency, t("comp_payments.admin.subscriptions.form.currency"), class: "form-label" %>
+            <%= f.select :currency, currency_options, { selected: default_currency },
+                  class: "mt-1 input-field", required: true,
+                  aria: field_aria(:currency) %>
+            <%= field_error(:currency) %>
+          </div>
+        </div>
+
+        <div>
+          <%= f.label :cycle, t("comp_payments.admin.subscriptions.form.cycle"), class: "form-label" %>
+          <%= f.select :cycle, cycle_options, { selected: default_cycle },
+                class: "mt-1 input-field", required: true,
+                aria: field_aria(:cycle) %>
+          <%= field_error(:cycle) %>
+        </div>
+
+        <% if token_provider? && payment_methods.any? %>
+          <div>
+            <%= f.label :payment_method_id, t("comp_payments.admin.subscriptions.form.payment_method"), class: "form-label" %>
+            <%= f.select :payment_method_id, payment_method_options,
+                  { selected: field_value(:payment_method_id), prompt: t("comp_payments.admin.subscriptions.form.payment_method_prompt") },
+                  class: "mt-1 input-field", required: true,
+                  aria: field_aria(:payment_method_id) %>
+            <%= field_error(:payment_method_id) %>
+          </div>
+        <% end %>
+
+        <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <%= f.submit t("comp_payments.admin.subscriptions.form.create"),
+                class: "btn btn-primary min-h-10 pointer-coarse:min-h-11 w-full sm:w-auto" %>
+        </div>
+      <% end %>
+    <% end %>
+  <% end %>
+</div>

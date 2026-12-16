@@ -51,7 +51,7 @@ RSpec.describe "Billing committed collection and rejection safety" do
         payload: { "error" => { "type" => "idempotency_error" } }, definitive: false)
     end
 
-    expect(Billing::Activities::CollectInvoice.call(invoice: invoice).status).to eq(:pending)
+    expect(Billing::Activities::CollectInvoice.call(invoice: invoice, trigger: :recovery).status).to eq(:pending)
     attempt = invoice.collection_attempts.sole
     payment = attempt.payment
     expect(attempt.state).to eq("unknown")
@@ -89,7 +89,7 @@ RSpec.describe "Billing committed collection and rejection safety" do
     end
     allow(Payments::Gateway).to receive(:query) { |payment:, **| captured_outcome(payment) }
 
-    expect(Billing::Activities::CollectInvoice.call(invoice: invoice).status).to eq(:retry_scheduled)
+    expect(Billing::Activities::CollectInvoice.call(invoice: invoice, trigger: :recovery).status).to eq(:retry_scheduled)
     first = invoice.collection_attempts.sole
     expect(first.state).to eq("failed")
     expect(first.payment.status).to eq("failed")
@@ -133,7 +133,7 @@ RSpec.describe "Billing committed collection and rejection safety" do
     enqueued_jobs.select { |job| job[:job] == Billing::FinalizeInvoiceJob && job[:args] == [invoice.id] }
   end
 
-  it "recovers zero-grace initial collection after a small elapsed interval and applies the accepted purchase once" do
+  it "never charges a zero-grace purchase in the background, then applies it once when the checkout pays" do
     aggregate = billing_aggregate(grace: 0, finalize: false)
     invoice = aggregate.fetch(:invoice)
     subscription = aggregate.fetch(:subscription)
@@ -147,12 +147,13 @@ RSpec.describe "Billing committed collection and rejection safety" do
       expect(Billing::Entitlements.for(customer: subscription.customer).source).to eq(:free)
       2.times { Billing::Cron::ReconcileCollections.perform }
       expect(collection_jobs(invoice).size).to eq(1)
+      2.times { Billing::FinalizeInvoiceJob.perform_now(invoice.id) }
+      Billing::DailyBillingJob.perform_now
       expect(invoice.reload.status).to eq("open")
       expect(invoice.collection_attempts).to be_empty
       expect(Payments::Gateway).not_to have_received(:charge_subscription)
 
-      2.times { Billing::FinalizeInvoiceJob.perform_now(invoice.id) }
-      Billing::DailyBillingJob.perform_now
+      expect(Billing::Activities::CollectInvoice.call(invoice: invoice, trigger: :recovery).status).to eq(:succeeded)
       expect(invoice.reload.status).to eq("paid")
       expect(invoice.settlement_review_code).to be_nil
       expect(subscription.reload.status).to eq("active")
@@ -166,13 +167,13 @@ RSpec.describe "Billing committed collection and rejection safety" do
   end
 
   it "does not double initial collection when the daily batch wins before the queued disposition job" do
-    aggregate = billing_aggregate(grace: 0, finalize: false)
+    aggregate = billing_aggregate(purpose: "renewal", grace: 0)
     invoice = aggregate.fetch(:invoice)
     successful_gateway
     clear_enqueued_jobs
+    Billing::Result.collect_after_commit(invoice)
+    expect(collection_jobs(invoice).size).to eq(1)
     travel_to(invoice.due_at + 2.seconds) do
-      Billing::Cron::ReconcileCollections.perform
-      expect(collection_jobs(invoice).size).to eq(1)
       Billing::DailyBillingJob.perform_now
       2.times { Billing::FinalizeInvoiceJob.perform_now(invoice.id) }
       Billing::Cron::ReconcileCollections.perform

@@ -36,8 +36,8 @@ RSpec.describe ModuleTabsContributor do
   it "lists the Payments tab's record entries directly" do
     enable_module!("payment", customer)
 
-    expect(nodes_for(:payments).map(&:key)).to eq(%w[payments.payment.transactions payments.payment.reconciliations
-                                                     payments.payment.disputes])
+    expect(nodes_for(:payments).map(&:key)).to eq(%w[payments.payment.transactions payments.payment.subscriptions
+                                                     payments.payment.reconciliations payments.payment.disputes])
   end
 
   it "lists the Website tab's pages directly" do

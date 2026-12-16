@@ -33,6 +33,28 @@ RSpec.describe "Payments::Webhooks", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to be_empty
     end
+
+    it "returns WeChat V2 SUCCESS XML with application/xml" do
+      allow(Payments::WebhookDispatcher).to receive(:call).and_return(:accepted)
+      xml = "<xml><return_code><![CDATA[SUCCESS]]></return_code></xml>"
+
+      post "/payments/webhooks/wechat_pay", params: xml,
+           headers: { "Content-Type" => "application/xml" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("application/xml")
+      expect(response.body).to include("SUCCESS")
+      expect(response.body).to include("<xml>")
+    end
+
+    it "returns an empty 200 for WeChat APIv3 JSON" do
+      allow(Payments::WebhookDispatcher).to receive(:call).and_return(:accepted)
+
+      post_webhook("wechat_pay", body: '{"id":"ev"}')
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to be_empty
+    end
   end
 
   describe "error responses" do

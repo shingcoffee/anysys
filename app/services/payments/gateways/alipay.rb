@@ -16,12 +16,27 @@ module Payments
     class Alipay < Base
       GATEWAY = "https://openapi.alipay.com/gateway.do"
       SANDBOX_GATEWAY = "https://openapi-sandbox.dl.alipaydev.com/gateway.do"
+      GATEWAY_HOSTS = %w[openapi.alipay.com openapi.alipaydev.com openapi-sandbox.dl.alipaydev.com].freeze
 
       # Alipay validates the `timestamp` request param against Beijing time —
       # signing with the server's local zone drifts up to a day near midnight.
       TIMEZONE = "Asia/Shanghai"
       NONEXECUTION_CODES = %w[20001 40001 40002 40003 40006].freeze
       NONEXECUTION_SUB_CODES = %w[ACQ.INVALID_PARAMETER ACQ.TRADE_NOT_EXIST ACQ.BUYER_BALANCE_NOT_ENOUGH].freeze
+      FLOW_METHODS = { qr: "alipay.trade.precreate", h5: "alipay.trade.wap.pay", jsapi: "alipay.trade.create" }.freeze
+      TRADE_STATES = { "TRADE_SUCCESS" => :succeeded, "TRADE_FINISHED" => :succeeded, "TRADE_CLOSED" => :closed }.freeze
+
+      # Replay/freshness window. Alipay stamps notify_time in Beijing local time.
+      # Alipay's own redelivery schedule for a notification that hasn't been
+      # acked is roughly 10m/1h/2h/6h/15h — a window shorter than ~15h would
+      # reject Alipay's OWN legitimate redeliveries after any outage longer than
+      # the window, permanently losing that notification (Alipay never retries
+      # past its schedule). A day-scale window comfortably covers that schedule;
+      # the replay-attack protection this window provides is secondary to
+      # signature verification + the dispatcher's notify_id dedup ledger, so the
+      # wider window trades a little replay-window tightness for not losing
+      # legitimate redeliveries during a transient outage.
+      NOTIFICATION_FRESHNESS_WINDOW = 25.hours
 
       class << self
         def key          = "alipay"
@@ -44,19 +59,23 @@ module Payments
 
         def jsapi_user_agent_pattern = /AlipayClient/i
 
+        # Signed gateway.do pages: H5 (wap) checkout and agreement signing.
+        def redirect_url_allowed?(url) = https_destination?(url, hosts: GATEWAY_HOSTS, path: "/gateway.do")
+
         def extract_merchant_id(_headers, body)
           CGI.parse(body.to_s).fetch("app_id", [""]).first
         end
 
         def event_id(payload)   = payload["notify_id"].presence
         def event_type(payload) = payload["trade_status"].presence || "notify"
+        def notification_ack(_body) = { body: "success", content_type: "text/plain" }
       end
 
       def charge(order:, payment:, flow:, openid: nil, **)
-        method = flow_method(flow)
+        method = FLOW_METHODS.fetch(flow) { raise ArgumentError, "unsupported Alipay flow: #{flow.inspect}" }
         biz = {
           out_trade_no: payment.out_trade_no,
-          total_amount: Payments::Money.new(order.amount, "cny").decimal_string,
+          total_amount: yuan(order.amount),
           subject: order.subject
         }
         # alipay.trade.wap.pay is a page API — the browser opens a locally
@@ -68,7 +87,7 @@ module Payments
         prepay =
           case flow
           when :qr then { qr_code: data["qr_code"] }
-          else          { trade_no: data["trade_no"] } # :jsapi (flow already validated by flow_method)
+          else          { trade_no: data["trade_no"] } # :jsapi (flow already validated above)
           end
         { prepay_payload: prepay }
       end
@@ -78,14 +97,14 @@ module Payments
         currency = reported_currency(data["trans_currency"].presence || "CNY")
         { status: map_status(data["trade_status"]), psp_transaction_id: data["trade_no"], raw: data,
           currency: currency, amount: reported_amount(data["total_amount"], currency: currency),
-          settled_at: reported_time(data["send_pay_date"], zone: Time.find_zone(TIMEZONE)) }
+          settled_at: reported_time(data["send_pay_date"], zone: zone) }
       end
 
       def refund(payment:, refund:)
         data = call_api("alipay.trade.refund", {
           out_trade_no: payment.out_trade_no,
           out_request_no: refund.out_refund_no,
-          refund_amount: Payments::Money.new(refund.amount, "cny").decimal_string,
+          refund_amount: yuan(refund.amount),
           refund_reason: refund.reason
         }, gateway: collection_gateway(payment))
         { psp_refund_id: data["trade_no"], status: :succeeded, raw: data }
@@ -102,7 +121,7 @@ module Payments
           agreement_no: subscription.external_ref,
           period_type: subscription.cycle.upcase,
           execute_time: Date.today.strftime("%Y-%m-%d"),
-          single_amount: Payments::Money.new(subscription.amount, "cny").decimal_string
+          single_amount: yuan(subscription.amount)
         }
         data = call_api("alipay.user.agreement.page.sign", biz)
         { sign_url_or_params: data["sign_str"] }
@@ -125,7 +144,7 @@ module Payments
           external_agreement_no: subscription.external_ref,
           period_rule_params: { period_type: "MONTH", period: 1,
             execute_time: subscription.created_at.in_time_zone(TIMEZONE).strftime("%Y-%m-%d"),
-            single_amount: Payments::Money.new(subscription.amount, "CNY").decimal_string } }
+            single_amount: yuan(subscription.amount) } }
         fields = signed_params("alipay.user.agreement.page.sign", biz, extra: { return_url: return_url })
         { action: { kind: :provider_form, action_url: endpoint, method: "post", fields: fields } }
       end
@@ -146,15 +165,14 @@ module Payments
         {
           amount: reported_amount(payload["total_amount"], currency: currency),
           currency: currency,
-          settled_at: reported_time(payload["send_pay_date"] || payload["gmt_payment"],
-                                    zone: Time.find_zone(TIMEZONE))
+          settled_at: reported_time(payload["send_pay_date"] || payload["gmt_payment"], zone: zone)
         }
       end
 
       def charge_subscription(subscription:, payment:)
         biz = {
           out_trade_no: payment.out_trade_no,
-          total_amount: Payments::Money.new(payment.amount, "cny").decimal_string,
+          total_amount: yuan(payment.amount),
           subject: subscription.plan_name,
           agreement_params: { agreement_no: subscription.psp_agreement_id }
         }
@@ -169,30 +187,15 @@ module Payments
         { csv: dl.body, raw_summary: data }
       end
 
-      # Replay/freshness window. Alipay stamps notify_time in Beijing local time.
-      # Alipay's own redelivery schedule for a notification that hasn't been
-      # acked is roughly 10m/1h/2h/6h/15h — a window shorter than ~15h would
-      # reject Alipay's OWN legitimate redeliveries after any outage longer than
-      # the window, permanently losing that notification (Alipay never retries
-      # past its schedule). A day-scale window comfortably covers that schedule;
-      # the replay-attack protection this window provides is secondary to
-      # signature verification + the dispatcher's notify_id dedup ledger, so the
-      # wider window trades a little replay-window tightness for not losing
-      # legitimate redeliveries during a transient outage.
-      NOTIFICATION_FRESHNESS_WINDOW = 25.hours
-
       def verify_notification(headers:, body:)
         params = CGI.parse(body).transform_values(&:first)
         sign   = params.delete("sign")
         params.delete("sign_type")
-        to_sign = params.sort.map { |k, v| "#{k}=#{v}" }.join("&")
         public_key = rsa_key(account.credential(:platform_public_key_pem))
-        verify_rsa_signature!(key: public_key, signature: Base64.decode64(sign.to_s), message: to_sign)
+        verify_rsa_signature!(key: public_key, signature: Base64.decode64(sign.to_s), message: canonical_string(params))
         reject_stale_notification!(params["notify_time"])
         params
       end
-
-      TRADE_STATES = { "TRADE_SUCCESS" => :succeeded, "TRADE_FINISHED" => :succeeded, "TRADE_CLOSED" => :closed }.freeze
 
       # Times are Beijing wall-clock strings without an offset; parsing them in
       # the app zone would shift paid_at by eight hours.
@@ -203,13 +206,24 @@ module Payments
         [{ kind: :payment, out_trade_no: payload["out_trade_no"], state: state, psp_transaction_id: payload["trade_no"],
            amount: (Payments::Money.from_major(payload["total_amount"], "CNY")&.amount if state == :succeeded),
            currency: nil,
-           settled_at: notified_time(payload["gmt_payment"] || payload["notify_time"], zone: Time.find_zone(TIMEZONE)),
+           settled_at: notified_time(payload["gmt_payment"] || payload["notify_time"], zone: zone),
            notify: payload }]
       end
 
       register!
 
       private
+
+      def zone = Time.find_zone(TIMEZONE)
+
+      def yuan(amount)
+        Payments::Money.new(amount, "CNY").decimal_string
+      end
+
+      # Sorted key=value pairs joined by "&" — the RSA2 signing input.
+      def canonical_string(params)
+        params.sort.map { |k, v| "#{k}=#{v}" }.join("&")
+      end
 
       # Billing collections run on the platform account in the mode pinned at
       # commit time, not the account's current mode.
@@ -225,20 +239,11 @@ module Payments
       def reject_stale_notification!(notify_time)
         return if notify_time.blank?
 
-        parsed = Time.find_zone(TIMEZONE).parse(notify_time.to_s) rescue nil
+        parsed = zone.parse(notify_time.to_s) rescue nil
         return if parsed.nil?
 
         if (Time.now - parsed).abs > NOTIFICATION_FRESHNESS_WINDOW
           raise Payments::Errors::SignatureInvalid, "alipay notification timestamp out of window"
-        end
-      end
-
-      def flow_method(flow)
-        case flow
-        when :qr    then "alipay.trade.precreate"
-        when :h5    then "alipay.trade.wap.pay"
-        when :jsapi then "alipay.trade.create"
-        else raise ArgumentError, "unsupported Alipay flow: #{flow.inspect}"
         end
       end
 
@@ -283,8 +288,7 @@ module Payments
           notify_url: notify_url,
           biz_content: biz_content.to_json
         }.merge(extra.compact)
-        to_sign = params.sort.map { |k, v| "#{k}=#{v}" }.join("&")
-        params.merge(sign: Base64.strict_encode64(rsa_sign(to_sign)))
+        params.merge(sign: Base64.strict_encode64(rsa_sign(canonical_string(params))))
       end
 
       # Signed alipay.trade.wap.pay page URL: the user's browser GETs the

@@ -27,11 +27,7 @@ module Payments
 
       def currency_supported_by_gateway
         return if provider.blank? || currency.blank?
-        supported = begin
-          Payments::Gateways.for(provider).supported_currencies
-        rescue ArgumentError
-          []
-        end
+        supported = Payments::Gateways.find(provider)&.supported_currencies || []
         errors.add(:currency, :inclusion) unless supported.include?(currency.to_s.downcase)
       end
     end

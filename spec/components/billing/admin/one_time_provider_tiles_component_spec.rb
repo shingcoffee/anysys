@@ -63,6 +63,14 @@ RSpec.describe Billing::Admin::OneTimeProviderTilesComponent, type: :component d
     expect(page).not_to have_css('input[name="one_time_payment[provider]"][value="alipay"]', visible: :all)
   end
 
+  it "posts authorize_renewal inside the tile form for renewal providers" do
+    render_tiles(providers: [{ key: "wechat_pay" }, { key: "stripe" }], renewal_providers: %w[wechat_pay])
+    expect(page).to have_css('input[name="one_time_payment[authorize_renewal]"][value="1"]', visible: :all)
+    expect(page).to have_text("Also enable automatic renewal with WeChat Pay (China)")
+    stripe_form = page.find('input[name="one_time_payment[provider]"][value="stripe"]', visible: :all).ancestor("form")
+    expect(stripe_form).not_to have_field("one_time_payment[authorize_renewal]")
+  end
+
   it "localizes the empty hint in zh-CN" do
     I18n.with_locale(:"zh-CN") do
       render_tiles(providers: [])

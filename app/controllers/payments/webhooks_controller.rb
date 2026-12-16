@@ -6,13 +6,14 @@ module Payments
 
     def create
       body = request.raw_post
+      gateway_class = Payments::Gateways.for(params[:provider])
       Payments::WebhookDispatcher.call(provider: params[:provider],
                                        headers: request.headers.to_h,
                                        body: body)
-      # Alipay's notify protocol acks with the literal body "success"; anything
-      # else (including an empty 200) is treated as failure and redelivered for
-      # ~24h. Other PSPs key off the 2xx status alone.
-      params[:provider] == "alipay" ? render(plain: "success") : head(:ok)
+      ack = gateway_class.notification_ack(body)
+      ack ? render(body: ack[:body], content_type: ack[:content_type]) : head(:ok)
+    rescue ArgumentError
+      head :not_found
     rescue Payments::Errors::SignatureInvalid
       head :bad_request
     rescue Payments::Errors::TenantNotFound

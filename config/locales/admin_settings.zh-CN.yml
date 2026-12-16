@@ -177,6 +177,8 @@
           method_removed: "此付款方式已移除，无法重新启用。"
           invalid_return_url: "无法验证授权返回地址。"
           admin_required: "账单付款授权须由客户管理员操作。"
+          pay_and_sign_required: "请通过支付账单并同时签署续订协议来授权此服务商。"
+          authorize_renewal_unavailable: "此服务商无法在当前账单上授权续订。"
           owner_required: "此结算操作仅限平台所有者执行。"
           settlement_reference_required: "记录人工付款前，请填写结算参考号。"
           invoice_not_issued: "请先开具账单，再记录结算。"
@@ -233,6 +235,7 @@
         subscribed:       "已订阅 %{name}。"
         plan_changed:     "套餐已更改为 %{name}。"
         plan_change_not_collected: "差价账单未能收款，套餐未更改。"
+        checkout_cancelled: "已取消结账，未产生任何扣款。"
 
     billing:
       invoices:

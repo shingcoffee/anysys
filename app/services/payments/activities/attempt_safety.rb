@@ -8,6 +8,16 @@ module Payments
         error.respond_to?(:definitive?) && error.definitive?
       end
 
+      # Runs the remote write for +payment+. The exception class alone does not
+      # prove the write was rejected: only a definitive classification may
+      # retire the attempt's identity; anything else leaves it for a safe retry.
+      def self.submitting(payment)
+        yield
+      rescue Payments::Errors::ApiError => e
+        payment.mark_failed!(reason: "#{e.class}: #{e.message}") if definitive_rejection?(e)
+        raise
+      end
+
       def self.expired?(record, provider:)
         window = Payments::Gateways.for(provider).idempotency_window
         window.present? && record.created_at <= window.ago

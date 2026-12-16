@@ -32,13 +32,6 @@ RSpec.describe Payments::Dispute do
     expect { cross.save! }.not_to raise_error
   end
 
-  it "resolved? is true only for terminal statuses" do
-    d = described_class.new(status: "under_review")
-    expect(d.resolved?).to be(false)
-    d.status = "lost"
-    expect(d.resolved?).to be(true)
-  end
-
   it "rounds amounts using the payment's zero-decimal currency" do
     jpy_order = create(:payment_order,
       external_ref: "jpy-order", amount: 1000, subject: "s", currency: "JPY"
@@ -54,15 +47,5 @@ RSpec.describe Payments::Dispute do
 
     expect(dispute).to be_valid
     expect(dispute.amount).to eq(501.00)
-  end
-
-  it "open/resolved scopes partition by status" do
-    open = described_class.create!(payment: payment, provider: "stripe",
-                                     psp_dispute_id: "dp_open", status: "under_review", amount: 5.00)
-    lost = described_class.create!(payment: payment, provider: "stripe",
-                                     psp_dispute_id: "dp_lost", status: "lost", amount: 5.00)
-    expect(described_class.open).to include(open)
-    expect(described_class.open).not_to include(lost)
-    expect(described_class.resolved).to include(lost)
   end
 end

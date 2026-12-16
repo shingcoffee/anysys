@@ -1,0 +1,17 @@
+<%= render Admin::Modules::PageComponent.new(
+      module_key: "payment",
+      breadcrumbs: [
+        { label: t("feature_modules.payment.entries.subscriptions"), path: admin_modules_payments_subscriptions_path(current_customer_id) },
+        { label: @subscription.plan_name }
+      ],
+      title: @subscription.plan_name,
+      description: t("admin_modules.payments.subscriptions.description"),
+      width: :narrow
+    ) do %>
+  <%= render ::Payments::Admin::SubscriptionDetailComponent.new(
+        subscription: @subscription,
+        payments: @payments,
+        cancel_url: admin_modules_payments_subscription_cancellation_path(current_customer_id, @subscription),
+        back_url: admin_modules_payments_subscriptions_path(current_customer_id)
+      ) %>
+<% end %>

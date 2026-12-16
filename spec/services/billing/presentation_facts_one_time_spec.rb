@@ -54,7 +54,7 @@ RSpec.describe Billing::PresentationFacts do
   it "projects the current unpaid invoice ahead of drafts and due renewals" do
     aggregate = billing_aggregate
     invoice = aggregate.fetch(:invoice)
-    allow(Billing::OneTimeProviders).to receive(:options).and_return([{ key: "stripe" }])
+    allow(Billing::OneTimeProviders).to receive(:call).and_return([{ key: "stripe" }])
 
     projection = described_class.subscription_one_time_payment(
       subscription: aggregate.fetch(:subscription), invoices: [invoice])
@@ -67,7 +67,7 @@ RSpec.describe Billing::PresentationFacts do
     aggregate = billing_aggregate(finalize: false)
     draft = aggregate.fetch(:invoice)
     expect(draft).to be_draft
-    allow(Billing::OneTimeProviders).to receive(:options).and_return([])
+    allow(Billing::OneTimeProviders).to receive(:call).and_return([])
 
     expect do
       projection = described_class.subscription_one_time_payment(
@@ -82,7 +82,7 @@ RSpec.describe Billing::PresentationFacts do
     subscription = aggregate.fetch(:subscription)
     aggregate.fetch(:invoice).update!(status: "paid", collection_state: "settled", paid_at: 1.month.ago)
     subscription.update!(current_period_end: 1.minute.ago, amount_cents: 10_000)
-    allow(Billing::OneTimeProviders).to receive(:options).and_return([{ key: "stripe" }])
+    allow(Billing::OneTimeProviders).to receive(:call).and_return([{ key: "stripe" }])
 
     expect do
       projection = described_class.subscription_one_time_payment(subscription: subscription.reload, invoices: [], at: Time.current)
@@ -92,7 +92,7 @@ RSpec.describe Billing::PresentationFacts do
   end
 
   it "delegates provider options to OneTimeProviders" do
-    expect(Billing::OneTimeProviders).to receive(:options).with(currency: "CNY").and_return([{ key: "alipay" }])
+    expect(Billing::OneTimeProviders).to receive(:call).with(currency: "CNY").and_return([{ key: "alipay" }])
     expect(described_class.one_time_provider_options(currency: "CNY")).to eq([{ key: "alipay" }])
   end
 end

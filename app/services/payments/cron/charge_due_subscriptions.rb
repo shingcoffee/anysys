@@ -11,11 +11,14 @@ module Payments
       # Re-claim window: a claim older than this is assumed to belong to a dead
       # worker (crashed mid-charge) and is eligible for re-processing.
       CLAIM_TTL = 15.minutes
+      # WeChat papay 24-hour notice mode leaves the attempt pending; re-query
+      # at most this often so a still-open order is not polled every tick.
+      AGREEMENT_QUERY_AFTER = 30.minutes
 
       def self.perform
         Payments::Subscription.unscoped_by_tenant.due_now.find_each do |sub|
           next if sub.billing_owned?
-          next unless FeatureModules::Module.enabled?(key: "payment", customer_id: sub.customer_id)
+          next unless FeatureModules::Payment::Registration.enabled_for?(sub.customer_id)
           next unless claim!(sub)
           claimed_at = sub.charge_claimed_at
 
@@ -62,9 +65,13 @@ module Payments
       # Period idempotency (DB-agnostic; SQLite has no SELECT … FOR UPDATE SKIP
       # LOCKED): the per-period order (external_ref "sub-<id>-<date>") is the
       # anchor.
-      #   - a `pending` payment (awaiting SCA / webhook resolution) means the
-      #     period is still in flight: neither re-charge (double-charge risk)
-      #     nor advance (free-period risk) — skip this tick entirely.
+      #   - a card `pending` payment (SCA) means the period is still in flight:
+      #     neither re-charge nor advance — skip this tick entirely.
+      #   - an agreement `pending` payment is queried at most every
+      #     AGREEMENT_QUERY_AFTER (WeChat 24h notice mode); still-pending stays
+      #     active without advancing; succeeded falls through to advance;
+      #     non-retryable failed/closed pauses; retryable failed mints a new
+      #     out_trade_no.
       #   - a `succeeded` payment means a prior run already collected this
       #     period — likely crashing before it could advance — so we advance
       #     WITHOUT charging again.
@@ -73,11 +80,11 @@ module Payments
       #     for how a stalled attempt is safely retried.
       def self.charge_one(sub)
         sub.reload
-        return unless sub.managed_by == "payments" && sub.status == "active"
+        return unless sub.payments_managed? && sub.status == "active"
         anchor = sub.next_charge_at
         order = ensure_order_for(sub)
 
-        return if order.payments.where(status: "pending").exists?
+        return if skip_or_resolve_inflight?(sub, order)
 
         unless order.payments.where(status: "succeeded").exists?
           if sub.card_recurring?
@@ -87,8 +94,52 @@ module Payments
           end
         end
 
+        return unless order.payments.where(status: "succeeded").exists?
+
         sub.advance_next_charge!(expected_anchor: anchor)
       end
+
+      # Card SCA pending stays untouched. Agreement pending (WeChat 24h mode,
+      # Alipay still-open) is queried at most every AGREEMENT_QUERY_AFTER;
+      # succeeded falls through to the existing already-succeeded advance,
+      # non-retryable failed/closed pauses, retryable failed falls through to
+      # a fresh out_trade_no. A period whose latest attempt is already a
+      # non-retryable failed/closed also pauses — never re-charged.
+      def self.skip_or_resolve_inflight?(sub, order)
+        pending = order.payments.where(status: "pending").order(:created_at).last
+        if pending
+          return true if sub.card_recurring? || pending.updated_at > AGREEMENT_QUERY_AFTER.ago
+
+          begin
+            Payments::Activities::Query.call(customer: sub.customer, payment: pending)
+          rescue Payments::Errors::Error => e
+            Rails.logger.error("[payments.cron] query pending payment=#{pending.id} sub=#{sub.id}: #{e.class}: #{e.message}")
+            return true
+          end
+          case pending.reload.status
+          when "pending"
+            pending.touch
+            true
+          when "succeeded"
+            false
+          when "failed", "closed"
+            raise Payments::Errors::CardDeclined, "agreement charge failed" unless pending.retryable_failure?
+
+            false
+          else
+            true
+          end
+        elsif sub.agreement_recurring? && !order.payments.where(status: "succeeded").exists?
+          latest_failed = order.payments.where(status: %w[failed closed]).order(:created_at).last
+          if latest_failed && !latest_failed.retryable_failure?
+            raise Payments::Errors::CardDeclined, "agreement charge failed"
+          end
+          false
+        else
+          false
+        end
+      end
+      private_class_method :skip_or_resolve_inflight?
 
       # Card-recurring: delegate to ChargeToken which uses the vaulted token.
       # Guards against a structurally unchargeable card (removed by the member, or
@@ -123,11 +174,9 @@ module Payments
 
         payment = order.with_lock do
           sub.assert_chargeable!
-          Billing::Quota::Guard.check!(customer: sub.customer, item_key: "payment", error: Payments::Errors::PlanLimitReached)
-          attempt = Payments::Payment.create!(
-            payment_order: order, provider: sub.provider, flow: "jsapi",
-            out_trade_no: Payments::OutTradeNo.generate(prefix: "sb", customer_id: sub.customer_id),
-            amount: sub.amount, user_id: sub.payment_method&.user_id
+          attempt = Payments::Activities::CreateAttempt.call(
+            customer: sub.customer, prefix: "sb", payment_order: order, provider: sub.provider, flow: "jsapi",
+            amount: sub.amount, user_id: sub.user_id || sub.payment_method&.user_id
           )
           Payments::Activities::PrepareAttempt.call(customer: sub.customer, order: order, payment: attempt,
                                                     operation: "charge_subscription",
@@ -135,15 +184,13 @@ module Payments
                                                                   psp_agreement_id: sub.psp_agreement_id })
           attempt
         end
-        begin
-          result = Payments::Gateway.charge_subscription(
-            customer: sub.customer, subscription: sub, payment: payment
-          )
-        rescue Payments::Errors::ApiError => e
-          payment.mark_failed!(reason: "#{e.class}: #{e.message}") if Payments::Activities::AttemptSafety.definitive_rejection?(e)
-          raise
+        result = Payments::Activities::AttemptSafety.submitting(payment) do
+          Payments::Gateway.charge_subscription(customer: sub.customer, subscription: sub, payment: payment)
         end
-        if result[:status].in?([:pending, :processing, :requires_action])
+        if result[:status].in?([:pending, :processing])
+          payment.mark_pending!(result[:raw] || {})
+          return
+        elsif result[:status] == :requires_action
           payment.mark_pending!(result[:raw] || {})
           raise Payments::Errors::PaymentRequiresAction, "subscription charge is unresolved"
         elsif result[:status].in?([:failed, :closed])

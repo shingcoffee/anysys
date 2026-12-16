@@ -165,6 +165,7 @@ RSpec.describe "admin/settings/billing/payment_methods", type: :request do
       expect(response.body).to include(authorization_admin_settings_billing_payment_method_url(customer.id, method))
       expect(response.body).to include(method.request_key, "seti_exact_secret")
       expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.headers["Referrer-Policy"]).to eq("same-origin")
       document = Nokogiri::HTML(response.body)
       expect(document.at_css("[data-billing-tabs]")).to be_nil
       expect(document.at_css("a[href='#{admin_settings_billing_payment_methods_path(customer.id)}']")).to be_present
@@ -232,6 +233,37 @@ RSpec.describe "admin/settings/billing/payment_methods", type: :request do
       post path, params: payload
       expect(response).to have_http_status(:see_other)
       expect(response).to redirect_to(url)
+    end
+
+    it "redirects to an allow-listed PayPal approve URL" do
+      method.update!(provider: "paypal")
+      url = "https://www.sandbox.paypal.com/agreements/approve?approval_session_id=SETUP"
+      allow(Billing::Activities::SetUpPaymentMethod).to receive(:call).and_return(
+        Billing::Result.new(status: :authorization_required, payment_method: method, action: { kind: :redirect, url: url })
+      )
+      post path, params: payload.merge(billing_payment_method: payload[:billing_payment_method].merge(provider: "paypal"))
+      expect(response).to have_http_status(:see_other)
+      expect(response).to redirect_to(url)
+    end
+
+    it "rejects a forged PayPal approve host" do
+      method.update!(provider: "paypal")
+      allow(Billing::Activities::SetUpPaymentMethod).to receive(:call).and_return(
+        Billing::Result.new(status: :authorization_required, payment_method: method,
+                            action: { kind: :redirect, url: "https://www.paypal.com.attacker.example/agreements/approve" })
+      )
+      post path, params: payload.merge(billing_payment_method: payload[:billing_payment_method].merge(provider: "paypal")), as: :json
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).not_to include("attacker.example")
+    end
+
+    it "shows pay_and_sign_required when WeChat Pay cannot vault from settings" do
+      allow(Billing::Activities::SetUpPaymentMethod).to receive(:call).and_return(
+        Billing::Result.new(status: :invalid, reason: :pay_and_sign_required)
+      )
+      post path, params: payload.merge(billing_payment_method: payload[:billing_payment_method].merge(provider: "wechat_pay"))
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include(I18n.t("admin_settings.flash.billing.reasons.pay_and_sign_required"))
     end
 
     it "returns only normalized fields for a controlled Alipay provider form" do

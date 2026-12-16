@@ -19,12 +19,14 @@ zh-CN:
       name: "支付"
       entries:
         transactions: "交易"
+        subscriptions: "订阅"
         reconciliations: "对账"
         disputes: "争议"
       settings:
         merchant_accounts: "商户账户"
       titles:
         transactions: "交易"
+        subscriptions: "订阅"
       member:
         label: "支付"
         title: "支付"

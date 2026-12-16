@@ -13,53 +13,26 @@ module Admin
         before_action :set_private_headers
 
         def create
-          permitted = one_time_payment_params
+          permitted = one_time_payment_params(:invoice_id)
           ::Billing::Invoice.for_current_customer.find(permitted[:invoice_id]) if permitted[:invoice_id].present?
 
           prepared = ::Billing::Activities::PrepareSubscriptionOneTimeInvoice.call(
-            customer: current_customer,
-            subscription: live_subscription,
-            invoice_id: permitted[:invoice_id]
+            customer: current_customer, subscription: live_subscription, invoice_id: permitted[:invoice_id]
           )
-          if prepared.status == :succeeded
-            return redirect_to admin_settings_billing_invoice_path(current_customer_id, prepared.invoice),
-                               status: :see_other,
-                               notice: t("admin_settings.flash.billing.collection.succeeded")
-          end
-          return render_one_time_subscription_failure(prepared) unless prepared.status == :ready && prepared.invoice
+          return redirect_to_paid_invoice(prepared.invoice) if prepared.status == :succeeded
+          return render_subscription_failure(prepared, one_time: true) unless prepared.status == :ready
 
-          failure = redirect_to_one_time_payment(invoice: prepared.invoice, provider: permitted[:provider],
-                                                 openid: permitted[:openid])
-          render_one_time_subscription_failure(failure) if failure
-        end
-
-        private
-
-        def one_time_payment_params
-          nested = params[:one_time_payment]
-          if nested.is_a?(ActionController::Parameters)
-            nested.permit(:provider, :invoice_id, :openid)
-          elsif nested.is_a?(Hash)
-            ActionController::Parameters.new(nested).permit(:provider, :invoice_id, :openid)
-          else
-            params.permit(:provider, :invoice_id, :openid)
-          end
-        end
-
-        def render_one_time_subscription_failure(result)
-          assign_billing_result(result)
-          @one_time_open = true
-          @one_time_error = billing_failure_message(result)
-          respond_to do |format|
-            format.html do
-              assign_subscription_overview
-              flash.now[:alert] = @one_time_error
-              render "admin/settings/billing/subscriptions/show", status: billing_failure_status(result)
-            end
-            format.json do
-              render json: { status: result.status, reason: result.reason, error: @one_time_error },
-                     status: billing_failure_status(result)
-            end
+          result = ::Billing::Activities::StartOneTimePayment.call(
+            invoice: prepared.invoice, provider: permitted[:provider], openid: permitted[:openid], request: request,
+            actor: current_user, authorize_renewal: permitted[:authorize_renewal] == "1"
+          )
+          payment_page = invoice_payment_path(prepared.invoice)
+          case result.status
+          when :succeeded then redirect_to_paid_invoice(prepared.invoice)
+          when :action_required then redirect_to payment_page, status: :see_other
+          when :pending
+            redirect_to payment_page, status: :see_other, notice: t("admin_settings.flash.billing.collection.pending")
+          else render_subscription_failure(result, one_time: true)
           end
         end
       end

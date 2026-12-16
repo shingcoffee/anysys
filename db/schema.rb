@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_15_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_121800) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -1385,6 +1385,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_130000) do
   end
 
   create_table "payment_subscriptions", force: :cascade do |t|
+    t.string "agreement_code"
     t.decimal "amount", precision: 12, scale: 2, null: false
     t.datetime "cancelled_at"
     t.datetime "charge_claimed_at"
@@ -1403,10 +1404,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_15_130000) do
     t.datetime "signed_at"
     t.string "status", default: "pending_sign", null: false
     t.datetime "updated_at", null: false
+    t.integer "user_id"
     t.index ["customer_id", "external_ref"], name: "index_payment_subscriptions_on_customer_id_and_external_ref", unique: true
+    t.index ["customer_id", "user_id"], name: "index_payment_subscriptions_on_customer_id_and_user_id"
     t.index ["customer_id"], name: "index_payment_subscriptions_on_customer_id"
     t.index ["managed_by", "status", "next_charge_at"], name: "payment_subscription_collection_owner"
     t.index ["payment_method_id"], name: "index_payment_subscriptions_on_payment_method_id"
+    t.index ["provider", "agreement_code"], name: "index_payment_subscriptions_on_provider_and_agreement_code", unique: true, where: "agreement_code IS NOT NULL"
     t.index ["provider", "psp_agreement_id"], name: "index_payment_subscriptions_on_provider_and_psp_agreement_id", unique: true, where: "psp_agreement_id IS NOT NULL"
     t.check_constraint "managed_by != 'billing' OR next_charge_at IS NULL", name: "payment_subscriptions_integrity_1"
     t.check_constraint "managed_by IN ('payments','billing')", name: "payment_subscriptions_integrity_0"

@@ -53,6 +53,16 @@ RSpec.describe "Member::Payments::PaymentMethods", type: :request do
       delete "#{index_path}/999"
       expect(response).to redirect_to("/auth/sign_in")
     end
+
+    it "POST wallet redirects to sign-in" do
+      post "#{index_path}/wallet", params: { provider: "paypal" }
+      expect(response).to redirect_to("/auth/sign_in")
+    end
+
+    it "GET wallet_return redirects to sign-in" do
+      get "#{index_path}/wallet_return", params: { provider: "paypal" }
+      expect(response).to redirect_to("/auth/sign_in")
+    end
   end
 
   # ---------------------------------------------------------------------------
@@ -265,6 +275,137 @@ RSpec.describe "Member::Payments::PaymentMethods", type: :request do
 
         delete "#{index_path}/#{other_pm.id}"
         expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    describe "wallet vault" do
+      let(:paypal_name) { Payments::Gateways::Paypal.display_name }
+
+      def pending_wallet_method(**attrs)
+        create_payment_method(user: member_user, provider: "paypal", brand: "paypal",
+                              psp_payment_method_id: "pending:setup_abc", last4: nil, **attrs)
+      end
+
+      def stub_vault(approve_url:, payment_method: nil)
+        pm = payment_method || pending_wallet_method
+        allow(::Payments::Activities::VaultWallet).to receive(:call).and_return(
+          approve_url: approve_url, payment_method: pm
+        )
+        pm
+      end
+
+      def post_wallet(provider: "paypal")
+        post "#{index_path}/wallet", params: { provider: provider }
+      end
+
+      before do
+        allow(::Payments::RecurringGateways).to receive(:for).and_return(
+          [Payments::Gateways::Paypal, Payments::Gateways::Stripe, Payments::Gateways::WechatPay]
+        )
+      end
+
+      it "redirects only to an allow-listed approve URL" do
+        stub_vault(approve_url: "https://www.paypal.com/agreements/approve?approval_session_id=ABC")
+
+        post_wallet
+        expect(::Payments::Activities::VaultWallet).to have_received(:call).with(
+          hash_including(
+            customer: customer, user: member_user, provider: "paypal",
+            cancel_url: a_string_ending_with(index_path),
+            return_url: a_string_including("#{index_path}/wallet_return").and(a_string_including("provider=paypal"))
+          )
+        )
+        expect(response).to redirect_to("https://www.paypal.com/agreements/approve?approval_session_id=ABC")
+      end
+
+      [
+        "http://www.paypal.com/agreements/approve",
+        "https://attacker.example/agreements/approve",
+        "https://evil@www.paypal.com/agreements/approve",
+        "https://www.paypal.com/checkoutnow",
+        "https://www.paypal.com.attacker.example/agreements/approve",
+        "https://www.paypal.com:8443/agreements/approve"
+      ].each do |forged|
+        it "rejects a forged approve URL #{forged}" do
+          pm = stub_vault(approve_url: forged)
+
+          post_wallet
+          expect(response).to redirect_to(index_path)
+          expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.wallet_approve_invalid", provider: paypal_name))
+          expect(pm.reload.status).to eq("removed")
+        end
+      end
+
+      it "surfaces SetupLimitReached with a flash" do
+        allow(::Payments::Activities::VaultWallet).to receive(:call)
+          .and_raise(::Payments::Errors::SetupLimitReached, "cap")
+
+        post_wallet
+        expect(response).to redirect_to(index_path)
+        expect(flash[:alert]).to eq(I18n.t("comp_payments.flash.wallet_setup_limit", provider: paypal_name))
+      end
+
+      %w[stripe wechat_pay].each do |provider|
+        it "rejects #{provider} as a wallet provider without calling the PSP" do
+          allow(::Payments::Activities::VaultWallet).to receive(:call)
+
+          post_wallet(provider: provider)
+          expect(::Payments::Activities::VaultWallet).not_to have_received(:call)
+          expect(response).to redirect_to(index_path)
+          expect(flash[:alert]).to eq(
+            I18n.t("comp_payments.flash.wallet_unavailable",
+                   provider: Payments::Gateways.for(provider).display_name)
+          )
+        end
+      end
+
+      it "completes a pending wallet vault as saved" do
+        pm = pending_wallet_method
+        allow(::Payments::Activities::CompleteWalletSetup).to receive(:call).and_return(:saved)
+
+        get "#{index_path}/#{pm.id}/wallet_return"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(paypal_name)
+      end
+
+      it "renders pending confirmation through WalletConfirmationComponent" do
+        pm = pending_wallet_method
+        allow(::Payments::Activities::CompleteWalletSetup).to receive(:call).and_return(:pending)
+
+        post "#{index_path}/#{pm.id}/confirmation"
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(paypal_name)
+        expect(response.body).to include("#{index_path}/#{pm.id}/confirmation")
+      end
+
+      it "renders failed confirmation for the member's latest pending row" do
+        pm = pending_wallet_method
+        allow(::Payments::Activities::CompleteWalletSetup).to receive(:call).and_return(:failed)
+
+        get "#{index_path}/wallet_return", params: { provider: "paypal" }
+        expect(response).to have_http_status(:ok)
+        expect(::Payments::Activities::CompleteWalletSetup).to have_received(:call).with(
+          hash_including(customer: customer, user: member_user, payment_method: pm)
+        )
+        expect(response.body).to include(paypal_name)
+      end
+
+      it "returns 404 for another member's pending wallet row" do
+        their = create_payment_method(user: other_member, provider: "paypal", brand: "paypal",
+                                      psp_payment_method_id: "pending:other")
+        allow(::Payments::Activities::CompleteWalletSetup).to receive(:call)
+
+        get "#{index_path}/#{their.id}/wallet_return"
+        expect(response).to have_http_status(:not_found)
+        expect(::Payments::Activities::CompleteWalletSetup).not_to have_received(:call)
+      end
+
+      it "passes wallets only for :wallet recurring gateways" do
+        get index_path
+        expect(response.body).to include("#{index_path}/wallet")
+        expect(response.body).to include("provider=paypal")
+        expect(response.body).not_to include("provider=stripe")
+        expect(response.body).not_to include("provider=wechat_pay")
       end
     end
   end

@@ -75,6 +75,46 @@ RSpec.describe Payments::Activities::RecordCapture do
     end
   end
 
+  describe ".from_result" do
+    let(:settled_at) { Time.zone.parse("2026-12-02T08:00:00Z") }
+
+    it "fills what the result omits from the gateway's reading of the raw payload" do
+      result = { status: :succeeded, psp_transaction_id: "pi_raw",
+                 raw: { "amount_received" => 3000, "currency" => "usd", "latest_charge" => { "created" => settled_at.to_i } } }
+
+      expect(described_class.from_result(payment: payment, result: result)).to be(true)
+      expect(payment.reload).to have_attributes(status: "succeeded", psp_transaction_id: "pi_raw",
+                                                paid_at: settled_at, raw_notify: result[:raw])
+    end
+
+    it "prefers the result's own amount, currency and time and stores the given notify payload" do
+      result = { status: :succeeded, psp_transaction_id: "pi_own", amount: BigDecimal("30.00"), currency: "USD",
+                 settled_at: settled_at, raw: { "amount_received" => 1 } }
+
+      expect(described_class.from_result(payment: payment, result: result, notify: { "kept" => true })).to be(true)
+      expect(payment.reload).to have_attributes(paid_at: settled_at, raw_notify: { "kept" => true })
+    end
+
+    context "when the gateway demands a reported amount" do
+      let(:order) { create(:payment_order, external_ref: "rc-pp", amount: 30.00, currency: "USD", subject: "s") }
+      let(:payment) do
+        create(:payment, payment_order: order, provider: "paypal", flow: "card", out_trade_no: "rc-pp-1",
+                         amount: 30.00, status: "pending")
+      end
+      let(:result) { { status: :succeeded, psp_transaction_id: "pp_1", raw: { "id" => "pp_1" } } }
+
+      it "refuses a capture without an amount" do
+        expect(described_class.from_result(payment: payment, result: result)).to be(false)
+        expect(payment.reload.status).to eq("pending")
+      end
+
+      it "records it when the caller opts out of the reported-amount rule" do
+        expect(described_class.from_result(payment: payment, result: result, enforce_reported_amount: false)).to be(true)
+        expect(payment.reload.status).to eq("succeeded")
+      end
+    end
+  end
+
   describe ".settle_invoice!" do
     it "is a no-op for a commerce order" do
       expect(Billing::Activities::MarkInvoicePaid).not_to receive(:call)

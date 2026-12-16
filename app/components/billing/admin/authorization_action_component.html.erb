@@ -1,0 +1,18 @@
+<div class="flex flex-col gap-3 rounded-lg border border-border-subtle bg-canvas-elevated p-4" data-authorization-action="<%= kind %>">
+  <% if hint.present? %><p class="text-body-sm text-text-primary"><%= hint %></p><% end %>
+  <% case kind %>
+  <% when "redirect" %>
+    <%= link_to submit_label, fact(action, :url), data: { turbo: false }, class: "btn btn-primary w-full sm:w-auto" %>
+  <% when "provider_form" %>
+    <%= form_tag fact(action, :action_url), method: :post, authenticity_token: false, enforce_utf8: false, data: { turbo: false } do %>
+      <% (fact(action, :fields) || {}).each do |name, value| %><%= hidden_field_tag name, value, id: nil %><% end %>
+      <%= submit_tag submit_label, name: nil, class: "btn btn-primary w-full sm:w-auto" %>
+    <% end %>
+  <% when "stripe_setup" %>
+    <%= tag.div data: stripe_data, class: "flex max-w-xl flex-col gap-3" do %>
+      <div class="rounded-lg border border-border bg-surface p-3" data-payments--stripe-card-target="element" aria-label="<%= t("settings_billing.payment_methods.authorization") %>"></div>
+      <p data-payments--stripe-card-target="error" class="hidden text-body-sm text-danger" role="alert" aria-live="polite"></p>
+      <button type="button" data-action="click->payments--stripe-card#submit" class="btn btn-primary w-full sm:w-auto"><%= submit_label %></button>
+    <% end %>
+  <% end %>
+</div>

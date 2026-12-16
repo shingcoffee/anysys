@@ -2,6 +2,13 @@
 
 module Payments
   module Errors
+    # A PSP may still have executed a write answered with one of these HTTP
+    # statuses (server error, throttled, or conflicting retry).
+    def self.uncertain_http_status?(status)
+      status = status.to_i
+      status >= 500 || [409, 429].include?(status)
+    end
+
     class Error             < StandardError; end
     class CredentialsMissing < Error; end
     class TransportError < Error
@@ -19,8 +26,7 @@ module Payments
         super(message)
         @code = code
         @payload = payload
-        status = code.to_s.match?(/\A[1-5]\d{2}\z/) ? code.to_i : nil
-        uncertain_status = status && (status >= 500 || [409, 429].include?(status))
+        uncertain_status = code.to_s.match?(/\A[1-5]\d{2}\z/) && Errors.uncertain_http_status?(code)
         @classification = definitive == true && !uncertain_status ? :definitive_rejection : :uncertain
       end
 

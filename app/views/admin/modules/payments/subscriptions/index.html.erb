@@ -1,0 +1,14 @@
+<%= render Admin::Modules::PageComponent.new(
+      module_key: "payment",
+      breadcrumbs: [
+        { label: t("feature_modules.payment.entries.subscriptions") }
+      ],
+      title: t("feature_modules.payment.entries.subscriptions"),
+      description: t("admin_modules.payments.subscriptions.description")
+    ) do %>
+  <%= render ::Payments::Admin::SubscriptionTableComponent.new(
+        subscriptions: @subscriptions,
+        show_url_for: ->(sub) { admin_modules_payments_subscription_path(current_customer_id, sub) },
+        new_url: new_admin_modules_payments_subscription_path(current_customer_id)
+      ) %>
+<% end %>

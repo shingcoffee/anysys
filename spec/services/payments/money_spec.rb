@@ -73,6 +73,13 @@ RSpec.describe Payments::Money do
     end
   end
 
+  describe ".format" do
+    it "displays a major-unit amount without mis-scaling zero-decimal currencies" do
+      expect(described_class.format(31.09, "USD")).to eq(Billing::CurrencyResolver.format(3109, "USD"))
+      expect(described_class.format(1000, "JPY")).to eq(Billing::CurrencyResolver.format(1000, "JPY"))
+    end
+  end
+
   describe ".normalize" do
     it "rounds standard currencies half-up to two decimal places" do
       expect(described_class.normalize("31.095", "USD")).to eq(31.10)

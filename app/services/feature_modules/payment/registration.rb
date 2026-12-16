@@ -53,6 +53,11 @@ module FeatureModules
               path: ->(cid) { "/#{cid}/admin/modules/payments/transactions" }
             ),
             ModuleContribution.new(
+              label: I18n.t("feature_modules.payment.entries.subscriptions"),
+              entry_key: "subscriptions",
+              path: ->(cid) { "/#{cid}/admin/modules/payments/subscriptions" }
+            ),
+            ModuleContribution.new(
               label: I18n.t("feature_modules.payment.entries.reconciliations"),
               entry_key: "reconciliations",
               path: ->(cid) { "/#{cid}/admin/modules/payments/reconciliations" },

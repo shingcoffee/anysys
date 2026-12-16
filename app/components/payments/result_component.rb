@@ -18,7 +18,7 @@ module Payments
     end
 
     def pending?
-      payment.status.in?(%w[pending created])
+      payment.status.in?(Payments::Payment::OPEN_STATUSES)
     end
 
     def status_label

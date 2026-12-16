@@ -44,8 +44,8 @@ module Billing
       end
     end
 
-    def self.invalid(reason, **attributes)
-      new(status: :invalid, reason: reason, **attributes)
+    def self.invalid(reason = nil, form: nil, errors: form ? form.errors.messages : {}, **attributes)
+      new(status: :invalid, reason: reason, form: form, errors: errors, **attributes)
     end
 
     def self.freeze_value(value)

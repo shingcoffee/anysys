@@ -77,13 +77,6 @@ RSpec.describe Payments::Order, type: :model do
       expect(o.reload.status).to eq("paid")
     end
 
-    it "does NOT flip a paid order to closed" do
-      o = described_class.create!(external_ref: "g2", amount: 1.00, subject: "s")
-      o.mark_paid!(Time.zone.now)
-      o.mark_closed!
-      expect(o.reload.status).to eq("paid")
-    end
-
     it "does NOT regress a refunded order back to paid" do
       o = described_class.create!(external_ref: "g3", amount: 1.00, subject: "s")
       o.update!(status: "refunded")
@@ -95,6 +88,23 @@ RSpec.describe Payments::Order, type: :model do
       o = described_class.create!(external_ref: "g4", amount: 1.00, subject: "s")
       o.mark_failed!
       expect(o.reload.status).to eq("failed")
+    end
+  end
+
+  describe "#assert_open_for_payment!" do
+    it "passes for a pending order without an expiry" do
+      o = described_class.new(external_ref: "a1", status: "pending")
+      expect { o.assert_open_for_payment! }.not_to raise_error
+    end
+
+    it "refuses a settled order" do
+      o = described_class.new(external_ref: "a2", status: "partial_refund")
+      expect { o.assert_open_for_payment! }.to raise_error(Payments::Errors::OrderSettled, /a2 is already partial_refund/)
+    end
+
+    it "refuses an order past its expiry" do
+      o = described_class.new(external_ref: "a3", status: "pending", expires_at: 1.minute.ago)
+      expect { o.assert_open_for_payment! }.to raise_error(Payments::Errors::OrderExpired, /a3 expired/)
     end
   end
 end

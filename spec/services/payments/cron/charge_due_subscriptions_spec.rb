@@ -543,4 +543,161 @@ RSpec.describe Payments::Cron::ChargeDueSubscriptions do
       end
     end
   end
+
+  describe "WeChat agreement in-flight handling (24-hour notice mode)" do
+    let(:member) { create(:user, :member, customer: customer) }
+    let!(:wechat_account) { create(:payment_merchant_account, :wechat_pay, customer: customer) }
+
+    def wechat_sub(**attrs)
+      create(:payment_subscription, {
+        customer: customer, user: member, provider: "wechat_pay", currency: "cny",
+        external_ref: "wx-due-1", plan_name: "gold", amount: 10.00, cycle: "monthly",
+        status: "active", next_charge_at: 1.hour.ago, agreement_code: Payments::Subscription.generate_agreement_code
+      }.merge(attrs))
+    end
+
+    def period_order_for(sub)
+      create(:payment_order, customer: customer,
+             external_ref: Payments::Order.subscription_period_ref(sub.id, sub.next_charge_at),
+             amount: 10.00, currency: "CNY", subject: "gold")
+    end
+
+    it "keeps the subscription active and does not advance next_charge_at when the gateway returns pending" do
+      sub = wechat_sub
+      original = sub.next_charge_at
+      allow(Payments::Gateway).to receive(:charge_subscription)
+        .and_return(status: :pending, raw: { "return_code" => "SUCCESS" })
+
+      described_class.perform
+
+      expect(sub.reload.status).to eq("active")
+      expect(sub.next_charge_at).to eq(original)
+      payment = Payments::Payment.unscoped_by_tenant.where(customer_id: customer.id, provider: "wechat_pay").sole
+      expect(payment.status).to eq("pending")
+      expect(payment.user_id).to eq(member.id)
+      expect(payment.attempt_context["operation"]).to eq("charge_subscription")
+    end
+
+    it "does not re-query a pending agreement charge until AGREEMENT_QUERY_AFTER has elapsed" do
+      sub = wechat_sub
+      original = sub.next_charge_at
+      order = period_order_for(sub)
+      create(:payment, payment_order: order, provider: "wechat_pay", flow: "jsapi",
+             out_trade_no: "wx-pending-throttle", amount: 10.00, status: "pending")
+      allow(Payments::Gateway).to receive(:query)
+      allow(Payments::Gateway).to receive(:charge_subscription)
+
+      described_class.perform
+
+      expect(Payments::Gateway).not_to have_received(:query)
+      expect(Payments::Gateway).not_to have_received(:charge_subscription)
+      expect(sub.reload.status).to eq("active")
+      expect(sub.next_charge_at).to eq(original)
+    end
+
+    it "re-queries after AGREEMENT_QUERY_AFTER and stays in flight when still pending" do
+      sub = wechat_sub
+      original = sub.next_charge_at
+      order = period_order_for(sub)
+      payment = create(:payment, payment_order: order, provider: "wechat_pay", flow: "jsapi",
+                                 out_trade_no: "wx-pending-query", amount: 10.00, status: "pending",
+                                 updated_at: (described_class::AGREEMENT_QUERY_AFTER + 1.minute).ago)
+      allow(Payments::Gateway).to receive(:query).and_return(status: :pending, raw: {})
+      allow(Payments::Gateway).to receive(:charge_subscription)
+
+      described_class.perform
+
+      expect(Payments::Gateway).to have_received(:query)
+      expect(Payments::Gateway).not_to have_received(:charge_subscription)
+      expect(payment.reload.status).to eq("pending")
+      expect(payment.updated_at).to be > 1.minute.ago
+      expect(sub.reload.status).to eq("active")
+      expect(sub.next_charge_at).to eq(original)
+    end
+
+    it "advances next_charge_at exactly once after a succeeded notice is recorded" do
+      sub = wechat_sub
+      original = sub.next_charge_at
+      order = period_order_for(sub)
+      create(:payment, payment_order: order, provider: "wechat_pay", flow: "jsapi",
+             out_trade_no: "wx-pending-then-paid", amount: 10.00, status: "pending",
+             updated_at: (described_class::AGREEMENT_QUERY_AFTER + 1.minute).ago)
+      allow(Payments::Gateway).to receive(:query).and_return(
+        status: :succeeded, psp_transaction_id: "wx_ok", amount: 10.00, currency: "CNY",
+        settled_at: Time.current, raw: {}
+      )
+      allow(Payments::Gateway).to receive(:charge_subscription)
+
+      described_class.perform
+
+      expect(Payments::Gateway).not_to have_received(:charge_subscription)
+      expect(order.payments.sole.reload.status).to eq("succeeded")
+      expect(sub.reload.status).to eq("active")
+      expect(sub.next_charge_at).to be > original
+
+      described_class.perform
+      expect(sub.reload.next_charge_at).to be > original
+      expect(Payments::Payment.unscoped_by_tenant.where(customer_id: customer.id, provider: "wechat_pay").count).to eq(1)
+    end
+
+    it "pauses on a non-retryable PAYERROR without minting another charge" do
+      sub = wechat_sub
+      original = sub.next_charge_at
+      order = period_order_for(sub)
+      create(:payment, payment_order: order, provider: "wechat_pay", flow: "jsapi",
+             out_trade_no: "wx-payerror", amount: 10.00, status: "pending",
+             updated_at: (described_class::AGREEMENT_QUERY_AFTER + 1.minute).ago)
+      allow(Payments::Gateway).to receive(:query).and_return(status: :failed, raw: { "trade_state" => "PAYERROR" })
+      allow(Payments::Gateway).to receive(:charge_subscription)
+
+      described_class.perform
+
+      expect(Payments::Gateway).not_to have_received(:charge_subscription)
+      expect(sub.reload.status).to eq("paused")
+      expect(sub.next_charge_at).to eq(original)
+      expect(order.payments.sole.reload.status).to eq("failed")
+    end
+
+    it "re-charges with a new out_trade_no after a retryable failure" do
+      sub = wechat_sub
+      order = period_order_for(sub)
+      failed = create(:payment, payment_order: order, provider: "wechat_pay", flow: "jsapi",
+                                out_trade_no: "wx-retryable", amount: 10.00, status: "failed",
+                                failure_reason: "retryable:USERPAYING")
+      allow(Payments::Gateway).to receive(:charge_subscription)
+        .and_return(psp_transaction_id: "wx_retry_ok", raw: {})
+
+      described_class.perform
+
+      payments = Payments::Payment.unscoped_by_tenant.where(customer_id: customer.id, provider: "wechat_pay")
+      expect(payments.count).to eq(2)
+      expect(payments.where(status: "succeeded").sole.out_trade_no).not_to eq(failed.out_trade_no)
+      expect(sub.reload.next_charge_at).to be > Time.zone.now
+    end
+
+    it "does not double-charge the signup period after HandleWebhook activates the agreement" do
+      sub = create(:payment_subscription, customer: customer, user: member, provider: "wechat_pay",
+                   currency: "cny", external_ref: "wx-signup-1", plan_name: "gold", amount: 10.00,
+                   cycle: "monthly", status: "pending_sign",
+                   agreement_code: Payments::Subscription.generate_agreement_code)
+      signup_ref = Payments::Order.subscription_period_ref(sub.id, sub.created_at.to_date)
+      order = create(:payment_order, customer: customer, external_ref: signup_ref,
+                     amount: 10.00, currency: "CNY", subject: "gold")
+      create(:payment, payment_order: order, provider: "wechat_pay", flow: "qr",
+             out_trade_no: "as-signup", amount: 10.00, status: "succeeded")
+      signed_at = Time.current
+      sub.mark_active!(psp_agreement_id: "agr_wx", at: signed_at)
+
+      expect(sub.reload.next_charge_at).to be_within(1.second).of(signed_at + 1.month)
+      expect(Payments::Order.subscription_period_ref(sub.id, sub.next_charge_at))
+        .not_to eq(signup_ref)
+
+      allow(Payments::Gateway).to receive(:charge_subscription)
+      described_class.perform
+
+      expect(Payments::Gateway).not_to have_received(:charge_subscription)
+      expect(order.payments.count).to eq(1)
+      expect(sub.reload.status).to eq("active")
+    end
+  end
 end

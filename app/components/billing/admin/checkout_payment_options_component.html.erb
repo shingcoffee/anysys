@@ -1,0 +1,36 @@
+<%= form_with url: url, method: method, scope: :checkout, data: { turbo: false }, class: "flex flex-col gap-5" do |f| %>
+  <% hidden.each do |name, value| %><%= f.hidden_field name, value: value, id: nil %><% end %>
+  <% if options.any? %>
+    <fieldset class="flex flex-col gap-3" <%= tag.attributes(aria: { describedby: ("checkout_payment_error" if error) }) %>>
+      <legend class="<%= legend ? "mb-3 text-sm font-semibold text-text-primary" : "sr-only" %>"><%= t("settings_billing.checkout.payment_method") %></legend>
+      <% options.each_with_index do |option, index| %>
+        <label for="<%= option_id(option) %>" class="flex cursor-pointer items-start gap-3 rounded-lg border border-border-subtle bg-surface px-4 py-3 transition-colors hover:border-border-strong has-checked:border-accent has-checked:bg-accent-subtle has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent" data-checkout-option="<%= option.key %>">
+          <%= f.radio_button :payment, option.key, id: option_id(option), checked: index.zero?, class: "mt-1 size-4 shrink-0 accent-accent" %>
+          <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="font-medium text-text-primary"><%= option_label(option) %></span>
+              <% if option.saved? %><%= render BadgeComponent.new(variant: :default, size: :sm) do %><%= t("comp_billing.payment_method.default_badge") %><% end %><% end %>
+            </span>
+            <% if (detail = option_detail(option)) %><span class="truncate text-body-sm text-text-secondary"><%= detail %></span><% end %>
+            <span class="text-caption"><%= option_hint(option) %></span>
+          </span>
+          <%= render Billing::Admin::IconComponent.new(name: option_icon(option), class_name: "mt-0.5 hidden size-5 text-text-tertiary sm:block") %>
+        </label>
+      <% end %>
+    </fieldset>
+  <% elsif payment_required %>
+    <%= render Billing::Admin::EmptyStateComponent.new(
+      icon: :credit_card,
+      title: t("settings_billing.one_time_payment.empty_title"),
+      description: t("settings_billing.one_time_payment.empty_hint", currency: currency)
+    ) %>
+  <% end %>
+  <% if error %><p id="checkout_payment_error" class="text-body-sm text-danger" role="alert"><%= error %></p><% end %>
+  <% if submittable? %>
+    <p class="flex items-start gap-2 text-caption">
+      <%= render Billing::Admin::IconComponent.new(name: :shield_check, class_name: "mt-0.5 size-4 text-success") %>
+      <span><%= t("settings_billing.subscription.enrollment_hint") %></span>
+    </p>
+    <%= f.button submit_label, type: "submit", name: nil, class: "btn btn-primary w-full" %>
+  <% end %>
+<% end %>

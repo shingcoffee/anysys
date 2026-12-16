@@ -56,6 +56,11 @@ module Payments
       new(amount, currency).smallest_unit
     end
 
+    # Localized display string for a major-unit amount, e.g. "¥31.09" / "¥1,000".
+    def self.format(amount, currency)
+      Billing::CurrencyResolver.format(to_iso_minor_units(amount, currency), currency)
+    end
+
     def self.normalize(value, currency)
       decimal = BigDecimal(value.to_s, exception: false)
       raise ArgumentError, "invalid amount" if decimal.nil? || !decimal.finite?

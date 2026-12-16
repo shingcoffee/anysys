@@ -20,12 +20,23 @@
             <p class="text-caption"><%= disabled_reason(option) %></p>
           </div>
         <% else %>
-          <%= form_with url: post_url, method: :post, scope: scope, data: { turbo: false }, class: "h-full" do |f| %>
+          <%= form_with url: post_url, method: :post, scope: scope, data: { turbo: false }, class: "flex h-full flex-col" do |f| %>
             <%= f.hidden_field :provider, value: key %>
             <% if invoice_id.present? %><%= f.hidden_field :invoice_id, value: invoice_id %><% end %>
-            <%= f.button type: "submit", name: nil, class: "flex h-full w-full cursor-pointer flex-col justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface px-4 py-3 text-left transition-colors hover:border-border-strong hover:bg-canvas-elevated focus-visible:outline-accent" do %>
+            <%= f.button type: "submit", name: nil, class: "flex h-full w-full cursor-pointer flex-col justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface px-4 py-3 text-left transition-colors hover:border-border-strong hover:bg-canvas-elevated focus-visible:outline-accent #{'rounded-b-none border-b-0' if renewal_eligible?(key)}" do %>
               <span class="block font-medium text-text-primary"><%= humanized_provider(key) %></span>
               <span class="block text-caption"><%= t("settings_billing.one_time_payment.pay_once_caption") %></span>
+            <% end %>
+            <% if renewal_eligible?(key) %>
+              <div class="rounded-b-lg border border-t-0 border-border-subtle bg-canvas-elevated px-4 py-3">
+                <label class="flex items-start gap-2 text-body-sm text-text-primary">
+                  <%= f.check_box :authorize_renewal, { class: "mt-0.5 h-4 w-4 shrink-0 rounded border-border-strong text-accent focus:ring-accent" }, "1", "0" %>
+                  <span>
+                    <span class="block font-medium"><%= t("settings_billing.one_time_payment.authorize_renewal", provider: humanized_provider(key)) %></span>
+                    <span class="mt-0.5 block text-caption"><%= t("settings_billing.one_time_payment.authorize_renewal_help") %></span>
+                  </span>
+                </label>
+              </div>
             <% end %>
           <% end %>
         <% end %>

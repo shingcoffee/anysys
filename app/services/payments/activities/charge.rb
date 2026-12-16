@@ -5,8 +5,6 @@ module Payments
     # Starts (or resumes) a shopper's payment attempt for an order with one
     # provider and returns what the checkout page needs to render it.
     class Charge
-      OPEN_STATUSES = %w[created pending].freeze
-
       def self.call(...) = new(...).call
 
       def initialize(customer:, order:, provider:, request:, openid: nil, save_card: false, user: nil, handoff_token: nil)
@@ -50,51 +48,39 @@ module Payments
       attr_reader :customer, :order, :provider, :request
 
       def prepare_attempt!
-        raise Payments::Errors::OrderSettled, "order #{order.external_ref} is already #{order.status}" if order.status.in?(Payments::Order::SETTLED_STATUSES)
-        if order.expires_at.present? && order.expires_at <= Time.current
-          raise Payments::Errors::OrderExpired, "order #{order.external_ref} expired at #{order.expires_at}"
-        end
+        order.assert_open_for_payment!
 
         # handoff_token is set only on creation: a reused attempt keeps the token
         # of the session that first charged it, so a later shopper sharing the
         # order cannot re-stamp it to their own session.
-        payment = open_attempts.where(provider: provider).first || begin
-          Billing::Quota::Guard.check!(customer: customer, item_key: "payment", error: Payments::Errors::PlanLimitReached)
-          Payments::Payment.create!(
-            payment_order: order, provider: provider, flow: Payments::FlowSelector.call(request: request, provider: provider).to_s,
-            out_trade_no: Payments::OutTradeNo.generate(prefix: "ch", customer_id: customer.id),
-            amount: order.amount, user_id: @user&.id, handoff_token: @handoff_token
-          )
-        end
+        payment = open_attempts.where(provider: provider).first ||
+          CreateAttempt.call(customer: customer, prefix: "ch", payment_order: order, provider: provider,
+                             flow: Payments::FlowSelector.call(request: request, provider: provider).to_s,
+                             amount: order.amount, user_id: @user&.id, handoff_token: @handoff_token)
         PrepareAttempt.call(customer: customer, order: order, payment: payment, operation: "charge",
-                            attributes: { openid: @openid, save_card: save_card?,
-                                          client_ip: (request.remote_ip if request.respond_to?(:remote_ip)) })
+                            attributes: { openid: @openid, save_card: save_card?, client_ip: Payments::ClientIp.from(request) })
         payment
       end
 
       # Card vaulting needs a signed-in user and a tokenizing gateway; it is
       # meaningless for QR/H5 flows.
       def save_card?
-        @save_card && @user.present? && Payments::Gateways.for(provider).capabilities.include?(:tokenized_cards)
+        @save_card && @user.present? && Payments::Gateways.for(provider).vaults_cards?
       end
 
       def submit!(payment)
         context = payment.attempt_context
         AttemptSafety.assert_write_binding!(customer: customer, payment: payment)
-        begin
-          result = Payments::Gateway.charge(customer: customer, order: order, payment: payment, flow: payment.flow.to_sym,
-                                            openid: context["openid"], save_card: context["save_card"], user: payment.user)
-        rescue Payments::Errors::ApiError => e
-          payment.mark_failed!(reason: "#{e.class}: #{e.message}") if AttemptSafety.definitive_rejection?(e)
-          raise
+        result = AttemptSafety.submitting(payment) do
+          Payments::Gateway.charge(customer: customer, order: order, payment: payment, flow: payment.flow.to_sym,
+                                   openid: context["openid"], save_card: context["save_card"], user: payment.user)
         end
         payment.mark_submitted!(result[:psp_transaction_id], result[:prepay_payload])
         record_save_card_placeholder!(payment.user, result) if context["save_card"]
       end
 
       def response(payment)
-        payload = payment.prepay_payload.except(Payments::Payment::ATTEMPT_CONTEXT_KEY).with_indifferent_access
-        { payment: payment, flow: payment.flow.to_sym, prepay_payload: payload }
+        { payment: payment, flow: payment.flow.to_sym, prepay_payload: payment.public_prepay_payload.with_indifferent_access }
       end
 
       # The card-setup webhook fills in the real card on this pending row.
@@ -105,7 +91,7 @@ module Payments
 
         Payments::PaymentMethod.find_or_create_by!(
           customer_id: customer.id, provider: provider,
-          psp_payment_method_id: "#{Payments::PaymentMethod::PENDING_TOKEN_PREFIX}#{intent_id}"
+          psp_payment_method_id: Payments::PaymentMethod.pending_token(intent_id)
         ) do |payment_method|
           payment_method.user_id = user.id
           payment_method.psp_customer_id = psp_customer_id
@@ -113,7 +99,7 @@ module Payments
         end
       end
 
-      def open_attempts = Payments::Payment.where(payment_order_id: order.id, status: OPEN_STATUSES)
+      def open_attempts = Payments::Payment.where(payment_order_id: order.id, status: Payments::Payment::OPEN_STATUSES)
 
       def refuse_if_other_provider_inflight!
         return unless open_attempts.where.not(provider: provider).exists?

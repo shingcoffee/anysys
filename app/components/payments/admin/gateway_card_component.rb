@@ -112,12 +112,7 @@ module Payments
         "min-w-0 rounded-xl border border-border-subtle bg-surface p-4 sm:p-5 flex flex-col gap-5"
       end
 
-      def credentials_present?
-        return false unless account && account.merchant_id.present?
-        return false if account.merchant_id == "unset-#{account.provider}-#{account.mode}-#{account.customer_id}"
-
-        gateway.credential_fields.all? { |field| account.credential(field[:name]).present? }
-      end
+      def credentials_present? = account&.credentials_saved? || false
     end
   end
 end

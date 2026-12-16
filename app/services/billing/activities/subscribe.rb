@@ -2,8 +2,10 @@
 
 module Billing
   module Activities
+    # collect: false leaves the initial invoice for the caller to finalize and
+    # collect (the checkout pays it the way the admin chose).
     class Subscribe
-      def self.call(customer:, plan:, coupon: nil, request_key:)
+      def self.call(customer:, plan:, coupon: nil, request_key:, collect: true)
         invoice = nil
         recovery_invoice = nil
         rejected = nil
@@ -27,15 +29,15 @@ module Billing
           currency = CurrencyResolver.for_customer(customer)
           form = Contracts::Subscribe.new(OpenStruct.new)
           unless form.validate(plan_code: plan&.code, coupon_code: coupon&.code, currency: currency, request_key: request_key)
-            next Result.invalid(:validation_failed, form: form, errors: form.errors.messages)
+            next Result.invalid(:validation_failed, form: form)
           end
           if Entitlements.fallback.reason
             form.errors.add(:base, I18n.t("admin_settings.flash.billing.reasons.fallback_configuration_invalid"))
-            next Result.invalid(:fallback_configuration_invalid, form: form, errors: form.errors.messages)
+            next Result.invalid(:fallback_configuration_invalid, form: form)
           end
           if plan.free_trial? && customer.trial_used_at
             form.errors.add(:base, I18n.t("admin_settings.flash.billing.reasons.free_trial_unavailable"))
-            next Result.invalid(:free_trial_unavailable, form: form, errors: form.errors.messages)
+            next Result.invalid(:free_trial_unavailable, form: form)
           end
           # Expiry cannot erase uncertain money. Project locally recorded
           # captures through B; an unknown/submitting/SCA historical attempt
@@ -71,7 +73,7 @@ module Billing
               # Invalid inventory races roll back enrollment, never silently
               # accept a request with the customer's coupon discarded.
               form.errors.add(:coupon_code, I18n.t("admin_settings.errors.validations.coupon_not_redeemable"))
-              rejected = Result.invalid(attached.reason, form: form, errors: form.errors.messages)
+              rejected = Result.invalid(attached.reason, form: form)
               raise ActiveRecord::Rollback
             end
           end
@@ -84,7 +86,7 @@ module Billing
           Result.new(status: trial ? :trialing : :awaiting_payment, subscription: subscription, invoice: invoice)
         end
         result ||= rejected
-        Result.collect_after_commit(invoice || recovery_invoice) if invoice || recovery_invoice
+        Result.collect_after_commit(invoice || recovery_invoice) if collect && (invoice || recovery_invoice)
         return result unless result&.subscription && invoice
 
         subscription = result.subscription.reload

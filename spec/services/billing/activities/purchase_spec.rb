@@ -25,6 +25,15 @@ RSpec.describe Billing::Activities::Purchase do
     expect(Billing::Subscription.unscoped_by_tenant.where(customer_id: customer.id).live.sole).to eq(result.subscription)
   end
 
+  it "leaves collection to the caller when asked not to collect" do
+    expect(Billing::FinalizeInvoiceJob).not_to receive(:perform_later)
+
+    result = described_class.call(customer: customer, plan: paid, request_key: SecureRandom.uuid, collect: false)
+
+    expect(result.status).to eq(:awaiting_payment)
+    expect(result.invoice.reload).to be_draft
+  end
+
   it "keeps the free plan's access while the purchase awaits payment" do
     purchase
     expect(Billing::Entitlements.for(customer: customer).limits).to eq(Billing::Entitlements.fallback(customer: customer).limits)

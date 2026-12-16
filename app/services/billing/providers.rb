@@ -2,18 +2,42 @@
 
 module Billing
   module Providers
+    SUPPORTED_CURRENCIES = %w[USD CNY].freeze
+
+    REGISTRY = {
+      "stripe" => Stripe,
+      "alipay" => Alipay,
+      "paypal" => Paypal,
+      "wechat_pay" => WechatPay
+    }.freeze
+
     class << self
-      def supported?(provider) = %w[stripe alipay].include?(provider.to_s)
+      def supported?(provider) = REGISTRY.key?(provider.to_s)
+
+      def adapter_class(provider) = REGISTRY[provider.to_s]
 
       def for(payment_method)
-        case payment_method.provider
-        when "stripe" then Stripe.new(payment_method)
-        when "alipay" then Alipay.new(payment_method)
-        else raise ArgumentError, "unsupported billing provider"
-        end
+        klass = adapter_class(payment_method.provider)
+        raise ArgumentError, "unsupported billing provider" unless klass
+
+        klass.new(payment_method)
       end
 
       def platform = Customer.find(Collector::PLATFORM_OWNER_CUSTOMER_ID)
+
+      # Gateways the platform account can collect +currency+ with right now.
+      def platform_gateways(currency)
+        return [] unless SUPPORTED_CURRENCIES.include?(currency.to_s.upcase)
+
+        platform = Customer.find_by(id: Collector::PLATFORM_OWNER_CUSTOMER_ID)
+        platform ? Payments::EligibleGateways.for(platform, currency: currency) : []
+      end
+
+      def descriptor(gateway, **extra)
+        key = gateway.key.to_s
+        { key: key, label_key: "comp_payments.gateways.#{key}.name", **extra,
+          supported_currencies: gateway.supported_currencies.map(&:upcase) }
+      end
 
       def readiness_reason(payment_method:, invoice: nil)
         identity_reason = invoice_identity_reason(invoice) if invoice
@@ -22,48 +46,20 @@ module Billing
         return :method_inactive unless payment_method.active? && payment_method.removed_at.nil?
         account = payment_method.merchant_account
         mandate = payment_method.payments_subscription
-        return :account_mismatch unless account && account.customer_id == Collector::PLATFORM_OWNER_CUSTOMER_ID && account.provider == payment_method.provider
-        return :account_mismatch if payment_method.failure_code == "historical_authorization_review"
-        context = mandate&.metadata&.fetch("billing_authorization_context", {}) || {}
-        if context.present? && (context["merchant_account_id"] != account.id || context["provider"] != account.provider ||
-            context["merchant_id"] != account.merchant_id || context["mode"] != account.mode)
-          return :account_mismatch
-        end
-        return :mandate_inactive unless mandate && mandate.status == "active" && mandate.billing_owned? && mandate.customer_id == account.customer_id && mandate.provider == account.provider && mandate.next_charge_at.nil?
+        adapter = adapter_class(payment_method.provider)
+        return :account_mismatch unless adapter && account_bound?(payment_method, account, mandate)
+        return :mandate_inactive unless mandate_live?(mandate, account)
         subscription = invoice&.subscription || Entitlements.current_subscription(customer: payment_method.customer)
         currency = invoice&.currency || subscription&.currency || CurrencyResolver.for_customer(payment_method.customer)
         interval = invoice&.terms_snapshot&.fetch("interval") || subscription&.interval || "monthly"
-        return :currency_mismatch unless mandate.currency.upcase == currency && (payment_method.provider != "alipay" || currency == "CNY")
-        return :reauthorization_required if payment_method.provider == "alipay" && (interval != "monthly" || mandate.cycle != "monthly")
+        return :currency_mismatch unless mandate.currency.upcase == currency && adapter.available?(currency: currency, interval: "monthly")
+        return :reauthorization_required if !adapter.available?(currency: currency, interval: interval) ||
+          (adapter.kind == :agreement && (interval != "monthly" || mandate.cycle != "monthly"))
         options = { customer: payment_method.customer, currency: currency }
         options[:interval] = interval if invoice
         available = AvailableProviders.call(**options).any? { |entry| entry[:key] == payment_method.provider }
         return :provider_unavailable unless available && account.mode == Payments::CredentialResolver.default_mode && account.configured?
-        if payment_method.provider == "stripe"
-          token = mandate.payment_method
-          return :mandate_incomplete unless token&.chargeable? && token.customer_id == account.customer_id && token.user_id.nil? &&
-            token.billing_customer_id == payment_method.customer_id && token.billing_authorized_by_id == payment_method.authorized_by_id && token.provider == "stripe"
-        elsif payment_method.provider == "alipay"
-          return :mandate_incomplete if mandate.psp_agreement_id.blank?
-          return :reauthorization_required if invoice && (interval != mandate.cycle ||
-            Payments::Money.new(mandate.amount, "CNY").smallest_unit < invoice.total_cents)
-          if invoice
-            # CYCLE_PAY_AUTH authorizes a monthly frequency as well as a ceiling.
-            # A proration/recovery must not silently collect twice in that cycle.
-            billing_timezone = Payments::Gateways::Alipay::TIMEZONE
-            now = Time.current.in_time_zone(billing_timezone)
-            day = mandate.created_at.in_time_zone(billing_timezone).day
-            calendar_start = now.beginning_of_month.change(day: [day, now.end_of_month.day].min)
-            if calendar_start > now
-              previous = now.beginning_of_month - 1.month
-              calendar_start = previous.change(day: [day, previous.end_of_month.day].min)
-            end
-            recently_collected = CollectionAttempt.unscoped_by_tenant.where(billing_payment_method_id: payment_method.id)
-              .joins(:payment).where(payments: { status: "succeeded" }).where("payments.paid_at >= ?", calendar_start).exists?
-            return :reauthorization_required if recently_collected
-          end
-        end
-        nil
+        adapter.new(payment_method).readiness_reason(mandate: mandate, invoice: invoice, interval: interval)
       end
 
       def invoice_identity_reason(invoice)
@@ -83,7 +79,8 @@ module Billing
         outcome = outcome.symbolize_keys
         # Alipay trade.pay code=10000 establishes success; unknown statuses from
         # other adapters never silently become a successful capture.
-        outcome[:status] ||= payment.provider == "alipay" ? :succeeded : :unknown
+        klass = adapter_class(payment.provider)
+        outcome[:status] ||= klass ? klass.default_charge_status : :unknown
         if outcome[:status] == :succeeded
           payment.update!(psp_transaction_id: outcome[:psp_transaction_id]) if outcome[:psp_transaction_id]
           begin
@@ -104,19 +101,8 @@ module Billing
           raise Payments::Errors::TenantMismatch, "billing attempt merchant account binding changed"
         end
         outcome = Payments::Gateway.query(customer: platform, payment: payment, merchant_account: account)
-        window = Payments::Gateways.for(payment.provider).idempotency_window
-        if outcome[:status] == :unknown && payment.psp_transaction_id.blank? && window &&
-            attempt.submitted_at && attempt.submitted_at > window.ago && Time.current < attempt.invoice.collection_deadline &&
-            !attempt.invoice.paid? && !attempt.invoice.void? &&
-            payment.attempt_context["merchant_id"] == account.merchant_id && payment.attempt_context["mode"] == account.mode &&
-            attempt.payment_method.present? &&
-            readiness_reason(payment_method: attempt.payment_method.reload, invoice: attempt.invoice).nil?
-          # Replay only within the gateway's idempotency retention window.
-          # The same committed payment/key/amount is reused, never a new attempt.
-          charge(attempt: attempt)
-        else
-          outcome
-        end
+        # The same committed payment/key/amount is reused, never a new attempt.
+        replayable?(attempt, outcome) ? charge(attempt: attempt) : outcome
       end
 
       def validate_capture!(payment:, outcome:)
@@ -135,13 +121,54 @@ module Billing
           return false unless context["merchant_id"] == account.merchant_id && context["mode"] == account.mode
         end
         payload = error.payload.is_a?(Hash) ? error.payload : {}
-        provider == "alipay" && payload["sub_code"] == "ACQ.TRADE_NOT_EXIST"
+        klass = adapter_class(provider)
+        return false unless klass
+
+        klass.not_found?(payload, error)
       end
 
       def failure_code(error)
         payload = error.payload.is_a?(Hash) ? error.payload : {}
-        code = payload.dig("error", "decline_code") || payload.dig("error", "code") || payload["sub_code"] || error.code
+        code = payload.dig("error", "decline_code") || payload.dig("error", "code") || payload["sub_code"] ||
+          payload["err_code"] || payload["name"] || error.code
         code.to_s.presence || "provider_rejected"
+      end
+
+      def collection_flow(payment_method)
+        adapter_class(payment_method.provider)&.kind == :token ? "card" : "jsapi"
+      end
+
+      def collection_operation(payment_method)
+        adapter_class(payment_method.provider)&.kind == :agreement ? "charge_subscription" : "billing_collection"
+      end
+
+      private
+
+      def account_bound?(payment_method, account, mandate)
+        return false unless account && account.customer_id == Collector::PLATFORM_OWNER_CUSTOMER_ID && account.provider == payment_method.provider
+        return false if payment_method.failure_code == "historical_authorization_review"
+
+        context = mandate&.metadata&.fetch("billing_authorization_context", {}) || {}
+        context.blank? || (context["merchant_account_id"] == account.id && context["provider"] == account.provider &&
+          context["merchant_id"] == account.merchant_id && context["mode"] == account.mode)
+      end
+
+      def mandate_live?(mandate, account)
+        mandate && mandate.status == "active" && mandate.billing_owned? && mandate.customer_id == account.customer_id &&
+          mandate.provider == account.provider && mandate.next_charge_at.nil?
+      end
+
+      # Replay only within the gateway's idempotency retention window.
+      def replayable?(attempt, outcome)
+        payment = attempt.payment
+        account = attempt.merchant_account
+        window = Payments::Gateways.for(payment.provider).idempotency_window
+        outcome[:status] == :unknown && payment.psp_transaction_id.blank? && window &&
+          attempt.submitted_at && attempt.submitted_at > window.ago && Time.current < attempt.invoice.collection_deadline &&
+          !attempt.invoice.paid? && !attempt.invoice.void? &&
+          payment.attempt_context["merchant_id"] == account.merchant_id && payment.attempt_context["mode"] == account.mode &&
+          attempt.payment_method.present? &&
+          readiness_reason(payment_method: attempt.payment_method.reload, invoice: attempt.invoice).nil?
       end
     end
   end

@@ -110,7 +110,8 @@ class Ability
       # Member payments self-service (card vault + subscriptions)
       :route_member_payments_payment_methods,
       :route_member_payments_subscriptions,
-      :route_member_payments_subscription_cancellations
+      :route_member_payments_subscription_cancellations,
+      :route_member_payments_subscription_signatures
     ]
   end
 

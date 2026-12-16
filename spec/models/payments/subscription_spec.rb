@@ -79,14 +79,69 @@ RSpec.describe Payments::Subscription, type: :model do
     expect(sub).to respond_to(:payment_method)
   end
 
+  it "belongs to an optional user" do
+    user = create(:user, :member, customer: customer)
+    sub = create_sub(cycle: "daily", external_ref: "with-user", user: user)
+    expect(sub.user).to eq(user)
+  end
+
   it "is card-recurring when a payment_method is linked" do
     sub = described_class.new(payment_method_id: 1)
     expect(sub.card_recurring?).to be(true)
+    expect(sub.agreement_recurring?).to be(false)
   end
 
   it "is not card-recurring when no payment_method is linked" do
     sub = described_class.new
     expect(sub.card_recurring?).to be(false)
+    expect(sub.agreement_recurring?).to be(true)
+  end
+
+  it "accepts a nil agreement_code" do
+    sub = create_sub(cycle: "daily", external_ref: "ac-nil", agreement_code: nil)
+    expect(sub).to be_valid
+  end
+
+  it "accepts an alphanumeric agreement_code up to 64 characters" do
+    sub = create_sub(cycle: "daily", external_ref: "ac-ok", agreement_code: "A1b2" * 16)
+    expect(sub).to be_valid
+  end
+
+  it "rejects an agreement_code with punctuation or longer than 64 characters" do
+    dashed = described_class.new(provider: "alipay", cycle: "daily", status: "pending_sign",
+                                 external_ref: "ac-dash", plan_name: "p", amount: 1.00,
+                                 agreement_code: "ac-dash")
+    too_long = described_class.new(provider: "alipay", cycle: "daily", status: "pending_sign",
+                                   external_ref: "ac-long", plan_name: "p", amount: 1.00,
+                                   agreement_code: "A" * 65)
+    expect(dashed).not_to be_valid
+    expect(dashed.errors[:agreement_code]).to be_present
+    expect(too_long).not_to be_valid
+    expect(too_long.errors[:agreement_code]).to be_present
+  end
+
+  it ".generate_agreement_code is ac plus 30 alphanumeric characters" do
+    code = described_class.generate_agreement_code
+    expect(code).to match(/\Aac[0-9A-Za-z]{30}\z/)
+    expect(described_class.generate_agreement_code).not_to eq(code)
+  end
+
+  it "mark_active! uses first_charge_at when given" do
+    s = create_sub(cycle: "monthly", external_ref: "r-first")
+    t = Time.zone.parse("2026-04-01T00:00:00Z")
+    first = t + 3.days
+    s.mark_active!(psp_agreement_id: "A-first", at: t, first_charge_at: first)
+    expect(s.reload.next_charge_at).to be_within(1.second).of(first)
+  end
+
+  it "ignores first_charge_at for billing-owned mandates" do
+    mandate = create(:payment_subscription, customer: customer, managed_by: "billing",
+                     status: "pending_sign", next_charge_at: nil)
+
+    mandate.mark_active!(psp_agreement_id: "billing-first", at: Time.current,
+                         first_charge_at: 1.day.from_now)
+
+    expect(mandate.reload.next_charge_at).to be_nil
   end
 
   it "has a currency column defaulting to cny" do
@@ -131,6 +186,28 @@ RSpec.describe Payments::Subscription, type: :model do
       s.mark_active!(psp_agreement_id: "D", at: t)
       expect(s.reload.next_charge_at).to be_within(1.second).of(t + 1.day)
     end
+
+    it "advances by a calendar month for monthly cycle" do
+      expect(described_class.new(cycle: "monthly").next_charge_time_from(Time.zone.parse("2026-01-31T00:00:00Z")))
+        .to eq(Time.zone.parse("2026-02-28T00:00:00Z"))
+    end
+
+    it "returns nil for an unknown cycle" do
+      expect(described_class.new(cycle: "fortnightly").next_charge_time_from(t)).to be_nil
+    end
+  end
+
+  describe "live statuses" do
+    it ".live and #live? cover pending_sign, active and paused only" do
+      live = described_class::STATUSES.map { |status| create_sub(cycle: "monthly", external_ref: "live-#{status}", status: status) }
+      expect(described_class.live.map(&:status)).to match_array(%w[pending_sign active paused])
+      expect(live.select(&:live?).map(&:status)).to match_array(%w[pending_sign active paused])
+    end
+  end
+
+  it "#payments_managed? is true only for subscriptions this scheduler owns" do
+    expect(described_class.new(managed_by: "payments")).to be_payments_managed
+    expect(described_class.new(managed_by: "billing")).not_to be_payments_managed
   end
 
   describe "advance_next_charge!" do

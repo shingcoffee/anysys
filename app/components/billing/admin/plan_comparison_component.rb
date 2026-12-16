@@ -40,7 +40,7 @@ module Billing
                      coupon_benefit: nil, recovery: nil, form: nil, request_key: nil,
                      coupon_code: nil, errors: {}, subscription_actions: nil, can_cancel: nil, can_resume: nil,
                      default_payment_method: nil, one_time_payment: nil, one_time_open: false, one_time_error: nil,
-                     checkout_tax_bps: 0)
+                     checkout_invoice: nil)
         @plans                = Array(plans)
         @current_subscription = current_subscription
         @enabled_items        = Array(enabled_items)
@@ -54,15 +54,15 @@ module Billing
         @subscription_actions, @can_cancel, @can_resume = subscription_actions || {}, can_cancel, can_resume
         @default_payment_method = default_payment_method
         @one_time_payment, @one_time_open, @one_time_error = one_time_payment, one_time_open, one_time_error
-        @checkout_tax_bps = checkout_tax_bps.to_i
+        @checkout_invoice = checkout_invoice
         @request_key = request_key.presence || form_value(:request_key).presence || SecureRandom.uuid
       end
 
       attr_reader :plans, :current_subscription, :enabled_items, :currency, :customer_id, :customer_settings
       attr_reader :latest_subscription, :entitlements, :usage, :pending_plan_change, :coupon_benefit, :recovery, :form, :request_key
       attr_reader :coupon_code, :submitted_errors
-      attr_reader :subscription_actions, :can_cancel, :can_resume, :default_payment_method
-      attr_reader :one_time_payment, :one_time_open, :one_time_error, :checkout_tax_bps
+      attr_reader :subscription_actions, :can_cancel, :can_resume, :default_payment_method, :checkout_invoice
+      attr_reader :one_time_payment, :one_time_open, :one_time_error
 
       # ---- subscription helpers ----
 
@@ -102,9 +102,9 @@ module Billing
         return I18n.t("common.labels.em_dash") unless current_subscription
         date = if current_subscription.status == "trialing"
                  current_subscription.trial_end
-               else
+        else
                  current_subscription.current_period_end
-               end
+        end
         date.present? ? I18n.l(date.to_date, format: :long) : I18n.t("common.labels.em_dash")
       end
 

@@ -6,14 +6,14 @@ module Billing
       def self.call(invoice:, out_trade_no: nil, at: Time.current)
         raise ArgumentError, "confirmation must run after domain commit" if Invoice.connection.transaction_open?
 
-        attempts = invoice.collection_attempts.where(billing_payment_method_id: nil)
+        attempts = invoice.collection_attempts.one_time
         attempt = out_trade_no.present? ? attempts.find_by(request_key: out_trade_no.to_s) : attempts.order(:ordinal).last
         return Billing::Result.invalid(:payment_not_found, invoice: invoice) unless attempt && attempt.payment
         return Billing::Result.new(status: :succeeded, invoice: invoice, subscription: invoice.subscription,
           record: attempt) if invoice.paid? && attempt.payment.status == "succeeded"
 
         payment = attempt.payment
-        if payment.status == "pending"
+        if payment.status == "pending" && !Collector.retire_unissued_checkout(attempt, at: at)
           begin
             Payments::Activities::Query.call(customer: Providers.platform, payment: payment)
           rescue Payments::Errors::Error

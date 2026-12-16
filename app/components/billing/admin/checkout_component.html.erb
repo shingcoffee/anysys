@@ -1,0 +1,134 @@
+<div class="flex min-w-0 flex-col gap-6 text-body" data-checkout-stage="<%= stage %>">
+  <ol class="flex flex-wrap items-center gap-x-3 gap-y-2 text-body-sm" aria-label="<%= t("settings_billing.checkout.steps.aria_label") %>">
+    <% STEPS.each_with_index do |step, index| %>
+      <% state = step_state(step) %>
+      <%= tag.li class: "flex min-w-0 items-center gap-2", aria: { current: ("step" if state == :current) } do %>
+        <span class="flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold <%= STEP_BADGES.fetch(state) %>">
+          <% if state == :complete %>
+            <%= render Billing::Admin::IconComponent.new(name: :check, class_name: "size-3.5") %>
+          <% else %>
+            <%= index + 1 %>
+          <% end %>
+        </span>
+        <span class="<%= state == :upcoming ? "text-text-tertiary" : "font-medium text-text-primary" %>"><%= t("settings_billing.checkout.steps.#{step}") %></span>
+        <% if index < STEPS.size - 1 %><span class="h-px w-6 bg-border-subtle sm:w-10" aria-hidden="true"></span><% end %>
+      <% end %>
+    <% end %>
+  </ol>
+
+  <% if stage == :done %>
+    <section class="mx-auto flex w-full max-w-2xl flex-col items-center gap-5 rounded-xl border border-border-subtle bg-surface px-5 py-8 text-center shadow-xs sm:px-8" aria-labelledby="checkout-done-heading">
+      <span class="flex size-12 items-center justify-center rounded-full bg-success-subtle text-success">
+        <%= render Billing::Admin::IconComponent.new(name: :check_circle, class_name: "size-7") %>
+      </span>
+      <div>
+        <h2 id="checkout-done-heading" class="text-heading text-text-primary"><%= t("settings_billing.checkout.done.title", plan: plan_name) %></h2>
+        <p class="mt-1 text-body-sm text-text-secondary"><%= t("settings_billing.checkout.done.body") %></p>
+      </div>
+      <dl class="w-full divide-y divide-border-subtle rounded-lg border border-border-subtle text-left text-body-sm">
+        <div class="flex justify-between gap-4 px-4 py-3">
+          <dt class="text-text-secondary"><%= t("settings_billing.checkout.done.amount_paid") %></dt>
+          <dd class="tabular-nums font-medium text-text-primary"><%= total %></dd>
+        </div>
+        <div class="flex justify-between gap-4 px-4 py-3">
+          <dt class="text-text-secondary"><%= t("settings_billing.checkout.done.paid_on") %></dt>
+          <dd class="tabular-nums text-text-primary"><%= paid_on %></dd>
+        </div>
+        <div class="flex justify-between gap-4 px-4 py-3">
+          <dt class="text-text-secondary"><%= t("settings_billing.checkout.done.next_renewal") %></dt>
+          <dd class="tabular-nums text-text-primary"><%= billing_date(quote.renews_at) %></dd>
+        </div>
+      </dl>
+      <div class="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+        <%= link_to t("settings_billing.checkout.done.view_invoice"), invoice_path, class: "btn btn-secondary" %>
+        <%= link_to t("settings_billing.checkout.done.go_to_subscription"), subscription_path, class: "btn btn-primary" %>
+      </div>
+    </section>
+  <% else %>
+    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <aside class="min-w-0 lg:sticky lg:top-6 lg:order-last"><%= render summary %></aside>
+
+      <div class="flex min-w-0 flex-col gap-6">
+        <% case stage %>
+        <% when :choose %>
+          <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.checkout.payment_method")) do %>
+            <%= render payment_options(legend: false) %>
+          <% end %>
+        <% when :complete %>
+          <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.checkout.complete.title", provider: action_provider)) do %>
+            <div class="flex flex-col gap-4">
+              <p class="text-body-sm text-text-secondary"><%= t("settings_billing.one_time_payment.reminder.in_progress_body", provider: action_provider, amount: total) %></p>
+              <div class="max-w-xl"><%= render payment_action_component %></div>
+              <div class="flex flex-wrap items-center gap-2">
+                <%= button_to t("settings_billing.one_time_payment.verify_payment"), confirm_path, method: :post, form: { data: { turbo: false } }, class: "btn btn-secondary btn-sm" %>
+                <%= link_to t("settings_billing.payment_methods.refresh_status"), checkout_path, class: "btn btn-ghost btn-sm" %>
+              </div>
+            </div>
+          <% end %>
+        <% when :authorize %>
+          <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.checkout.authorize.title", provider: authorizing_provider)) do %>
+            <div class="flex flex-col gap-4">
+              <% if authorization_action %>
+                <div class="max-w-xl"><%= render authorization_action_component %></div>
+              <% else %>
+                <p class="text-body-sm text-text-secondary" role="status"><%= t("settings_billing.checkout.authorize.pending", provider: authorizing_provider) %></p>
+              <% end %>
+              <% if finish_authorization? %>
+                <div class="flex flex-col gap-2 border-t border-border-subtle pt-4">
+                  <p class="text-caption"><%= t("settings_billing.checkout.authorize.finish_hint", provider: authorizing_provider) %></p>
+                  <%= button_to t("settings_billing.checkout.authorize.finish", amount: total), authorization_path, method: :post,
+                                form: { data: { turbo: false } }, class: "btn btn-secondary w-full sm:w-auto" %>
+                </div>
+              <% end %>
+            </div>
+          <% end %>
+        <% when :processing %>
+          <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.one_time_payment.saved_method.charging_title")) do %>
+            <div class="flex flex-col gap-4" role="status">
+              <p class="flex items-center gap-2 text-body-sm text-text-secondary">
+                <span class="size-2.5 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true"></span>
+                <span><%= t("settings_billing.one_time_payment.saved_method.charging_body") %></span>
+              </p>
+              <%= link_to t("settings_billing.payment_methods.refresh_status"), checkout_path, class: "btn btn-secondary btn-sm self-start" %>
+            </div>
+          <% end %>
+        <% when :awaiting %>
+          <%= render ::Admin::Settings::SectionComponent.new(title: t("settings_billing.one_time_payment.reminder.awaiting_title", provider: provider_label(pending_provider))) do %>
+            <div class="flex flex-col gap-4" role="status">
+              <p class="text-body-sm text-text-secondary"><%= t("settings_billing.one_time_payment.reminder.awaiting_body", provider: provider_label(pending_provider), amount: total) %></p>
+              <%= button_to t("settings_billing.one_time_payment.verify_payment"), confirm_path, method: :post,
+                            form: { data: { turbo: false }, class: "self-start" }, class: "btn btn-primary btn-sm" %>
+            </div>
+          <% end %>
+        <% end %>
+
+        <% if deadline && stage != :processing %>
+          <p class="flex items-center gap-2 text-caption" data-checkout-deadline>
+            <%= render Billing::Admin::IconComponent.new(name: :clock, class_name: "size-4 shrink-0 text-text-tertiary") %>
+            <span><%= t("settings_billing.one_time_payment.reminder.deadline", date: billing_date(deadline)) %></span>
+          </p>
+        <% end %>
+
+        <% if stage.in?(%i[complete authorize awaiting]) && options.any? %>
+          <details class="group rounded-xl border border-border-subtle bg-surface">
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-text-primary sm:px-6 [&::-webkit-details-marker]:hidden">
+              <span><%= t("settings_billing.checkout.pay_another_way") %></span>
+              <%= render Billing::Admin::IconComponent.new(name: :chevron_right, class_name: "size-4 text-text-tertiary transition-transform group-open:rotate-90") %>
+            </summary>
+            <div class="border-t border-border-subtle px-4 py-4 sm:px-6"><%= render payment_options(legend: false) %></div>
+          </details>
+        <% end %>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <% if invoice.nil? %>
+            <%= link_to t("settings_billing.checkout.back_to_plans"), subscription_path, class: "btn btn-ghost btn-sm" %>
+          <% elsif abandonable %>
+            <%= button_to t("settings_billing.checkout.cancel"), checkout_path, method: :delete,
+                          form: { data: { turbo_confirm: t("settings_billing.checkout.cancel_confirm") } },
+                          class: "btn btn-ghost btn-sm text-text-secondary" %>
+          <% end %>
+        </div>
+      </div>
+    </div>
+  <% end %>
+</div>

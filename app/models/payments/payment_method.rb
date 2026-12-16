@@ -14,7 +14,7 @@ module Payments
 
     # Stripe PaymentMethod.card.brand values. Unknown brands render as the raw key.
     BRANDS = %w[
-      amex cartes_bancaires diners discover eftpos_au jcb link mastercard unionpay unknown visa
+      amex cartes_bancaires diners discover eftpos_au jcb link mastercard paypal unionpay unknown visa
     ].freeze
 
     # A freshly-vaulted card holds a placeholder token until the PSP's
@@ -36,9 +36,17 @@ module Payments
     scope :confirmed, -> { where.not("psp_payment_method_id LIKE ?", "#{PENDING_TOKEN_PREFIX}%") }
     scope :pending,    -> { where("psp_payment_method_id LIKE ?", "#{PENDING_TOKEN_PREFIX}%") }
     scope :chargeable, -> { active.confirmed }
+    # Unconfirmed setups the reaper has not retired yet, newest first.
+    scope :recent_pending_setups, -> {
+      active.pending.where(created_at: Payments::Cron::ReapStalePaymentMethods::STALE_AFTER.ago..)
+            .order(created_at: :desc, id: :desc)
+    }
     # Billing vault tokens live on the platform customer and belong to another
     # tenant's invoice mandate. Commerce subscription setup must not offer them.
     scope :commerce, -> { where(billing_customer_id: nil) }
+
+    # Placeholder token for a row awaiting the provider setup (or intent) +id+.
+    def self.pending_token(id) = "#{PENDING_TOKEN_PREFIX}#{id}"
 
     # True when the card is confirmed by the PSP (real token, not a placeholder).
     def confirmed? = !psp_payment_method_id.to_s.start_with?(PENDING_TOKEN_PREFIX)
@@ -53,8 +61,9 @@ module Payments
 
     # Returns a human-readable card label, e.g. "Visa •••• 4242".
     def display_label
-      parts = [brand_label.presence, "•••• #{last4}"].compact
-      parts.join(" ")
+      parts = [brand_label.presence]
+      parts << "•••• #{last4}" if last4.present?
+      parts.compact.join(" ")
     end
 
     def brand_label
@@ -66,6 +75,13 @@ module Payments
       else
         key
       end
+    end
+
+    # Binds a reserved row to the provider setup just created for it, so that
+    # setup's completion backfills this row rather than another pending one.
+    def bind_setup!(setup_id, psp_customer_id:)
+      self.psp_payment_method_id = self.class.pending_token(setup_id) if setup_id.present?
+      update!(psp_customer_id: psp_customer_id)
     end
 
     # Soft-removes the vaulted card. Caller is responsible for calling

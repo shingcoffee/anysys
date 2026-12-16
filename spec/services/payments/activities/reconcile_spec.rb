@@ -129,12 +129,14 @@ RSpec.describe Payments::Activities::Reconcile do
     expect(bill.status).to eq("failed")
   end
 
-  it "normalizes WeChat localized headers, backticks and the summary footer" do
+  it "reconciles WeChat rows parsed from the native bill with localized headers and a summary footer" do
     payment_one.update!(provider: "wechat_pay", paid_at: Time.current)
-    csv = "\uFEFF交易时间,商户订单号,交易状态,订单金额（元）,货币种类\r\n" \
-          "`2026-10-11 00:01:00,`OT-1,`SUCCESS,`1.00,`CNY\r\n" \
+    csv = "\uFEFF交易时间,微信订单号,商户订单号,交易状态,货币种类,订单金额\r\n" \
+          "`2026-10-11 00:01:00,`WX1,`OT-1,`SUCCESS,`CNY,`1.00\r\n" \
           "总交易单数,订单总金额,退款总金额\r\n`1,`1.00,`0.00\r\n"
-    allow(Payments::Gateway).to receive(:download_bill).and_return(csv: csv, raw_summary: {})
+    allow(Payments::Gateway).to receive(:download_bill).and_return(
+      csv: csv, rows: Payments::Gateways::WechatPay::BillParser.call(csv).records, raw_summary: {}
+    )
 
     bill = described_class.call(customer: customer, provider: "wechat_pay", bill_date: Date.current)
 
@@ -158,7 +160,7 @@ RSpec.describe Payments::Activities::Reconcile do
 
   it "does not reconcile a payment captured by a different provider" do
     allow(Payments::Gateway).to receive(:download_bill).and_return(
-      csv: "out_trade_no,amount\nOT-1,1.00\n", raw_summary: {}
+      csv: "native provider bill", rows: [{ "out_trade_no" => "OT-1", "amount" => "1.00" }], raw_summary: {}
     )
 
     bill = described_class.call(customer: customer, provider: "wechat_pay", bill_date: Date.current)

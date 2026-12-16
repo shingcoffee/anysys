@@ -44,11 +44,13 @@ RSpec.describe "admin/settings/billing/one_time_payments", type: :request do
 
   def expect_start_ignores_client_money(expected_invoice:, provider: "stripe", openid: nil)
     expect(Billing::Activities::StartOneTimePayment).to receive(:call) { |**kwargs|
-      expect(kwargs.keys).to contain_exactly(:invoice, :provider, :openid, :request)
+      expect(kwargs.keys).to contain_exactly(:invoice, :provider, :openid, :request, :actor, :authorize_renewal)
       expect(kwargs[:invoice]).to eq(expected_invoice)
       expect(kwargs[:provider]).to eq(provider)
       expect(kwargs[:openid]).to eq(openid)
       expect(kwargs[:request]).to be_a(ActionDispatch::Request)
+      expect(kwargs[:actor]).to eq(admin)
+      expect(kwargs[:authorize_renewal]).to eq(false)
       Billing::Result.new(status: :pending)
     }
   end
@@ -200,6 +202,19 @@ RSpec.describe "admin/settings/billing/one_time_payments", type: :request do
       sign_in admin
       expect_start_ignores_client_money(expected_invoice: invoice)
       post guard_path, params: tampered_params, as: :json
+      expect(response).to have_http_status(:accepted)
+    end
+
+    it "forwards authorize_renewal and actor to StartOneTimePayment" do
+      sign_in admin
+      expect(Billing::Activities::StartOneTimePayment).to receive(:call) { |**kwargs|
+        expect(kwargs[:actor]).to eq(admin)
+        expect(kwargs[:authorize_renewal]).to eq(true)
+        expect(kwargs[:invoice]).to eq(invoice)
+        expect(kwargs[:provider]).to eq("wechat_pay")
+        Billing::Result.new(status: :pending)
+      }
+      post guard_path, params: { one_time_payment: { provider: "wechat_pay", authorize_renewal: "1" } }, as: :json
       expect(response).to have_http_status(:accepted)
     end
   end
@@ -358,6 +373,19 @@ RSpec.describe "admin/settings/billing/one_time_payments", type: :request do
       }
       expect_start_ignores_client_money(expected_invoice: invoice)
       post guard_path, params: { one_time_payment: tampered_params.merge(invoice_id: invoice.id) }
+      expect(response).to have_http_status(:see_other)
+    end
+
+    it "forwards authorize_renewal from the subscription one-time payment" do
+      sign_in admin
+      allow(Billing::Activities::PrepareSubscriptionOneTimeInvoice).to receive(:call)
+        .and_return(Billing::Result.new(status: :ready, invoice: invoice))
+      expect(Billing::Activities::StartOneTimePayment).to receive(:call) { |**kwargs|
+        expect(kwargs[:authorize_renewal]).to eq(true)
+        expect(kwargs[:actor]).to eq(admin)
+        Billing::Result.new(status: :pending)
+      }
+      post guard_path, params: { one_time_payment: { provider: "wechat_pay", invoice_id: invoice.id, authorize_renewal: "1" } }
       expect(response).to have_http_status(:see_other)
     end
   end

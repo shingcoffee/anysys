@@ -25,7 +25,7 @@ module Billing
 
           form = Contracts::ChangePlan.new(OpenStruct.new)
           unless form.validate(plan_code: new_plan.code, request_key: request_key)
-            next Result.invalid(:validation_failed, subscription: subscription, form: form, errors: form.errors.messages)
+            next Result.invalid(:validation_failed, subscription: subscription, form: form)
           end
           now = Time.current
           preview = PlanChangePolicy.preview(subscription: subscription, new_plan: new_plan.reload, at: now)

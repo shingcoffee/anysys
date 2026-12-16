@@ -14,6 +14,9 @@
         </div>
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+        <% if checkout_invoice %>
+          <%= link_to t("settings_billing.one_time_payment.complete_payment"), checkout_path, class: "btn btn-primary btn-sm", data: { resume_checkout: true } %>
+        <% end %>
         <% if show_one_time_payment? %>
           <button type="button" data-action="modal-dialog#open" aria-haspopup="dialog" aria-controls="one-time-payment-dialog" class="btn btn-primary btn-sm"><%= t("settings_billing.one_time_payment.cta") %></button>
         <% end %>
@@ -55,6 +58,9 @@
         </div>
       </div>
       <div data-subscription-actions class="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+        <% if checkout_invoice && recovery.blank? %>
+          <%= link_to t("settings_billing.one_time_payment.complete_payment"), checkout_path, class: "btn btn-primary btn-sm", data: { resume_checkout: true } %>
+        <% end %>
         <% if show_one_time_payment? && recovery.blank? %>
           <button type="button" data-action="modal-dialog#open" aria-haspopup="dialog" aria-controls="one-time-payment-dialog" class="btn btn-primary btn-sm"><%= t("settings_billing.one_time_payment.cta") %></button>
         <% end %>
@@ -270,7 +276,8 @@
               <% if current %>
                 <button type="button" disabled class="btn btn-secondary w-full"><%= t("comp_billing.plan_comparison.current_plan_btn") %></button>
               <% elsif purchasable?(plan) %>
-                <%= render Billing::Admin::EnrollmentDialogComponent.new(plan: plan, catalog: self, primary: recommended) %>
+                <%= link_to t("settings_billing.subscription.plan_cards.purchase"), helpers.new_admin_settings_billing_checkout_path(customer_id, plan: plan.code),
+                            class: "btn #{recommended ? 'btn-primary' : 'btn-secondary'} w-full" %>
               <% elsif selectable?(plan) %>
                 <%= button_to t("settings_billing.subscription.plan_cards.purchase"), helpers.admin_settings_billing_subscription_path(customer_id),
                               method: :patch, params: { billing_subscription: { plan_code: plan.code, request_key: request_key } },

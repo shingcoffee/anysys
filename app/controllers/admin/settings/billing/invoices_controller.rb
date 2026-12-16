@@ -29,8 +29,7 @@ module Admin
         def show
           assign_invoice_collection
           @payment_action = ::Billing::InvoicePaymentAction.for(invoice: @invoice)
-          response.headers["Cache-Control"] = "no-store, private"
-          response.headers["Referrer-Policy"] = "no-referrer"
+          set_private_headers
         end
 
         # GET /:cid/admin/settings/billing/invoices/:id/download

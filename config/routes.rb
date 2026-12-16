@@ -374,7 +374,14 @@ Rails.application.routes.draw do
           resource :subscription, only: %i[show update], controller: "subscriptions" do
             resource :plan_change, only: :destroy, controller: "plan_changes"
             resource :one_time_payment, only: :create, controller: "subscription_one_time_payments"
-            resource :purchase, only: :create, controller: "purchases"
+          end
+          # Buying a paid plan; a checkout is identified by its initial invoice.
+          resources :checkouts, only: %i[new create show update destroy] do
+            member do
+              get :status
+              post :confirm
+              post :authorization
+            end
           end
           resource  :cancellation,      only: %i[create destroy]
           resource  :coupon_redemption, only: :create
@@ -889,6 +896,9 @@ Rails.application.routes.draw do
             member { get :download }
           end
           resources :disputes, only: %i[index]
+          resources :subscriptions, only: %i[index new create show] do
+            resource :cancellation, only: :create, controller: "subscription_cancellations"
+          end
         end
 
         # Website module — page records and previews; site publication lives in Settings / Website.
@@ -958,11 +968,21 @@ Rails.application.routes.draw do
       # prevent the catch-all :key segment swallowing /payments/* paths.
       namespace :payments do
         resources :payment_methods, only: %i[index new create destroy] do
-          collection { post :setup_intent }
+          collection do
+            post :setup_intent
+            post :wallet
+            get :wallet_return
+          end
+          member do
+            get :wallet_return
+            post :confirmation
+          end
         end
         resources :subscriptions, only: %i[index show] do
           resource :cancellation, only: :create,
                    controller: "subscription_cancellations"
+          resource :signature, only: :create,
+                   controller: "subscription_signatures"
         end
       end
 

@@ -26,4 +26,28 @@ RSpec.describe Billing::AvailableProviders do
     allow(Payments::EligibleGateways).to receive(:for).with(platform, currency: "CNY").and_return([Payments::Gateways::Stripe, Payments::Gateways::Alipay])
     expect(described_class.call(customer: customer, currency: "CNY").map { |option| option[:key] }).to eq(["stripe"])
   end
+
+  it "offers PayPal wallet setup as a redirect for USD" do
+    platform = ensure_platform_customer
+    customer = create(:customer)
+    allow(Payments::EligibleGateways).to receive(:for).with(platform, currency: "USD").and_return([Payments::Gateways::Stripe, Payments::Gateways::Paypal])
+    expect(described_class.call(customer: customer, currency: "USD")).to include(
+      include(key: "paypal", setup_kind: :redirect, supported_currencies: include("USD"))
+    )
+  end
+
+  it "offers WeChat Pay pay-and-sign only when the platform account is recurring-ready" do
+    platform = ensure_platform_customer
+    customer = create(:customer)
+    account = create(:payment_merchant_account, :wechat_pay, customer: platform)
+    allow(Payments::EligibleGateways).to receive(:for).with(platform, currency: "CNY")
+      .and_return([Payments::Gateways::Stripe, Payments::Gateways::WechatPay])
+    expect(described_class.call(customer: customer, currency: "CNY").map { |entry| entry[:key] }).to eq(["stripe"])
+
+    account.write_credentials(api_key_v2: "192006250b4c09247ec02edce69f6a2d", papay_plan_id: "123")
+    account.save!
+    expect(described_class.call(customer: customer, currency: "CNY")).to include(
+      include(key: "wechat_pay", setup_kind: :pay_and_sign)
+    )
+  end
 end

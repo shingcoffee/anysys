@@ -17,7 +17,7 @@ module Payments
                                  .where(provider: Payments::ReconciliationBill::PROVIDERS,
                                         mode: Payments::CredentialResolver.default_mode)
                                  .find_each do |acc|
-          next unless FeatureModules::Module.enabled?(key: "payment", customer_id: acc.customer_id)
+          next unless FeatureModules::Payment::Registration.enabled_for?(acc.customer_id)
 
           Current.customer = acc.customer
           Payments::Activities::Reconcile.call(customer: acc.customer, provider: acc.provider,

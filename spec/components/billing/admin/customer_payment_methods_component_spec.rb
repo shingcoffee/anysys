@@ -9,8 +9,8 @@ RSpec.describe Billing::Admin::CustomerPaymentMethodsComponent, type: :component
   end
 
   def render_methods(methods, **options)
-    render_inline described_class.new(payment_methods: methods, available_providers: ["alipay"],
-      provider_options: [{ key: "alipay", setup_kind: :redirect }], currency: "CNY", customer_id: 12345678, **options)
+    render_inline described_class.new(payment_methods: methods, provider_options: [{ key: "alipay", setup_kind: :redirect }],
+      currency: "CNY", customer_id: 12345678, **options)
   end
 
   it "distinguishes local active status from verified charge readiness" do
@@ -129,20 +129,27 @@ RSpec.describe Billing::Admin::CustomerPaymentMethodsComponent, type: :component
   end
 
   it "offers no add action when no provider can be set up" do
-    render_inline described_class.new(payment_methods: [], available_providers: [], provider_options: [], currency: "CNY", customer_id: 12345678)
+    render_inline described_class.new(payment_methods: [], provider_options: [], currency: "CNY", customer_id: 12345678)
     expect(page).not_to have_link("Add payment method")
     expect(page).to have_text("Payment setup unavailable")
   end
 
   it "reaches older method pages through the wrapper's supplied scoped pagination" do
-    render_inline Billing::Admin::PaymentMethodComponent.new(
-      payment_methods: [method_row(26, "removed")], available_providers: [], customer_id: 12345678,
+    render_inline described_class.new(
+      payment_methods: [method_row(26, "removed")], customer_id: 12345678,
       pagination: { page: 2, per_page: 25, total: 51, total_pages: 3 },
       page_path: ->(page) { "/12345678/admin/settings/billing/payment_methods?page=#{page}&locale=zh-CN" }
     )
     expect(page).to have_link(href: "/12345678/admin/settings/billing/payment_methods?page=1&locale=zh-CN")
     expect(page).to have_link(href: "/12345678/admin/settings/billing/payment_methods?page=3&locale=zh-CN")
     expect(page).not_to have_text("No authorized billing payment methods are available.")
+  end
+
+  it "offers only the supplied setup descriptors and forwards the stable request key" do
+    render_methods([], provider_options: [{ key: "alipay", setup_kind: :redirect }], request_key: "request-identity")
+    expect(page).to have_button("Set up Alipay (China)")
+    expect(page).not_to have_text("WeChat")
+    expect(page).to have_css('input[name="billing_payment_method[request_key]"][value="request-identity"]', visible: :all)
   end
 
   it "uses supplied fixed-currency readiness and does not offer a blocked method as default" do

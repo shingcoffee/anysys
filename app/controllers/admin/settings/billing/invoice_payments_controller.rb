@@ -26,8 +26,7 @@ module Admin
                 @invoice.reload
                 assign_invoice_collection
                 @payment_action = ::Billing::InvoicePaymentAction.for(invoice: @invoice)
-                response.headers["Cache-Control"] = "no-store, private"
-                response.headers["Referrer-Policy"] = "no-referrer"
+                set_private_headers
                 flash.now[:alert] = t("admin_settings.flash.billing.collection.#{result.status}",
                                       default: billing_failure_message(result))
                 render "admin/settings/billing/invoices/show", status: billing_failure_status(result)

@@ -134,6 +134,10 @@ en:
         description: "Settlement files from payment providers."
       disputes:
         description: "Chargebacks and card disputes."
+      subscriptions:
+        description: "Recurring plans billed to members."
+        new:
+          title: "New subscription"
 
     users:
       index:

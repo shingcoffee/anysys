@@ -17,7 +17,8 @@ module FeatureModules
             Payments::MerchantAccount.unscoped_by_tenant.find_or_create_by!(
               customer_id: customer.id, provider: provider.to_s, mode: mode
             ) do |acc|
-              acc.merchant_id = "unset-#{provider}-#{mode}-#{customer.id}"
+              acc.merchant_id = Payments::MerchantAccount.placeholder_merchant_id(provider: provider, mode: mode,
+                                                                                  customer_id: customer.id)
               acc.status      = "disabled"
             end
           end

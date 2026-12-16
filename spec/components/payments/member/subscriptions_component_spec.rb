@@ -45,9 +45,11 @@ RSpec.describe Payments::Member::SubscriptionsComponent, type: :component do
     "/99/member/payments/subscriptions/#{sub.id}/cancellation"
   end
 
-  def render_component(subscriptions:, recovery_for: ->(_s) { nil }, publishable_key: nil)
+  def render_component(subscriptions:, recovery_for: ->(_s) { nil }, publishable_key: nil,
+                       sign_url_for: ->(_s) { nil })
     render_inline(described_class.new(subscriptions: subscriptions, cancel_url_for: method(:cancel_url_for),
-                                      recovery_for: recovery_for, publishable_key: publishable_key))
+                                      recovery_for: recovery_for, publishable_key: publishable_key,
+                                      sign_url_for: sign_url_for))
   end
 
   let(:paused_sub) do
@@ -207,6 +209,51 @@ RSpec.describe Payments::Member::SubscriptionsComponent, type: :component do
       unknown = Payments::Subscription.new(status: "unknown")
       component = described_class.new(subscriptions: [], cancel_url_for: method(:cancel_url_for))
       expect(component.status_label(unknown)).to eq("unknown")
+    end
+  end
+
+  describe "pending sign CTA" do
+    let(:pending_sub) do
+      Payments::Subscription.new(
+        id: 8, customer_id: 99, provider: "wechat_pay", external_ref: "wx_pending",
+        plan_name: "Pending Monthly", amount: 9.00, currency: "cny", cycle: "monthly",
+        status: "pending_sign", next_charge_at: nil
+      )
+    end
+
+    def sign_url_for(sub)
+      "/99/member/payments/subscriptions/#{sub.id}/sign"
+    end
+
+    it "renders the sign button when status is pending_sign and a URL is present" do
+      render_component(subscriptions: [pending_sub], sign_url_for: method(:sign_url_for))
+      expect(page).to have_button("Pay first period and enable auto-renewal")
+      expect(page).to have_css("form[action='#{sign_url_for(pending_sub)}'][method='post']")
+      expect(page).to have_text("WeChat Pay (China)")
+    end
+
+    it "renders the sign button for any provider when URL and pending_sign are present" do
+      active_sub.status = "pending_sign"
+      render_component(subscriptions: [active_sub], sign_url_for: method(:sign_url_for))
+      expect(page).to have_button("Pay first period and enable auto-renewal")
+      expect(page).to have_css("form[action='#{sign_url_for(active_sub)}'][method='post']")
+    end
+
+    it "does not render the sign button without a sign URL" do
+      render_component(subscriptions: [pending_sub])
+      expect(page).not_to have_button("Pay first period and enable auto-renewal")
+    end
+
+    it "does not render the sign button for an active subscription even with a URL" do
+      pending_sub.status = "active"
+      render_component(subscriptions: [pending_sub], sign_url_for: method(:sign_url_for))
+      expect(page).not_to have_button("Pay first period and enable auto-renewal")
+    end
+
+    it "falls back to the provider key when the gateway is unknown" do
+      pending_sub.provider = "unknown_psp"
+      render_component(subscriptions: [pending_sub])
+      expect(page).to have_text("unknown_psp")
     end
   end
 end

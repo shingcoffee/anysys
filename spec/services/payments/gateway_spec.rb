@@ -133,6 +133,83 @@ RSpec.describe Payments::Gateway do
       expect(described_class.fetch_payment_method(customer: customer, provider: "alipay", psp_pm_id: "pm_1"))
         .to eq(brand: "visa")
     end
+
+    it "delegates start_wallet_setup" do
+      stub_alipay(start_wallet_setup: { setup_id: "s1", psp_customer_id: "cus_1", approve_url: "https://approve" })
+      expect(described_class.start_wallet_setup(customer: customer, provider: "alipay",
+                                                reference: "ref-1", return_url: "/r", cancel_url: "/c"))
+        .to eq(setup_id: "s1", psp_customer_id: "cus_1", approve_url: "https://approve")
+    end
+
+    it "rejects start_wallet_setup with an explicit non-billing merchant account" do
+      expect {
+        described_class.start_wallet_setup(customer: customer, provider: "alipay",
+                                           reference: "ref-1", return_url: "/r", cancel_url: "/c",
+                                           merchant_account: acc)
+      }.to raise_error(Payments::Errors::TenantMismatch)
+    end
+
+    it "delegates complete_wallet_setup with the pending setup id and caller request_id" do
+      fake = stub_alipay(complete_wallet_setup: { status: :approved, psp_payment_method_id: "pm_1",
+                                                  psp_customer_id: "cus_1" })
+      pm = double("payment_method", customer_id: customer.id, provider: "alipay",
+                  pending_setup_id: "setup_1", psp_customer_id: "cus_1", billing_token?: false)
+      expect(described_class.complete_wallet_setup(customer: customer, payment_method: pm, request_id: "req-1"))
+        .to eq(status: :approved, psp_payment_method_id: "pm_1", psp_customer_id: "cus_1")
+      expect(fake).to have_received(:complete_wallet_setup).with(
+        setup_id: "setup_1", psp_customer_id: "cus_1", request_id: "req-1"
+      )
+    end
+
+    it "raises TenantMismatch when complete_wallet_setup payment_method belongs to another customer" do
+      pm = double("payment_method", customer_id: customer.id + 1, provider: "alipay",
+                  pending_setup_id: "setup_1", psp_customer_id: "cus_1", billing_token?: false)
+      expect {
+        described_class.complete_wallet_setup(customer: customer, payment_method: pm, request_id: "req-1")
+      }.to raise_error(Payments::Errors::TenantMismatch)
+    end
+
+    it "raises when complete_wallet_setup is called on a confirmed payment_method" do
+      pm = double("payment_method", customer_id: customer.id, provider: "alipay",
+                  pending_setup_id: nil, psp_customer_id: "cus_1", billing_token?: false)
+      expect {
+        described_class.complete_wallet_setup(customer: customer, payment_method: pm, request_id: "req-1")
+      }.to raise_error(Payments::Errors::Error)
+    end
+
+    it "delegates sign_with_payment using attempt_context openid and client_ip" do
+      pin_payment(payment, acc, openid: "oid-1", client_ip: "203.0.113.9")
+      fake = stub_alipay(sign_with_payment: { prepay_payload: { prepay_id: "p1" } })
+      sub = double("subscription", provider: "alipay", customer_id: customer.id, billing_owned?: false)
+      expect(described_class.sign_with_payment(customer: customer, order: order, payment: payment,
+                                               subscription: sub, flow: :jsapi))
+        .to eq(prepay_payload: { prepay_id: "p1" })
+      expect(fake).to have_received(:sign_with_payment).with(
+        order: order, payment: payment, subscription: sub, flow: :jsapi,
+        openid: "oid-1", client_ip: "203.0.113.9"
+      )
+    end
+
+    it "raises TenantMismatch when sign_with_payment providers differ" do
+      sub = double("subscription", provider: "wechat_pay", customer_id: customer.id, billing_owned?: false)
+      expect {
+        described_class.sign_with_payment(customer: customer, order: order, payment: payment,
+                                          subscription: sub, flow: :jsapi)
+      }.to raise_error(Payments::Errors::TenantMismatch)
+    end
+
+    it "delegates query_agreement" do
+      stub_alipay(query_agreement: { status: "NORMAL" })
+      sub = double("subscription", provider: "alipay", customer_id: customer.id, billing_owned?: false)
+      expect(described_class.query_agreement(customer: customer, subscription: sub)).to eq(status: "NORMAL")
+    end
+
+    it "raises TenantMismatch when query_agreement subscription belongs to another customer" do
+      sub = double("subscription", provider: "alipay", customer_id: customer.id + 1, billing_owned?: false)
+      expect {
+        described_class.query_agreement(customer: customer, subscription: sub)
+      }.to raise_error(Payments::Errors::TenantMismatch)
+    end
   end
 
   describe "#charge option forwarding" do

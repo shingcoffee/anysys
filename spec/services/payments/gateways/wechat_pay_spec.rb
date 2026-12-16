@@ -30,7 +30,18 @@ RSpec.describe Payments::Gateways::WechatPay do
   describe "registry hooks" do
     it "declares vendor-specific credential fields" do
       names = described_class.credential_fields.map { |f| f[:name] }
-      expect(names).to contain_exactly(:appid, :api_key_v3, :private_key_pem, :platform_public_key_pem, :wechat_cert_serial)
+      expect(names).to contain_exactly(
+        :appid, :api_key_v3, :private_key_pem, :platform_public_key_pem, :wechat_cert_serial,
+        :api_key_v2, :papay_plan_id
+      )
+    end
+
+    it "sends the browser only to the https H5 checkout host" do
+      expect(described_class.redirect_url_allowed?("https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1")).to be(true)
+      expect(described_class.redirect_url_allowed?("http://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://wx.tenpay.com.evil.com/checkmweb")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://user:pass@wx.tenpay.com/checkmweb")).to be(false)
+      expect(described_class.redirect_url_allowed?(nil)).to be(false)
     end
 
     it "exposes a JSAPI UA pattern matching the WeChat in-app browser" do
@@ -636,26 +647,14 @@ RSpec.describe Payments::Gateways::WechatPay do
     end
   end
 
-  describe "NotImplementedError stubs" do
-    it "subscribe raises NotImplementedError" do
-      subscription = double("subscription")
-      expect {
-        gateway.subscribe(subscription: subscription)
-      }.to raise_error(NotImplementedError, /WeChat contract-pay stub/)
+  describe "recurring stubs replaced by APIv2 papay" do
+    it "subscribe returns pending_sign without calling WeChat" do
+      expect(gateway.subscribe(subscription: double("subscription"))).to eq(status: :pending_sign)
     end
 
-    it "cancel_subscription raises NotImplementedError" do
-      subscription = double("subscription")
-      expect {
-        gateway.cancel_subscription(subscription: subscription)
-      }.to raise_error(NotImplementedError, /WeChat contract-pay stub/)
-    end
-
-    it "charge_subscription raises NotImplementedError" do
-      subscription = double("subscription")
-      expect {
-        gateway.charge_subscription(subscription: subscription, payment: payment)
-      }.to raise_error(NotImplementedError, /WeChat contract-pay stub/)
+    it "cancel_subscription with no psp_agreement_id is local" do
+      subscription = double("subscription", psp_agreement_id: nil)
+      expect(gateway.cancel_subscription(subscription: subscription)).to eq(status: :cancelled)
     end
   end
 
@@ -775,15 +774,29 @@ RSpec.describe Payments::Gateways::WechatPay do
       res = gateway.query(payment: payment)
       expect(res[:status]).to eq(:failed)
     end
+
+    it "maps REFUND to :succeeded because the payment was captured before it was refunded" do
+      stub_request(:get, %r{/v3/pay/transactions/out-trade-no/ot-1})
+        .to_return(status: 200,
+                   body: '{"trade_state":"REFUND","transaction_id":"TX-RF"}',
+                   headers: { "Content-Type" => "application/json" })
+      res = gateway.query(payment: payment)
+      expect(res[:status]).to eq(:succeeded)
+    end
   end
 
-  describe ".parse_bill" do
-    it "normalizes localized headers, backticks and the summary footer" do
-      csv = "\uFEFF交易时间,商户订单号,交易状态,订单金额（元）,货币种类\r\n" \
-            "`2026-10-11 00:01:00,`OT-1,`SUCCESS,`1.00,`CNY\r\n" \
+  describe "download_bill rows" do
+    it "normalizes a BOM-prefixed CRLF bill with localized headers, backticks and the summary footer" do
+      csv = "\uFEFF交易时间,微信订单号,商户订单号,交易状态,货币种类,订单金额\r\n" \
+            "`2026-10-11 00:01:00,`WX1,`OT-1,`SUCCESS,`CNY,`1.00\r\n" \
             "总交易单数,订单总金额,退款总金额\r\n`1,`1.00,`0.00\r\n"
-      rows = described_class.parse_bill(csv)
-      expect(rows).to eq([{ "out_trade_no" => "OT-1", "amount" => "1.00", "currency" => "CNY" }])
+      bill_url = "https://api.mch.weixin.qq.com/v3/billdownload/file?token=bom"
+      stub_request(:get, %r{/v3/bill/tradebill}).to_return(status: 200, body: { download_url: bill_url }.to_json)
+      stub_request(:get, bill_url).to_return(status: 200, body: csv)
+
+      rows = gateway.download_bill(bill_date: Date.new(2026, 10, 11), bill_type: "all")[:rows]
+      expect(rows.sole).to include("kind" => "payment", "out_trade_no" => "OT-1", "amount" => BigDecimal("1.00"),
+                                   "currency" => "CNY")
     end
   end
 

@@ -177,6 +177,8 @@ en:
           method_removed: "This payment method has been removed and cannot be reactivated."
           invalid_return_url: "The authorization return address could not be validated."
           admin_required: "A customer administrator is required for billing authorization."
+          pay_and_sign_required: "Authorize this provider by paying an invoice that also signs the renewal agreement."
+          authorize_renewal_unavailable: "This provider cannot authorize renewals on this invoice."
           owner_required: "Only the platform owner can perform this settlement action."
           settlement_reference_required: "Enter a settlement reference before recording manual payment."
           invoice_not_issued: "Finalize the invoice before recording settlement."
@@ -233,6 +235,7 @@ en:
         subscribed:       "You are now subscribed to %{name}."
         plan_changed:     "Your plan has been changed to %{name}."
         plan_change_not_collected: "The plan was not changed because the proration invoice could not be collected."
+        checkout_cancelled: "Checkout cancelled. Nothing was charged."
 
     billing:
       invoices:

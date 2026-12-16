@@ -190,10 +190,9 @@ module Admin
           end
 
           def vendor_credential_keys(provider)
-            return [] unless provider.is_a?(String) && provider.present?
-            ::Payments::Gateways.for(provider).credential_fields.map { |f| f[:name] }
-          rescue ArgumentError
-            []
+            return [] unless provider.is_a?(String)
+
+            ::Payments::Gateways.find(provider)&.credential_fields&.map { |f| f[:name] } || []
           end
 
           def account_params

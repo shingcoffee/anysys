@@ -19,7 +19,17 @@ module Payments
     #
     # Returns the Payments::Payment record on success.
     class ChargeToken
-      def self.call(customer:, order:, payment_method:, payment: nil, subscription: nil)
+      def self.call(...) = new(...).call
+
+      def initialize(customer:, order:, payment_method:, payment: nil, subscription: nil)
+        @customer = customer
+        @order = order
+        @payment_method = payment_method
+        @payment = payment
+        @subscription = subscription
+      end
+
+      def call
         if payment_method.customer_id != customer.id || order.customer_id != customer.id
           raise Payments::Errors::TenantMismatch,
                 "PaymentMethod #{payment_method.id} does not belong to customer #{customer.id}"
@@ -34,28 +44,7 @@ module Payments
             raise Payments::Errors::OrderSettled, "order has already settled"
           end
           subscription&.assert_chargeable!
-          payment ||= order.payments.where(provider: payment_method.provider, status: %w[created pending]).first
-          payment ||= begin
-            Billing::Quota::Guard.check!(customer: customer, item_key: "payment", error: Payments::Errors::PlanLimitReached)
-            Payments::Payment.create!(
-              payment_order: order, provider: payment_method.provider, flow: "card",
-              out_trade_no: Payments::OutTradeNo.generate(prefix: "ct", customer_id: customer.id),
-              amount: order.amount, user_id: payment_method.user_id
-            )
-          end
-          unless payment.provider == payment_method.provider && payment.flow == "card"
-            raise Payments::Errors::TenantMismatch, "payment attempt does not match the supplied payment method"
-          end
-          context = PrepareAttempt.call(customer: customer, order: order, payment: payment,
-                                        operation: "charge_token",
-                                        attributes: { payment_method_id: payment_method.id,
-                                                      psp_payment_method_id: payment_method.psp_payment_method_id })
-          if context["payment_method_id"].present? &&
-             (context["payment_method_id"] != payment_method.id ||
-              context["psp_payment_method_id"] != payment_method.psp_payment_method_id)
-            raise Payments::Errors::OrderInFlight, "payment method changed while the remote outcome is unresolved"
-          end
-          payment
+          prepare_attempt!
         end
 
         return payment if AttemptSafety.reconcile_expired!(customer: customer, payment: payment)
@@ -64,33 +53,44 @@ module Payments
         end
 
         AttemptSafety.assert_write_binding!(customer: customer, payment: payment)
-        begin
-          result = Payments::Gateway.charge_token(
-            customer:       customer,
-            order:          order,
-            payment:        payment,
-            payment_method: payment_method
-          )
-        rescue Payments::Errors::ApiError => e
-          # The exception class alone does not prove that the write was rejected.
-          # Only an explicit definitive classification may retire its identity.
-          payment.mark_failed!(reason: "#{e.class}: #{e.message}") if AttemptSafety.definitive_rejection?(e)
-          raise
+        result = AttemptSafety.submitting(payment) do
+          Payments::Gateway.charge_token(customer: customer, order: order, payment: payment, payment_method: payment_method)
         end
         # A TransportError (ambiguous — the PSP may have processed it) intentionally
         # propagates with the row left "created": the caller's stalled-row lookup
         # reuses it on the next tick instead of minting a new out_trade_no.
+        record_outcome!(payment, result)
+      end
 
+      private
+
+      attr_reader :customer, :order, :payment_method, :subscription
+
+      def prepare_attempt!
+        payment = @payment ||
+          order.payments.where(provider: payment_method.provider, status: Payments::Payment::OPEN_STATUSES).first ||
+          CreateAttempt.call(customer: customer, prefix: "ct", payment_order: order, provider: payment_method.provider,
+                             flow: "card", amount: order.amount, user_id: payment_method.user_id)
+        unless payment.provider == payment_method.provider && payment.flow == "card"
+          raise Payments::Errors::TenantMismatch, "payment attempt does not match the supplied payment method"
+        end
+        context = PrepareAttempt.call(customer: customer, order: order, payment: payment,
+                                      operation: "charge_token",
+                                      attributes: { payment_method_id: payment_method.id,
+                                                    psp_payment_method_id: payment_method.psp_payment_method_id })
+        if context["payment_method_id"].present? &&
+           (context["payment_method_id"] != payment_method.id ||
+            context["psp_payment_method_id"] != payment_method.psp_payment_method_id)
+          raise Payments::Errors::OrderInFlight, "payment method changed while the remote outcome is unresolved"
+        end
+        payment
+      end
+
+      def record_outcome!(payment, result)
         case result[:status]
         when :succeeded
-          raw = result[:raw].is_a?(Hash) ? result[:raw] : {}
-          capture = Payments::Gateways.for(payment.provider).reported_capture(raw)
-          captured = RecordCapture.call(
-            payment: payment, amount: result[:amount] || capture[:amount],
-            currency: result[:currency] || capture[:currency],
-            psp_transaction_id: result[:psp_transaction_id],
-            at: result[:settled_at] || result[:paid_at] || capture[:settled_at] || Time.zone.now, notify: raw
-          )
+          captured = RecordCapture.from_result(payment: payment, result: result, enforce_reported_amount: false,
+                                               notify: result[:raw].is_a?(Hash) ? result[:raw] : {})
           raise Payments::Errors::PaymentRequiresAction, "card capture does not match the recorded payment" unless captured
         when :requires_action
           # Issuer requires interactive authentication (3DS/SCA). Off-session we
@@ -109,6 +109,9 @@ module Payments
                 "Card charge for payment #{payment.out_trade_no} requires interactive authentication"
         when :pending
           # Any other non-terminal status: do not advance / grant service.
+          if (payload = result[:prepay_payload]).present?
+            payment.mark_submitted!(result[:psp_transaction_id], payload)
+          end
           return payment if payment.reload.status == "succeeded"
           raise Payments::Errors::PaymentRequiresAction,
                 "Card charge for payment #{payment.out_trade_no} is not yet complete"

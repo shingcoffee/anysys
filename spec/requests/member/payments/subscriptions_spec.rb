@@ -60,6 +60,11 @@ RSpec.describe "Member::Payments::Subscriptions", type: :request do
       post "#{index_path}/1/cancellation"
       expect(response).to redirect_to("/auth/sign_in")
     end
+
+    it "POST signature redirects to sign-in" do
+      post "#{index_path}/1/signature"
+      expect(response).to redirect_to("/auth/sign_in")
+    end
   end
 
   # ---------------------------------------------------------------------------
@@ -268,6 +273,111 @@ RSpec.describe "Member::Payments::Subscriptions", type: :request do
 
         post "#{index_path}/#{other_sub.id}/cancellation"
         expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    describe "WeChat Pay pending_sign and signatures" do
+      def wechat_subscription(user: member_user, **attrs)
+        create(:payment_subscription, {
+          customer: customer,
+          user: user,
+          provider: "wechat_pay",
+          plan_name: "wechat-plan",
+          amount: 20.00,
+          currency: "cny",
+          cycle: "monthly",
+          status: "pending_sign",
+          payment_method: nil
+        }.merge(attrs))
+      end
+
+      def signup_result(flow:, payment:)
+        Payments::Activities::StartAgreementSignup::Result.new(
+          status: :started, payment: payment, flow: flow, prepay_payload: payment.prepay_payload, errors: []
+        )
+      end
+
+      it "lists a WeChat pending_sign subscription owned by user_id" do
+        wechat_subscription(plan_name: "wechat-mine")
+
+        get index_path
+        expect(response.body).to include("wechat-mine")
+        expect(response.body).to include("#{index_path}/#{Payments::Subscription.last.id}/signature")
+      end
+
+      it "renders a QR flow for a desktop UA" do
+        sub = wechat_subscription
+        order = create(:payment_order, customer: customer, currency: "CNY", subject: "wechat-plan",
+                       amount: 20.00, external_ref: "sub-#{sub.id}-#{Date.today}")
+        payment = create(:payment, customer: customer, payment_order: order, user_id: member_user.id,
+                         provider: "wechat_pay", flow: "qr", out_trade_no: "as-qr-1", amount: 20.00,
+                         status: "pending", prepay_payload: { "code_url" => "weixin://wxpay/bizpayurl?pr=test" })
+        allow(::Payments::Activities::StartAgreementSignup).to receive(:call).and_return(
+          signup_result(flow: :qr, payment: payment)
+        )
+
+        post "#{index_path}/#{sub.id}/signature", headers: { "User-Agent" => "Mozilla/5.0" }
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("data-controller=\"payments--qr-poll\"")
+        expect(response.body).to include(payment.out_trade_no)
+      end
+
+      it "renders JSAPI when an openid is supplied" do
+        sub = wechat_subscription
+        order = create(:payment_order, customer: customer, currency: "CNY", subject: "wechat-plan",
+                       amount: 20.00, external_ref: "sub-#{sub.id}-#{Date.today}")
+        payment = create(:payment, customer: customer, payment_order: order, user_id: member_user.id,
+                         provider: "wechat_pay", flow: "jsapi", out_trade_no: "as-js-1", amount: 20.00,
+                         status: "pending", prepay_payload: { "appId" => "wx123" })
+        allow(::Payments::Activities::StartAgreementSignup).to receive(:call).and_return(
+          signup_result(flow: :jsapi, payment: payment)
+        )
+
+        post "#{index_path}/#{sub.id}/signature",
+             params: { openid: "oABC-123_xyz" },
+             headers: { "User-Agent" => "Mozilla/5.0 MicroMessenger/8.0" }
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("data-controller=\"payments--jsapi-invoker\"")
+        expect(::Payments::Activities::StartAgreementSignup).to have_received(:call).with(
+          hash_including(openid: "oABC-123_xyz", subscription: sub, user: member_user)
+        )
+      end
+
+      it "does not forward a malformed openid" do
+        sub = wechat_subscription
+        order = create(:payment_order, customer: customer, currency: "CNY", subject: "wechat-plan",
+                       amount: 20.00, external_ref: "sub-#{sub.id}-#{Date.today}")
+        payment = create(:payment, customer: customer, payment_order: order, user_id: member_user.id,
+                         provider: "wechat_pay", flow: "qr", out_trade_no: "as-bad-oid", amount: 20.00,
+                         status: "pending", prepay_payload: { "code_url" => "weixin://wxpay/bizpayurl?pr=test" })
+        allow(::Payments::Activities::StartAgreementSignup).to receive(:call).and_return(
+          signup_result(flow: :qr, payment: payment)
+        )
+
+        post "#{index_path}/#{sub.id}/signature", params: { openid: "bad openid!!" }
+        expect(::Payments::Activities::StartAgreementSignup).to have_received(:call).with(
+          hash_including(openid: nil)
+        )
+      end
+
+      it "returns 404 when signing another member's subscription" do
+        their = wechat_subscription(user: other_member, plan_name: "their-wechat")
+        allow(::Payments::Activities::StartAgreementSignup).to receive(:call)
+
+        post "#{index_path}/#{their.id}/signature"
+        expect(response).to have_http_status(:not_found)
+        expect(::Payments::Activities::StartAgreementSignup).not_to have_received(:call)
+      end
+
+      it "rejects an admin posting a signature" do
+        sign_out member_user
+        sign_in admin_user
+        sub = wechat_subscription
+        allow(::Payments::Activities::StartAgreementSignup).to receive(:call)
+
+        post "#{index_path}/#{sub.id}/signature"
+        expect(response).to redirect_to("/#{customer.id}/admin/assistant")
+        expect(::Payments::Activities::StartAgreementSignup).not_to have_received(:call)
       end
     end
   end

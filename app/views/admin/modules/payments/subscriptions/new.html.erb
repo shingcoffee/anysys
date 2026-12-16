@@ -1,0 +1,12 @@
+<%= render Admin::Modules::PageComponent.new(
+      module_key: "payment",
+      breadcrumbs: [
+        { label: t("feature_modules.payment.entries.subscriptions"), path: admin_modules_payments_subscriptions_path(current_customer_id) },
+        { label: t("admin_modules.payments.subscriptions.new.title") }
+      ],
+      title: t("admin_modules.payments.subscriptions.new.title"),
+      description: t("admin_modules.payments.subscriptions.description"),
+      width: :narrow
+    ) do %>
+  <%= render @form %>
+<% end %>

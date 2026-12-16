@@ -3,23 +3,11 @@
 require "ostruct"
 
 module Payments
-  # Public-by-design controller: shoppers need to open a checkout URL and poll
-  # their own payment status without holding an authenticated session. The
-  # controller resolves the tenant from the URL and pins every record lookup
-  # to that tenant at the call site so a reordered before_action can't
-  # introduce a cross-tenant leak.
+  # Shoppers open a checkout URL and poll their own payment status without
+  # holding an authenticated session (see Payments::Storefront).
   class CheckoutsController < ApplicationController
-    # Reads the page → module handoff invocation from the session (tenant-checked).
-    include FeatureModules::InvocationContext
-    include ComponentPageRendering
+    include Storefront
 
-    # Public-shopper pages render in a minimal storefront layout, not the
-    # tenant dashboard shell (shoppers have no dashboard session).
-    layout "payments_storefront"
-
-    skip_before_action :authenticate_user!, raise: false
-
-    before_action :set_customer
     before_action :require_payments_module!
     before_action :set_or_build_order, only: %i[show create]
 
@@ -27,6 +15,13 @@ module Payments
       qr:    Payments::QrCodeComponent,
       h5:    Payments::H5RedirectComponent,
       jsapi: Payments::JsapiInvokerComponent
+    }.freeze
+
+    CHARGE_ERROR_FLASHES = {
+      Payments::Errors::OrderSettled     => "comp_payments.flash.already_settled",
+      Payments::Errors::OrderExpired     => "comp_payments.flash.already_expired",
+      Payments::Errors::OrderInFlight    => "comp_payments.flash.provider_switch_blocked",
+      Payments::Errors::PlanLimitReached => "comp_payments.flash.plan_limit_reached"
     }.freeze
 
     def show
@@ -83,16 +78,8 @@ module Payments
           customer: @customer, order: @order, provider: provider, request: request, openid: params[:openid],
           save_card: save_card_requested?, user: current_tenant_user, handoff_token: handoff_token_for_charge
         )
-      rescue Payments::Errors::OrderSettled
-        return render_checkout_error(contract, "comp_payments.flash.already_settled")
-      rescue Payments::Errors::OrderExpired
-        return render_checkout_error(contract, "comp_payments.flash.already_expired")
-      rescue Payments::Errors::OrderInFlight
-        return render_checkout_error(contract, "comp_payments.flash.provider_switch_blocked")
-      rescue Payments::Errors::PlanLimitReached
-        return render_checkout_error(contract, "comp_payments.flash.plan_limit_reached")
-      rescue Payments::Errors::Error
-        return render_checkout_error(contract, "comp_payments.flash.charge_failed")
+      rescue Payments::Errors::Error => e
+        return render_checkout_error(contract, CHARGE_ERROR_FLASHES.fetch(e.class, "comp_payments.flash.charge_failed"))
       end
 
       payment = result[:payment]
@@ -108,16 +95,8 @@ module Payments
     end
 
     def status
-      # Look up by `out_trade_no` rather than the integer primary key.
-      # `id` is sequential and trivially enumerable; an unauthenticated
-      # caller could otherwise iterate ids to discover/poll arbitrary
-      # payments in the tenant (and trigger billable PSP queries).
-      # `out_trade_no` is a high-entropy provider-side identifier.
-      lookup = params[:id].to_s
-      payment = Payments::Payment.find_by(customer_id: @customer.id, out_trade_no: lookup)
-      payment ||= Payments::Payment.find_by(customer_id: @customer.id, id: lookup) if lookup.match?(/\A\d+\z/) && current_user&.platform_owner?
-
-      return head :not_found unless payment && Payments::ResultAccess.allowed?(payment: payment, user: current_user)
+      payment = find_storefront_payment(params[:id])
+      return head :not_found unless payment
 
       if payment.status == "pending"
         begin
@@ -164,19 +143,12 @@ module Payments
       keys.include?(stored) ? stored : keys.first
     end
 
-    def set_customer
-      @customer = Customer.find(params[:customer_id])
-      Current.customer = @customer
-    end
-
     def require_payments_module!
-      return if FeatureModules::Module.enabled?(key: "payment", customer_id: @customer.id)
-
-      head :not_found
+      head :not_found unless FeatureModules::Payment::Registration.enabled_for?(@customer.id)
     end
 
-    # Whether the gateway has :tokenized_cards capability and the shopper is
-    # an authenticated member of this tenant. Both conditions must be true.
+    # Whether the gateway vaults cards and the shopper is an authenticated
+    # member of this tenant. Both conditions must be true.
     # This drives the "Save this card" checkbox in CardCheckoutComponent.
     def allow_save_card?
       return false unless current_user.present?
@@ -186,10 +158,7 @@ module Payments
       provider = @resolved_provider.presence || params[:provider].presence || default_provider
       return false if provider.blank?
 
-      gateway_klass = Payments::Gateways.for(provider)
-      gateway_klass.capabilities.include?(:tokenized_cards)
-    rescue ArgumentError
-      false
+      Payments::Gateways.find(provider)&.vaults_cards? || false
     end
 
     # True when allow_save_card? is enabled AND the shopper has checked the box.
@@ -242,12 +211,6 @@ module Payments
       end
     rescue FeatureModules::CrossTenantViolation
       head :forbidden
-    end
-
-    # Alipay in-app browsers parse as Safari 16 / Chrome 69–105, which
-    # ApplicationController's allow_browser :modern would 406. Same seam as
-    # Oauth::BearerAuthenticatable — the anonymous lambda cannot be skipped.
-    def allow_browser(versions:, block:)
     end
   end
 end

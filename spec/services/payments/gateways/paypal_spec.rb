@@ -36,18 +36,33 @@ RSpec.describe Payments::Gateways::Paypal do
 
   it_behaves_like "a registered payment gateway", key: "paypal"
 
-  it "is also accessible as Payments::Gateways::PayPal" do
-    expect(Payments::Gateways::PayPal).to eq(described_class)
-  end
-
   describe "class declarations" do
     it "declares card-only supported flows" do
       expect(described_class.supported_flows).to eq(%i[card])
     end
 
-    it "declares one_time, refunds, webhooks capabilities (no tokenized_cards)" do
-      expect(described_class.capabilities).to contain_exactly(:one_time, :refunds, :webhooks)
-      expect(described_class.capabilities).not_to include(:tokenized_cards)
+    it "declares one_time, recurring, tokenized_cards, refunds, webhooks capabilities" do
+      expect(described_class.capabilities).to contain_exactly(:one_time, :recurring, :tokenized_cards, :refunds, :webhooks)
+    end
+
+    it "authorizes member recurring via a wallet setup" do
+      expect(described_class.member_recurring_flow).to eq(:wallet)
+      expect(described_class.recurring_cycles).to eq(Payments::Subscription::CYCLES)
+      expect(described_class.live_agreements_per_member).to be_nil
+    end
+
+    it "allows only https PayPal agreement approve URLs on port 443" do
+      expect(described_class.redirect_url_allowed?("https://www.paypal.com/agreements/approve")).to be(true)
+      expect(described_class.redirect_url_allowed?("https://paypal.com/agreements/approve")).to be(true)
+      expect(described_class.redirect_url_allowed?("https://sandbox.paypal.com/agreements/approve")).to be(true)
+      expect(described_class.redirect_url_allowed?("https://www.sandbox.paypal.com/agreements/approve")).to be(true)
+      expect(described_class.redirect_url_allowed?("http://www.paypal.com/agreements/approve")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://www.paypal.com:8443/agreements/approve")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://user:pass@www.paypal.com/agreements/approve")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://evil.com/agreements/approve")).to be(false)
+      expect(described_class.redirect_url_allowed?("https://www.paypal.com/checkoutnow")).to be(false)
+      expect(described_class.redirect_url_allowed?(nil)).to be(false)
+      expect(described_class.redirect_url_allowed?("not a url")).to be(false)
     end
 
     it "declares a set of western supported currencies including usd" do
@@ -621,23 +636,10 @@ RSpec.describe Payments::Gateways::Paypal do
     end
   end
 
-  describe "tokenization API — not implemented" do
-    it "raises NotImplementedError for subscribe" do
-      sub = instance_double("Payments::Subscription")
-      expect { gw.subscribe(subscription: sub) }.to raise_error(NotImplementedError)
-    end
-
-    it "raises NotImplementedError for vault_card" do
+  describe "tokenization API" do
+    it "does not vault cards" do
       user = instance_double("User")
       expect { gw.vault_card(user: user, return_url: "/") }.to raise_error(NotImplementedError)
-    end
-
-    it "raises NotImplementedError for charge_token" do
-      order = instance_double(Payments::Order)
-      payment = instance_double(Payments::Payment)
-      pm = instance_double(Payments::PaymentMethod)
-      expect { gw.charge_token(order: order, payment: payment, payment_method: pm) }
-        .to raise_error(NotImplementedError)
     end
   end
 

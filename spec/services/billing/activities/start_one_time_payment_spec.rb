@@ -180,6 +180,45 @@ RSpec.describe Billing::Activities::StartOneTimePayment do
     expect(aggregate.fetch(:invoice).collection_attempts.where(state: "pending")).to be_empty
   end
 
+  it "replaces an unknown attempt whose provider never returned a checkout" do
+    aggregate = billing_aggregate
+    enable_provider(aggregate, "paypal")
+    offer_providers("stripe", "paypal")
+    allow(Payments::Gateway).to receive(:charge).and_raise(Payments::Errors::TransportError, "timeout")
+    unresolved = start_payment(aggregate, provider: "paypal")
+    expect(unresolved).to have_attributes(status: :pending, reason: :in_flight)
+    allow(Payments::Activities::Query).to receive(:call)
+    allow(Payments::Gateway).to receive(:close)
+    stub_charge(payload: { "client_secret" => "secret_retry" })
+
+    result = start_payment(aggregate, provider: "stripe")
+
+    invoice = aggregate.fetch(:invoice).reload
+    retired = invoice.collection_attempts.order(:ordinal).first
+    expect(result.status).to eq(:action_required)
+    expect(result.record.payment.provider).to eq("stripe")
+    expect(retired).to have_attributes(state: "failed", failure_code: "checkout_not_issued")
+    expect(retired.payment.status).to eq("failed")
+    expect(invoice.attempt_count).to eq(0)
+    expect(Billing::Notice.where(kind: "payment_failed", billing_invoice_id: invoice.id)).to be_empty
+    expect(Payments::Activities::Query).not_to have_received(:call)
+    expect(Payments::Gateway).not_to have_received(:close)
+  end
+
+  it "keeps an unknown attempt in flight once its provider returned a checkout" do
+    aggregate = billing_aggregate
+    enable_provider(aggregate, "paypal")
+    offer_providers("stripe", "paypal")
+    stub_charge(payload: { "paypal_order_id" => "ORDER-LIVE" }, psp_id: nil)
+    start_payment(aggregate, provider: "paypal")
+    aggregate.fetch(:invoice).collection_attempts.sole.update!(state: "unknown")
+
+    result = start_payment(aggregate, provider: "stripe")
+
+    expect(result).to have_attributes(status: :conflict, reason: :collection_in_flight)
+    expect(aggregate.fetch(:invoice).collection_attempts.sole.reload.state).to eq("unknown")
+  end
+
   it "refuses to start one-time payment while an off-session collection is inflight" do
     aggregate = billing_aggregate
     offer_providers("stripe")
@@ -250,6 +289,77 @@ RSpec.describe Billing::Activities::StartOneTimePayment do
     expect(renewal.collection_attempts.sole.payment_method).to eq(method)
     expect(method.reload).to be_active
     expect(method.is_default).to be(true)
+  end
+
+  it "refuses authorize_renewal unless the provider is pay-and-sign, available, and the actor is an admin" do
+    aggregate = billing_aggregate
+    offer_providers("stripe")
+    member = create(:user, :member, customer: aggregate.fetch(:tenant))
+
+    stripe = described_class.call(invoice: aggregate.fetch(:invoice), provider: "stripe",
+      actor: aggregate.fetch(:actor), authorize_renewal: true)
+    expect(stripe).to have_attributes(status: :invalid, reason: :authorize_renewal_unavailable)
+
+    aggregate_cny = billing_aggregate(currency: "CNY")
+    enable_provider(aggregate_cny, "wechat_pay")
+    offer_providers("wechat_pay")
+    allow(Billing::AvailableProviders).to receive(:call).and_return([])
+    unavailable = described_class.call(invoice: aggregate_cny.fetch(:invoice), provider: "wechat_pay",
+      actor: aggregate_cny.fetch(:actor), authorize_renewal: true)
+    expect(unavailable).to have_attributes(status: :invalid, reason: :provider_unavailable)
+
+    allow(Billing::AvailableProviders).to receive(:call).and_return(
+      [{ key: "wechat_pay", setup_kind: :pay_and_sign, supported_currencies: %w[CNY] }]
+    )
+    expect(Payments::Gateway).not_to receive(:sign_with_payment)
+    forbidden = described_class.call(invoice: aggregate_cny.fetch(:invoice), provider: "wechat_pay",
+      actor: member, authorize_renewal: true)
+    expect(forbidden).to have_attributes(status: :invalid, reason: :admin_required)
+  end
+
+  def enable_wechat_renewal(aggregate)
+    account = enable_provider(aggregate, "wechat_pay")
+    account.write_credentials(api_key_v2: "192006250b4c09247ec02edce69f6a2d", papay_plan_id: "123")
+    account.save!
+    offer_providers("wechat_pay")
+    allow(Billing::AvailableProviders).to receive(:call).and_return(
+      [{ key: "wechat_pay", setup_kind: :pay_and_sign, supported_currencies: %w[CNY] }]
+    )
+  end
+
+  def start_renewal_payment(aggregate)
+    described_class.call(invoice: aggregate.fetch(:invoice), provider: "wechat_pay", actor: aggregate.fetch(:actor),
+      authorize_renewal: true, request: OpenStruct.new(user_agent: "Mozilla/5.0", remote_ip: "1.2.3.4"))
+  end
+
+  it "returns authorize_renewal_unavailable without preparing a checkout when the renewal authorization is refused" do
+    aggregate = billing_aggregate(currency: "CNY")
+    enable_wechat_renewal(aggregate)
+    allow(Billing::Activities::PrepareRenewalAuthorization).to receive(:call).and_return(Billing::Result.invalid(:request_key_used))
+    expect(Payments::Gateway).not_to receive(:sign_with_payment)
+    expect(Payments::Gateway).not_to receive(:charge)
+
+    result = nil
+    expect { result = start_renewal_payment(aggregate) }
+      .not_to change { [Payments::Order.unscoped_by_tenant.count, Payments::Payment.unscoped_by_tenant.count] }
+    expect(result).to have_attributes(status: :invalid, reason: :authorize_renewal_unavailable, invoice: aggregate.fetch(:invoice))
+    expect(aggregate.fetch(:invoice).collection_attempts).to be_empty
+  end
+
+  it "uses the subscription interval for both the renewal availability check and the mandate cycle when the issued terms omit it" do
+    aggregate = billing_aggregate(currency: "CNY")
+    enable_wechat_renewal(aggregate)
+    invoice = aggregate.fetch(:invoice)
+    invoice.update_column(:terms_snapshot, invoice.terms_snapshot.except("interval"))
+    aggregate.fetch(:subscription).update_column(:interval, "yearly")
+    allow(Billing::Activities::PrepareRenewalAuthorization).to receive(:call).and_call_original
+    allow(Payments::Gateway).to receive(:sign_with_payment).and_return(prepay_payload: { "code_url" => "weixin://wxpay/bizpayurl?pr=sign" })
+
+    expect(start_renewal_payment(aggregate.merge(invoice: invoice.reload)).status).to eq(:action_required)
+    expect(Billing::AvailableProviders).to have_received(:call).with(hash_including(interval: "yearly"))
+    expect(Billing::Activities::PrepareRenewalAuthorization).to have_received(:call).with(hash_including(cycle: "yearly"))
+    method_id = invoice.collection_attempts.sole.payment.attempt_context.fetch("billing_renewal_method_id")
+    expect(Billing::PaymentMethod.find(method_id).payments_subscription.cycle).to eq("yearly")
   end
 
   it "treats Alipay H5 TRADE_NOT_EXIST on close as a safe local close" do

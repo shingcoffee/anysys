@@ -26,10 +26,5 @@ module Payments
     def self.available_providers
       where(available: true).pluck(:provider)
     end
-
-    # Convenience predicate. Creates the row on first call (available: false).
-    def self.available?(provider_key)
-      for_provider(provider_key).available?
-    end
   end
 end

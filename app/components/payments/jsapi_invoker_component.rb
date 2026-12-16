@@ -12,7 +12,7 @@ module Payments
     attr_reader :payment
 
     def params_json
-      payment.prepay_payload.to_json
+      payment.public_prepay_payload.to_json
     end
   end
 end

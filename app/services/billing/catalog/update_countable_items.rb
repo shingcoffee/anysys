@@ -34,7 +34,7 @@ module Billing
           CountableItem.update_all("updated_at = updated_at")
           form = Form.new(OpenStruct.new)
           unless form.validate(items: rows)
-            next Result.invalid(:validation_failed, form: form, errors: form.errors.messages)
+            next Result.invalid(:validation_failed, form: form)
           end
           rows.each do |raw|
             attrs = raw.to_h.stringify_keys.slice("id", "label", "enabled", "position", "description", "unit", "category", "period")

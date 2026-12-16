@@ -1,0 +1,35 @@
+<div class="rounded-lg border border-border-subtle bg-canvas-elevated p-4" data-payment-action="<%= kind %>">
+  <% case kind %>
+  <% when :stripe_card, :stripe_sca %>
+    <%= tag.div data: stripe_data, class: "flex flex-col gap-3" do %>
+      <div class="rounded-lg border border-border bg-surface p-3" data-payments--stripe-card-target="element"></div>
+      <p data-payments--stripe-card-target="error" class="hidden text-body-sm text-danger" role="alert" aria-live="polite"></p>
+      <button type="button" data-action="click->payments--stripe-card#submit" class="btn btn-primary w-full sm:w-auto"><%= t("settings_billing.checkout.pay_amount", amount: amount) %></button>
+    <% end %>
+  <% when :paypal_buttons %>
+    <%= tag.div data: paypal_data, class: "flex flex-col gap-3" do %>
+      <div data-payments--paypal-buttons-target="element"></div>
+      <p data-payments--paypal-buttons-target="error" class="hidden text-body-sm text-danger" role="alert" aria-live="polite"></p>
+      <p class="text-caption"><%= t("comp_payments.widget_checkout.secured_by", vendor: provider_label(provider_key)) %></p>
+    <% end %>
+  <% when :qr %>
+    <%= tag.div data: qr_data, class: "flex flex-col items-center gap-3 text-center" do %>
+      <h3 class="font-medium text-text-primary"><%= t("comp_payments.qr.title") %></h3>
+      <p class="text-body-sm text-text-secondary"><%= t("comp_payments.qr.instruction", provider: provider_label(provider_key)) %></p>
+      <div class="inline-block rounded-lg border border-border-subtle bg-surface p-4">
+        <div class="size-48 sm:size-56 [&>svg]:size-full"><%= qr_svg %></div>
+      </div>
+      <p class="text-caption" data-payments--qr-poll-target="status" aria-live="polite"><%= t("comp_payments.shared.waiting") %></p>
+    <% end %>
+  <% when :h5 %>
+    <%= tag.div data: stimulus_data("payments--h5-redirect", url: h5_url), class: "flex flex-col gap-3" do %>
+      <p class="text-text-primary"><%= t("comp_payments.h5_redirect.redirecting") %></p>
+      <%= link_to t("comp_payments.h5_redirect.tap_to_continue"), h5_url, class: "btn btn-primary w-full sm:w-auto" %>
+    <% end %>
+  <% when :jsapi %>
+    <%= tag.div data: jsapi_data, class: "flex items-center gap-2 text-body-sm text-text-secondary" do %>
+      <span class="size-2.5 animate-pulse rounded-full bg-accent" aria-hidden="true"></span>
+      <span><%= t("comp_payments.jsapi.completing") %></span>
+    <% end %>
+  <% end %>
+</div>

@@ -1,11 +1,9 @@
 # frozen_string_literal: true
 
-require "uri"
-
 module Billing
   module OneTimePaymentAction
     def self.for(invoice:)
-      attempt = invoice.collection_attempts.inflight.where(billing_payment_method_id: nil).order(:ordinal).last
+      attempt = invoice.collection_attempts.inflight.one_time.order(:ordinal).last
       return unless attempt && !invoice.paid? && !invoice.void?
       payment = attempt.payment
       return unless payment && payment.status == "pending" && attempt.customer_id == invoice.customer_id &&
@@ -20,16 +18,13 @@ module Billing
         return unless code.present?
         { kind: :qr, flow: :qr, provider: payment.provider, out_trade_no: payment.out_trade_no, code_url: code }
       when :h5
-        url = payload["h5_url"].to_s
-        uri = URI.parse(url)
-        return unless uri.scheme == "https" && uri.host.present?
+        url = payload["h5_url"]
+        return unless Payments::Gateways.find(payment.provider)&.redirect_url_allowed?(url)
         { kind: :h5, flow: :h5, provider: payment.provider, out_trade_no: payment.out_trade_no, url: url }
       when :jsapi
         params = payload.except(Payments::Payment::ATTEMPT_CONTEXT_KEY)
         { kind: :jsapi, flow: :jsapi, provider: payment.provider, out_trade_no: payment.out_trade_no, jsapi_params: params }
       end
-    rescue URI::InvalidURIError
-      nil
     end
 
     def self.card_action(invoice:, attempt:, payment:, payload:)

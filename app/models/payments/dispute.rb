@@ -30,10 +30,5 @@ module Payments
     validates :status,         inclusion: { in: STATUSES }
     validates :amount,         numericality: true
     validates :customer_id,    presence: true
-
-    scope :open,     -> { where(status: OPEN_STATUSES) }
-    scope :resolved, -> { where(status: RESOLVED_STATUSES) }
-
-    def resolved? = status.in?(RESOLVED_STATUSES)
   end
 end

@@ -115,7 +115,7 @@
   <% if has_providers? %>
     <% authorization_body = capture do %>
       <div class="flex flex-col gap-4">
-        <%= render Billing::Admin::PaymentAuthorizationComponent.new(available_providers: available_providers, provider_options: provider_options, currency: currency, authorization: authorization, request_key: request_key, customer_id: customer_id) %>
+        <%= render Billing::Admin::PaymentAuthorizationComponent.new(provider_options: provider_options, currency: currency, authorization: authorization, request_key: request_key, customer_id: customer_id) %>
         <p class="border-t border-border-subtle pt-4 text-caption"><%= t("comp_billing.payment_method.intro") %></p>
       </div>
     <% end %>

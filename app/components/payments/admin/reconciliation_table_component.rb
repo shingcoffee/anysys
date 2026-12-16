@@ -31,11 +31,7 @@ module Payments
         I18n.t("comp_payments.reconciliation.bill_types.#{bill_type}")
       end
 
-      def provider_label(provider)
-        Payments::Gateways.for(provider).display_name
-      rescue ArgumentError
-        provider.to_s
-      end
+      def provider_label(provider) = Payments::Gateways.display_name_for(provider)
 
       def bill_date_label(bill_date)
         return I18n.t("common.labels.em_dash") if bill_date.blank?

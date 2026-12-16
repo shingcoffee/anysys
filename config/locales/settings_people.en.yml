@@ -124,6 +124,7 @@ en:
       one_time_payments: One-time invoice payments
       subscription_one_time_payments: One-time subscription payments
       purchases: Purchase subscriptions
+      checkouts: Subscription checkout
       constant_copies: Copy option lists
       shared_resource_overrides: Organization-specific overrides
       module_enablements: Module availability

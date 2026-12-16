@@ -96,7 +96,8 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
         expect(page).to have_css("[data-subscription-actions]", text: I18n.t("settings_billing.subscription.hero.upgrade"))
       end
       within("li[data-plan-code='monthly']") do
-        expect(page).to have_button(I18n.t("settings_billing.subscription.plan_cards.purchase"))
+        expect(page).to have_link(I18n.t("settings_billing.subscription.plan_cards.purchase"),
+                                  href: "/12345678/admin/settings/billing/checkouts/new?plan=monthly")
         expect(page).not_to have_link(I18n.t("settings_billing.subscription.review_change"))
       end
       expect(page).not_to have_css("#subscription-coupon")
@@ -144,8 +145,8 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
       enabled_items: [], currency: "USD", customer_id: 12345678)
     expect(page).to have_text("Most recent ended subscription")
     expect(page).to have_text("September 20, 2026")
-    expect(page).to have_css("button[data-action='modal-dialog#open']", text: "Purchase")
-    expect(page).to have_css("dialog#subscribe-plan-monthly", visible: :all)
+    expect(page).to have_link("Purchase", href: "/12345678/admin/settings/billing/checkouts/new?plan=monthly")
+    expect(page).not_to have_css("dialog", visible: :all)
     expect(page).not_to have_css("summary, details")
     expect(page).not_to have_text("Scheduled cancellation")
   end
@@ -156,17 +157,6 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
     expect(page).to have_text("stored currency EUR")
     expect(page).not_to have_link("Review plan change")
     expect(page).not_to have_text("$300.00")
-  end
-
-  it "reopens the enrollment dialog with the request key and invalid coupon on a 422" do
-    form = Billing::Contracts::Subscribe.new(OpenStruct.new(request_key: key, coupon_code: "INVALID", plan_code: yearly.code, currency: "USD"))
-    form.errors.add(:coupon_code, "is invalid")
-    render_inline described_class.new(plans: [yearly], current_subscription: nil, enabled_items: [], currency: "USD",
-      customer_id: 12345678, form: form)
-    expect(page).to have_css('[data-controller="modal-dialog"][data-modal-dialog-open-value="true"]')
-    expect(page).to have_field("billing_subscription[coupon_code]", with: "INVALID", visible: :all)
-    expect(page).to have_css("input[value='#{key}']", visible: :all)
-    expect(page).to have_css('input[aria-invalid="true"]', visible: :all)
   end
 
   it "uses server resume eligibility rather than a stored cancellation flag" do
@@ -187,6 +177,16 @@ RSpec.describe Billing::Admin::CustomerSubscriptionComponent, type: :component d
       subscription_actions: { can_cancel: true, can_resume: false }, can_cancel: true, can_resume: false)
     expect(page).to have_button("Cancel Subscription")
     expect(page).not_to have_button("Keep subscription")
+  end
+
+  it "sends a pending purchase back to its open checkout" do
+    subscription.status = "pending"
+    invoice = build_stubbed(:billing_invoice, purpose: "initial", status: "open")
+    render_plan(checkout_invoice: invoice)
+    within("[data-subscription-actions]") do
+      expect(page).to have_link(I18n.t("settings_billing.one_time_payment.complete_payment"),
+        href: "/12345678/admin/settings/billing/checkouts/#{invoice.id}")
+    end
   end
 
   it "honors explicit false action flags even when a stale action map says true" do

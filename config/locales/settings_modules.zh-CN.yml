@@ -153,6 +153,8 @@ zh-CN:
           private_key_pem: "商户私钥（PEM）"
           platform_public_key_pem: "微信支付平台公钥"
           wechat_cert_serial: "商户证书序列号"
+          api_key_v2: "APIv2 密钥（委托代扣）"
+          papay_plan_id: "委托代扣模板 ID"
         stripe:
           secret_key: "私密密钥"
           publishable_key: "可发布密钥"

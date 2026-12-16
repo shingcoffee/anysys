@@ -79,7 +79,7 @@ RSpec.describe Billing::OneTimePaymentAction do
     expect(action.values.join(" ")).not_to include("paypal_sec_never", "wh_never")
   end
 
-  it "rejects javascript:, http:, and malformed H5 URLs while allowing https:" do
+  it "rejects javascript:, http:, malformed and off-gateway H5 URLs while allowing the gateway's page" do
     subscription.update!(currency: "CNY")
     invoice.update_columns(currency: "CNY")
     account = create(:payment_merchant_account, :alipay, customer: platform)
@@ -92,6 +92,9 @@ RSpec.describe Billing::OneTimePaymentAction do
     expect(described_class.for(invoice: invoice)).to be_nil
 
     attempt.payment.update!(prepay_payload: attempt.payment.prepay_payload.merge("h5_url" => "not a uri ://"))
+    expect(described_class.for(invoice: invoice)).to be_nil
+
+    attempt.payment.update!(prepay_payload: attempt.payment.prepay_payload.merge("h5_url" => "https://evil.example/gateway.do"))
     expect(described_class.for(invoice: invoice)).to be_nil
 
     attempt.payment.update!(prepay_payload: attempt.payment.prepay_payload.merge("h5_url" => "https://openapi.alipay.com/gateway.do?sign=abc"))

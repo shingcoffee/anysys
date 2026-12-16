@@ -44,9 +44,9 @@ module Billing
         end
         PaymentMethod.unscoped_by_tenant.where(status: %w[pending failed]).find_each do |method|
           Current.set(customer: method.customer) do
-            if method.authorization_expires_at && method.authorization_expires_at <= at
+            if method.authorization_expired?(at)
               Activities::RemovePaymentMethod.call(payment_method: method)
-            elsif method.authorization_reference.blank? && method.provider == "stripe"
+            elsif method.authorization_reference.blank? && Providers.adapter_class(method.provider)&.setup_kind == :stripe_setup
               Activities::SetUpPaymentMethod.call(customer: method.customer, actor: method.authorized_by, provider: method.provider,
                 request_key: method.request_key, return_url: Rails.application.routes.url_helpers.admin_settings_billing_payment_methods_url(
                   customer_id: method.customer_id, host: ENV.fetch("APP_HOST", "localhost")))

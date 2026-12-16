@@ -3,11 +3,9 @@
   title: t("settings_navigation.items.billing_payment_methods"),
   description: t("settings_billing.payment_methods.description")
 ) do %>
-  <%= render Billing::Admin::PaymentMethodComponent.new(
+  <%= render Billing::Admin::CustomerPaymentMethodsComponent.new(
     payment_methods:     @payment_methods,
-    available_providers: @available_providers,
     customer_id:         current_customer_id,
-    customer_settings:   true,
     currency:            @currency,
     provider_options:    @provider_options,
     payment_method_readiness: @payment_method_readiness,

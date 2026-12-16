@@ -1,0 +1,75 @@
+<section class="rounded-xl border border-border-subtle bg-surface shadow-xs" aria-labelledby="checkout-summary-heading">
+  <h2 id="checkout-summary-heading" class="border-b border-border-subtle px-5 py-3 text-sm font-semibold text-text-primary"><%= t("settings_billing.subscription.checkout.summary") %></h2>
+
+  <div class="flex flex-col gap-4 px-5 py-4">
+    <div class="flex items-start justify-between gap-4">
+      <div class="min-w-0">
+        <p class="truncate font-semibold text-text-primary"><%= quote.plan_name %></p>
+        <p class="text-caption"><%= interval_name %></p>
+      </div>
+      <p class="shrink-0 tabular-nums text-text-primary"><%= money(quote.subtotal_cents) %></p>
+    </div>
+
+    <dl class="flex flex-col gap-2 border-t border-border-subtle pt-3 text-body-sm">
+      <div class="flex justify-between gap-4">
+        <dt class="text-text-secondary"><%= t("settings_billing.subscription.review_breakdown.subtotal") %></dt>
+        <dd class="tabular-nums text-text-primary"><%= money(quote.subtotal_cents) %></dd>
+      </div>
+      <% if quote.discount_cents.positive? %>
+        <div class="flex justify-between gap-4" data-checkout-discount>
+          <dt class="text-text-secondary"><%= coupon_code.present? ? t("settings_billing.checkout.discount_code", code: coupon_code) : t("settings_billing.checkout.discount") %></dt>
+          <dd class="tabular-nums text-success"><%= t("settings_billing.checkout.discount_amount", amount: money(quote.discount_cents)) %></dd>
+        </div>
+      <% end %>
+      <% if quote.tax_cents.positive? %>
+        <div class="flex justify-between gap-4">
+          <dt class="text-text-secondary"><%= t("settings_billing.subscription.review_breakdown.tax") %></dt>
+          <dd class="tabular-nums text-text-primary"><%= money(quote.tax_cents) %></dd>
+        </div>
+      <% end %>
+      <% if quote.trial? %>
+        <div class="flex justify-between gap-4">
+          <dt class="text-text-secondary"><%= t("settings_billing.checkout.trial_label") %></dt>
+          <dd class="text-text-primary"><%= t("settings_billing.checkout.trial_days", count: quote.trial_days) %></dd>
+        </div>
+      <% end %>
+    </dl>
+
+    <% if coupon_entry? %>
+      <%= form_with url: coupon_url, method: :get, data: { turbo: false }, class: "flex flex-col gap-1.5 border-t border-border-subtle pt-3" do %>
+        <%= hidden_field_tag :plan, plan_code, id: nil %>
+        <label for="checkout_coupon" class="form-label"><%= t("comp_billing.plan_comparison.coupon_code_label") %></label>
+        <div class="flex gap-2">
+          <%= text_field_tag :coupon, coupon_code, id: "checkout_coupon", autocomplete: "off",
+                             placeholder: t("comp_billing.plan_comparison.coupon_code_placeholder"),
+                             class: "input-field min-w-0 flex-1",
+                             aria: { invalid: coupon_errors.any?, describedby: coupon_errors.any? ? "checkout_coupon_error" : nil } %>
+          <button type="submit" class="btn btn-secondary shrink-0"><%= t("comp_billing.plan_comparison.apply") %></button>
+        </div>
+        <% if coupon_errors.any? %>
+          <p id="checkout_coupon_error" class="text-body-sm text-danger" role="alert"><%= coupon_errors.join(t("comp_billing.forms.error_separator")) %></p>
+        <% elsif coupon_applied? %>
+          <p class="flex flex-wrap items-center gap-x-2 text-body-sm text-success" role="status">
+            <span><%= t("settings_billing.checkout.coupon_applied", code: coupon_code) %></span>
+            <%= link_to t("common.actions.remove"), remove_coupon_url, class: "text-text-secondary underline underline-offset-2 hover:text-text-primary" %>
+          </p>
+        <% end %>
+      <% end %>
+    <% end %>
+  </div>
+
+  <div class="flex items-baseline justify-between gap-4 border-t border-border-subtle px-5 py-4">
+    <span class="font-semibold text-text-primary"><%= t("settings_billing.subscription.checkout.due_today") %></span>
+    <span class="text-heading tabular-nums" data-checkout-total><%= money(quote.total_cents) %></span>
+  </div>
+  <p class="flex items-start gap-2 border-t border-border-subtle px-5 py-3 text-caption">
+    <%= render Billing::Admin::IconComponent.new(name: :calendar, class_name: "mt-0.5 size-4 text-text-tertiary") %>
+    <span><%= renewal_note %></span>
+  </p>
+  <% if replaces_trial %>
+    <p class="mx-5 mb-4 flex items-start gap-2 rounded-lg bg-info-subtle px-3 py-2.5 text-body-sm text-text-primary">
+      <%= render Billing::Admin::IconComponent.new(name: :clock, class_name: "mt-0.5 size-4 text-info") %>
+      <span><%= t("settings_billing.subscription.checkout.trial_note") %></span>
+    </p>
+  <% end %>
+</section>

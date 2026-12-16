@@ -46,13 +46,14 @@ RSpec.describe Payments::Member::PaymentMethodsComponent, type: :component do
 
   # Renders the component with the shared setup_intent_url/create_url; callers vary the cards,
   # destroy_url_proc and publishable_key. Omitting a kwarg keeps the component's own default.
-  def render_component(payment_methods: [], destroy_url_proc: nil, publishable_key: nil)
+  def render_component(payment_methods: [], destroy_url_proc: nil, publishable_key: nil, wallets: [])
     render_inline(described_class.new(
       payment_methods:  payment_methods,
       setup_intent_url: setup_intent_url,
       create_url:       create_url,
       destroy_url_proc: destroy_url_proc,
-      publishable_key:  publishable_key
+      publishable_key:  publishable_key,
+      wallets:          wallets
     ))
   end
 
@@ -183,6 +184,44 @@ RSpec.describe Payments::Member::PaymentMethodsComponent, type: :component do
       render_component # no publishable_key
       expect(page).not_to have_css("[data-controller='payments--stripe-card']")
       expect(page).to have_text("Card payments are not configured")
+    end
+  end
+
+  describe "wallets" do
+    let(:paypal_account) do
+      Payments::PaymentMethod.new(
+        id: 3, customer_id: 99, user_id: 7, provider: "paypal", brand: "paypal",
+        last4: nil, exp_month: nil, exp_year: nil, is_default: false, status: "active",
+        psp_payment_method_id: "ba_paypal"
+      )
+    end
+    let(:paypal_url) { "/99/member/payments/payment_methods/paypal" }
+    let(:other_url) { "/99/member/payments/payment_methods/other_wallet" }
+
+    it "renders a POST button per wallet labelled with the wallet name" do
+      render_component(
+        publishable_key: publishable_key,
+        wallets: [
+          { name: "PayPal", url: paypal_url },
+          { name: "Stub Wallet", url: other_url }
+        ]
+      )
+      expect(page).to have_button("Add PayPal")
+      expect(page).to have_button("Add Stub Wallet")
+      expect(page).to have_css("form[action='#{paypal_url}'][method='post']")
+      expect(page).to have_css("form[action='#{other_url}'][method='post']")
+    end
+
+    it "does not render wallet buttons when wallets is empty" do
+      render_component(publishable_key: publishable_key)
+      expect(page).not_to have_button("Add PayPal")
+    end
+
+    it "lists a wallet method by display_label without an expiry" do
+      render_component(payment_methods: [paypal_account], publishable_key: publishable_key)
+      expect(page).to have_text("PayPal")
+      expect(page).not_to have_text("Expires 00/0")
+      expect(page).not_to have_text("00/0")
     end
   end
 end

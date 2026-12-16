@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe Billing::Admin::PaymentAuthorizationComponent, type: :component do
   def render_authorization(**options)
-    render_inline described_class.new(available_providers: [], customer_id: 12345678, **options)
+    render_inline described_class.new(customer_id: 12345678, **options)
   end
 
   it "renders the controlled Alipay vendor form without sending a Rails CSRF token to the provider" do
@@ -44,6 +44,22 @@ RSpec.describe Billing::Admin::PaymentAuthorizationComponent, type: :component d
     })
     expect(page).to have_text("Continue to WeChat Pay (China) to authorize recurring subscription charges.")
     expect(page).not_to have_text("Alipay (China)")
+  end
+
+  it "renders PayPal as a normal redirect add option" do
+    render_authorization(provider_options: [{ key: "paypal", setup_kind: :redirect }])
+    expect(page).to have_button("Set up PayPal")
+    expect(page).to have_css('input[name="billing_payment_method[provider]"][value="paypal"]', visible: :all)
+  end
+
+  it "renders a pay_and_sign provider as an informational note instead of an add button" do
+    render_authorization(provider_options: [
+      { key: "paypal", setup_kind: :redirect },
+      { key: "wechat_pay", setup_kind: :pay_and_sign }
+    ])
+    expect(page).to have_button("Set up PayPal")
+    expect(page).to have_css("[data-setup-kind='pay_and_sign']", text: "Enabled when you pay your next invoice with WeChat Pay (China)")
+    expect(page).not_to have_css('input[name="billing_payment_method[provider]"][value="wechat_pay"]', visible: :all)
   end
 
   it "posts Verify authorization only while the method is pending" do

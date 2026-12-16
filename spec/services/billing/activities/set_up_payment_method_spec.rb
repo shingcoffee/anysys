@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require "rails_helper"
 require_relative "../partition_b_helpers"
 
@@ -42,6 +43,35 @@ RSpec.describe Billing::Activities::SetUpPaymentMethod do
       expect(result.status).to eq(:pending)
     end
     expect(Billing::PaymentMethod.where(customer_id: aggregate.fetch(:tenant).id, request_key: key).count).to eq(1)
+  end
+
+  it "returns pay_and_sign_required for WeChat Pay instead of starting a wallet setup" do
+    aggregate = billing_aggregate(currency: "CNY")
+    Payments::PlatformGateway.for_provider("wechat_pay").update!(available: true)
+    account = create(:payment_merchant_account, :wechat_pay, customer: aggregate.fetch(:platform))
+    account.write_credentials(api_key_v2: "k", papay_plan_id: "123")
+    allow(Billing::AvailableProviders).to receive(:call).and_return(
+      [{ key: "wechat_pay", setup_kind: :pay_and_sign, supported_currencies: %w[CNY] }]
+    )
+    expect(Payments::Gateway).not_to receive(:start_wallet_setup)
+    result = described_class.call(customer: aggregate.fetch(:tenant), actor: aggregate.fetch(:actor), provider: "wechat_pay",
+      request_key: SecureRandom.uuid, return_url: "https://example.test/#{aggregate.fetch(:tenant).id}/admin/settings/billing/payment_methods")
+    expect(result.reason).to eq(:pay_and_sign_required)
+  end
+
+  it "rejects a provider the subscription's interval cannot authorize before preparing anything" do
+    aggregate = billing_aggregate(currency: "CNY", purpose: "renewal")
+    aggregate.fetch(:subscription).update_column(:interval, "yearly")
+    allow(Billing::AvailableProviders).to receive(:call).and_call_original
+    allow(Payments::EligibleGateways).to receive(:for).and_return([Payments::Gateways::Stripe, Payments::Gateways::Alipay])
+    expect(Billing::Activities::PrepareRenewalAuthorization).not_to receive(:call)
+
+    result = described_class.call(customer: aggregate.fetch(:tenant), actor: aggregate.fetch(:actor), provider: "alipay",
+      request_key: SecureRandom.uuid, return_url: "https://example.test/#{aggregate.fetch(:tenant).id}/admin/settings/billing/payment_methods")
+
+    expect(result).to have_attributes(status: :invalid, reason: :provider_unavailable)
+    expect(result.errors[:provider]).to include(I18n.t("admin_settings.errors.validations.provider_not_available"))
+    expect(Billing::PaymentMethod.where(customer_id: aggregate.fetch(:tenant).id, provider: "alipay")).to be_empty
   end
 
   it "rejects a cross-tenant authorizer before preparing any PSP resource" do

@@ -1463,4 +1463,184 @@ RSpec.describe Payments::Activities::HandleWebhook do
       expect(Payments::Dispute.unscoped_by_tenant.find_by(psp_dispute_id: "dp_jpy").amount).to eq(1000.00)
     end
   end
+
+  describe "recurring webhook events" do
+    def stub_events(provider, events)
+      klass = Payments::Gateways.for(provider)
+      allow_any_instance_of(klass).to receive(:parse_webhook).and_return(events)
+    end
+
+    def agreement_event(**attrs)
+      { kind: :agreement, agreement_code: "acCode1", psp_agreement_id: "agr_1",
+        state: :signed, payer_ref: "payer-1", plan_ref: "plan-1", at: Time.zone.parse("2026-04-01T00:00:00Z"),
+        raw: {} }.merge(attrs)
+    end
+
+    it "activates a payments-managed subscription on :agreement signed" do
+      sub = create(:payment_subscription, customer: customer, provider: "wechat_pay", currency: "cny",
+                   status: "pending_sign", agreement_code: "acCode1")
+      stub_events("wechat_pay", [agreement_event])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      sub.reload
+      expect(sub.status).to eq("active")
+      expect(sub.psp_agreement_id).to eq("agr_1")
+      expect(sub.metadata["payer_ref"]).to eq("payer-1")
+    end
+
+    it "cancels a matching subscription on :agreement terminated" do
+      sub = create(:payment_subscription, customer: customer, provider: "wechat_pay", currency: "cny",
+                   status: "active", agreement_code: "acCode1", psp_agreement_id: "agr_1")
+      stub_events("wechat_pay", [agreement_event(state: :terminated)])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      expect(sub.reload.status).to eq("cancelled")
+    end
+
+    it "ignores :agreement signed when the stored payer_ref differs" do
+      sub = create(:payment_subscription, customer: customer, provider: "wechat_pay", currency: "cny",
+                   status: "pending_sign", agreement_code: "acCode1",
+                   metadata: { "payer_ref" => "payer-other" })
+      stub_events("wechat_pay", [agreement_event])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      expect(sub.reload.status).to eq("pending_sign")
+      expect(sub.psp_agreement_id).to be_nil
+    end
+
+    it "ignores an :agreement event signed by another tenant" do
+      other = create(:customer)
+      Current.customer = other
+      other_account = create(:payment_merchant_account, :wechat_pay, customer: other)
+      Current.customer = customer
+      sub = create(:payment_subscription, customer: customer, provider: "wechat_pay", currency: "cny",
+                   status: "pending_sign", agreement_code: "acCode1")
+      stub_events("wechat_pay", [agreement_event])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true },
+               signing_account_id: other_account.id)
+
+      expect(sub.reload.status).to eq("pending_sign")
+    end
+
+    it "ignores a billing-owned mandate on :agreement signed" do
+      mandate = create(:payment_subscription, customer: customer, provider: "wechat_pay", currency: "cny",
+                       managed_by: "billing", status: "pending_sign", next_charge_at: nil,
+                       agreement_code: "acCode1")
+      stub_events("wechat_pay", [agreement_event])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      expect(mandate.reload.status).to eq("pending_sign")
+    end
+
+    it "does not cancel on :terminated when psp_agreement_id does not match" do
+      sub = create(:payment_subscription, customer: customer, provider: "wechat_pay", currency: "cny",
+                   status: "active", agreement_code: "acCode1", psp_agreement_id: "agr_live")
+      stub_events("wechat_pay", [agreement_event(state: :terminated, psp_agreement_id: "agr_other")])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      expect(sub.reload.status).to eq("active")
+    end
+
+    it "removes a commerce payment method and cancels live payments-managed subscriptions" do
+      member = create(:user, :member, customer: customer)
+      pm = create(:payment_method, customer: customer, user: member, provider: "stripe",
+                  psp_payment_method_id: "pm_revoked")
+      live = create(:payment_subscription, customer: customer, provider: "stripe",
+                    payment_method: pm, status: "active")
+      paused = create(:payment_subscription, customer: customer, provider: "stripe",
+                      payment_method: pm, status: "paused")
+      pending = create(:payment_subscription, customer: customer, provider: "stripe",
+                       payment_method: pm, status: "pending_sign")
+      already = create(:payment_subscription, customer: customer, provider: "stripe",
+                       payment_method: pm, status: "cancelled")
+      stub_events("stripe", [{ kind: :payment_method_revoked, psp_payment_method_id: "pm_revoked", raw: {} }])
+
+      dispatch(provider: "stripe", verified_payload: { "stub" => true })
+
+      expect(pm.reload.status).to eq("removed")
+      expect(live.reload.status).to eq("cancelled")
+      expect(paused.reload.status).to eq("cancelled")
+      expect(pending.reload.status).to eq("cancelled")
+      expect(already.reload.status).to eq("cancelled")
+    end
+
+    it "marks a pending payment failed on :payment :failed" do
+      wechat_payment
+      stub_events("wechat_pay", [{ kind: :payment, out_trade_no: "WX-OT-1", state: :failed,
+                                   reason: "PAY_FAIL", notify: { "trade_state" => "PAY_FAIL" } }])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      expect(wechat_payment.reload.status).to eq("failed")
+      expect(wechat_payment.failure_reason).to eq("PAY_FAIL")
+    end
+
+    it "closes then fails a :payment :retry with a retryable reason prefix" do
+      wechat_payment
+      account = Payments::MerchantAccount.unscoped_by_tenant.find_by(
+        customer_id: customer.id, provider: "wechat_pay", mode: "sandbox"
+      ) || create(:payment_merchant_account, :wechat_pay, customer: customer)
+      allow(Payments::Activities::Query).to receive(:call).and_return(status: :pending)
+      allow(Payments::Gateway).to receive(:close).and_return(status: :closed)
+      stub_events("wechat_pay", [{ kind: :payment, out_trade_no: "WX-OT-1", state: :retry,
+                                   reason: "USERPAYING", notify: { "trade_state" => "USERPAYING" } }])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      expect(Payments::Gateway).to have_received(:close).with(
+        customer: customer, payment: wechat_payment, merchant_account: account
+      )
+      expect(wechat_payment.reload.status).to eq("failed")
+      expect(wechat_payment.failure_reason).to eq("retryable:USERPAYING")
+    end
+
+    it "does not close or fail a :retry payment when Query raises" do
+      wechat_payment
+      allow(Payments::Activities::Query).to receive(:call)
+        .and_raise(Payments::Errors::TransportError, "query timeout")
+      allow(Payments::Gateway).to receive(:close)
+      stub_events("wechat_pay", [{ kind: :payment, out_trade_no: "WX-OT-1", state: :retry,
+                                   reason: "SYSTEMERROR", notify: { "err_code" => "SYSTEMERROR" } }])
+
+      dispatch(provider: "wechat_pay", verified_payload: { "stub" => true })
+
+      expect(Payments::Gateway).not_to have_received(:close)
+      expect(wechat_payment.reload.status).to eq("pending")
+    end
+  end
+
+  describe "WeChat V2 SUCCESS amount assertion" do
+    def v2_success(**fields)
+      { "return_code" => "SUCCESS", "result_code" => "SUCCESS", "out_trade_no" => "WX-OT-1",
+        "transaction_id" => "TXN-V2", "time_end" => "20261216100000" }.merge(fields)
+    end
+
+    it "does not mark succeeded when total_fee is missing" do
+      wechat_payment
+      dispatch(provider: "wechat_pay", verified_payload: v2_success)
+
+      expect(wechat_payment.reload.status).to eq("pending")
+    end
+
+    it "does not mark succeeded when total_fee mismatches the payment" do
+      wechat_payment
+      dispatch(provider: "wechat_pay", verified_payload: v2_success("total_fee" => "1", "fee_type" => "CNY"))
+
+      expect(wechat_payment.reload.status).to eq("pending")
+    end
+
+    it "settles when total_fee matches the payment" do
+      wechat_payment
+      dispatch(provider: "wechat_pay", verified_payload: v2_success("total_fee" => "100", "fee_type" => "CNY"))
+
+      expect(wechat_payment.reload.status).to eq("succeeded")
+      expect(wechat_payment.psp_transaction_id).to eq("TXN-V2")
+    end
+  end
 end

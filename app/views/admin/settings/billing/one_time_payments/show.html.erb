@@ -14,11 +14,15 @@
     payment_action: @payment_action,
     saved_method: @saved_method,
     saved_method_charging: @saved_method_charging,
+    payable: @collection[:can_pay_one_time],
+    deadline: @collection[:deadline],
+    pending_provider: @pending_provider,
     post_url: admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice),
     status_url: (@payment_action ? status_admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice, out_trade_no: @payment_action[:out_trade_no]) : nil),
     confirm_url: confirm_admin_settings_billing_invoice_one_time_payment_path(current_customer_id, @invoice),
     result_url: admin_settings_billing_invoice_one_time_payment_url(current_customer_id, @invoice),
     back_url: admin_settings_billing_invoice_path(current_customer_id, @invoice),
-    error_message: @one_time_error
+    error_message: @one_time_error,
+    renewal_providers: @renewal_providers
   ) %>
 <% end %>

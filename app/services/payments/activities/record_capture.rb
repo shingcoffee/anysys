@@ -13,6 +13,19 @@ module Payments
     class RecordCapture
       def self.call(...) = new(...).call
 
+      # Records a gateway's :succeeded result; whatever it leaves out is read
+      # from the gateway's parse of the raw PSP payload. With
+      # +enforce_reported_amount+ the gateway may demand that an amount be present.
+      def self.from_result(payment:, result:, notify: result[:raw], enforce_reported_amount: true)
+        capture = Payments::Gateways.for(payment.provider).reported_capture(result[:raw])
+        call(
+          payment: payment, amount: result[:amount] || capture[:amount],
+          currency: result[:currency] || capture[:currency], psp_transaction_id: result[:psp_transaction_id],
+          at: result[:settled_at] || result[:paid_at] || capture[:settled_at] || Time.zone.now,
+          notify: notify, amount_required: enforce_reported_amount && capture[:amount_required]
+        )
+      end
+
       # Billing invoice orders settle their invoice too. The payment and the
       # invoice commit separately, so a replayed success retries only this.
       def self.settle_invoice!(payment)

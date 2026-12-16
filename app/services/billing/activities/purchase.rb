@@ -10,11 +10,12 @@ module Billing
     class Purchase
       def self.call(...) = new(...).call
 
-      def initialize(customer:, plan:, request_key:, coupon: nil)
+      def initialize(customer:, plan:, request_key:, coupon: nil, collect: true)
         @customer = customer
         @plan = plan
         @request_key = request_key
         @coupon = coupon
+        @collect = collect
       end
 
       def call
@@ -39,10 +40,10 @@ module Billing
 
       private
 
-      attr_reader :customer, :plan, :request_key, :coupon
+      attr_reader :customer, :plan, :request_key, :coupon, :collect
 
       def subscribe
-        Subscribe.call(customer: customer, plan: plan, coupon: coupon, request_key: request_key)
+        Subscribe.call(customer: customer, plan: plan, coupon: coupon, request_key: request_key, collect: collect)
       end
 
       def replay?

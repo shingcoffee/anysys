@@ -100,4 +100,3 @@ RSpec.describe Billing::Admin::CustomerInvoiceTableComponent, type: :component d
     expect(page).to have_css("nav[aria-label='Filter invoices by status'] a[aria-current='true']", text: /\AOpen\z/)
   end
 end
-

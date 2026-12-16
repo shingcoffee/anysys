@@ -30,5 +30,17 @@ module Billing
 
     def active? = status == "active"
     def removed? = status == "removed"
+
+    def authorization_expired?(at = Time.current) = authorization_expires_at.present? && authorization_expires_at <= at
+
+    # Removed, or an unfinished authorization whose window has closed.
+    def lapsed? = removed? || (authorization_expired? && !active?)
+
+    # Billing vault tokens belong to the platform account, never to a user, and
+    # stay bound to the tenant and administrator who authorized them.
+    def owns_vault_token?(token, owner_id: Collector::PLATFORM_OWNER_CUSTOMER_ID)
+      token.provider == provider && token.customer_id == owner_id && token.user_id.nil? &&
+        token.billing_customer_id == customer_id && token.billing_authorized_by_id == authorized_by_id
+    end
   end
 end

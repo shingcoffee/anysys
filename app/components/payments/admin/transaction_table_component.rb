@@ -6,6 +6,7 @@ module Payments
     # the refund review page; other rows link to the same show surface.
     class TransactionTableComponent < ApplicationComponent
       include CurrencyFormatting
+      include Payments::Labels
 
       def initialize(payments:)
         @payments = payments
@@ -19,29 +20,9 @@ module Payments
         format_money(payment.amount, payment.payment_order&.currency)
       end
 
-      def status_variant(status)
-        case status
-        when "succeeded" then :success
-        when "failed"    then :danger
-        when "pending"   then :warning
-        else                  :default
-        end
-      end
-
-      def status_label(status)
-        key = status.to_s
-        if Payments::Payment::STATUSES.include?(key)
-          I18n.t("comp_payments.transaction_table.statuses.#{key}")
-        else
-          key
-        end
-      end
-
-      def provider_label(provider)
-        Payments::Gateways.for(provider).display_name
-      rescue ArgumentError
-        provider.to_s
-      end
+      def status_variant(status) = variant_for_payment_status(status)
+      def status_label(status) = label_for_payment_status(status)
+      def provider_label(provider) = label_for_provider(provider)
 
       def transaction_path(payment)
         helpers.admin_modules_payments_transaction_path(
@@ -59,7 +40,7 @@ module Payments
 
         if disputes.any? { |d| d.status == "lost" }
           { variant: :danger,  key: "chargeback" }
-        elsif disputes.any? { |d| d.status.in?(%w[open under_review]) }
+        elsif disputes.any? { |d| d.status.in?(Payments::Dispute::OPEN_STATUSES) }
           { variant: :warning, key: "disputed" }
         end
       end

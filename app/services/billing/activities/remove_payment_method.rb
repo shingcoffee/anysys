@@ -16,8 +16,7 @@ module Billing
             mandate.update!(status: "cancelled", cancelled_at: Time.current, next_charge_at: nil)
             token = mandate.payment_method
             if token
-              if token.customer_id == Collector::PLATFORM_OWNER_CUSTOMER_ID && token.provider == payment_method.provider && token.user_id.nil? &&
-                  token.billing_customer_id == payment_method.customer_id && token.billing_authorized_by_id == payment_method.authorized_by_id
+              if payment_method.owns_vault_token?(token)
                 token.mark_removed!
               else
                 review = true

@@ -18,6 +18,7 @@ RSpec.describe Payments::Gateways::Base do
       def test_safe_json(str)             = safe_json(str)
       def test_http_post(url, body:, headers: {}) = http_post(url, body: body, headers: headers)
       def test_http_get(url, headers: {}) = http_get(url, headers: headers)
+      def test_http_delete(url, headers: {}) = http_delete(url, headers: headers)
       def test_post_json(url, body:, headers: {}) = post_json(url, body: body, headers: headers)
       def test_get_json(url, headers: {}) = get_json(url, headers: headers)
       def test_ping_via(label, &blk)      = ping_via(label, &blk)
@@ -50,13 +51,12 @@ RSpec.describe Payments::Gateways::Base do
       expect(concrete_class.capabilities).to match_array(%i[one_time refunds webhooks])
     end
 
-    it "defaults supported_currencies to CNY" do
-      expect(concrete_class.supported_currencies).to eq(%w[cny])
+    it "does not vault cards by default" do
+      expect(concrete_class.vaults_cards?).to be(false)
     end
 
-    it "knows zero-decimal currencies" do
-      expect(concrete_class.zero_decimal_currency?("jpy")).to be(true)
-      expect(concrete_class.zero_decimal_currency?("usd")).to be(false)
+    it "defaults supported_currencies to CNY" do
+      expect(concrete_class.supported_currencies).to eq(%w[cny])
     end
 
     it "defaults idempotency and refund replay windows to nil" do
@@ -122,6 +122,50 @@ RSpec.describe Payments::Gateways::Base do
 
     it "returns empty capture evidence by default" do
       expect(concrete_class.reported_capture(nil)).to eq(amount: nil, currency: nil, settled_at: nil)
+    end
+
+    it "raises NotImplementedError for wallet and agreement methods by default" do
+      expect { base.start_wallet_setup(reference: "r", return_url: "/r", cancel_url: "/c") }
+        .to raise_error(NotImplementedError)
+      expect { base.complete_wallet_setup(setup_id: "s", psp_customer_id: "c", request_id: "r") }
+        .to raise_error(NotImplementedError)
+      expect { base.sign_with_payment(order: order, payment: payment, subscription: subscription, flow: :jsapi) }
+        .to raise_error(NotImplementedError)
+      expect { base.query_agreement(subscription: subscription) }.to raise_error(NotImplementedError)
+    end
+
+    it "is not recurring_ready? unless capabilities include :recurring" do
+      expect(concrete_class.recurring_ready?(account)).to be(false)
+      allow(concrete_class).to receive(:capabilities).and_return(%i[one_time recurring])
+      expect(concrete_class.recurring_ready?(account)).to be(true)
+    end
+
+    it "has no member recurring flow by default" do
+      expect(concrete_class.member_recurring_flow).to be_nil
+    end
+
+    it "allows every subscription cycle by default" do
+      expect(concrete_class.recurring_cycles).to eq(Payments::Subscription::CYCLES)
+    end
+
+    it "does not cap live agreements per member by default" do
+      expect(concrete_class.live_agreements_per_member).to be_nil
+    end
+
+    it "rejects redirect URLs by default" do
+      expect(concrete_class.redirect_url_allowed?("https://paypal.com/agreements/approve")).to be(false)
+    end
+
+    it "returns nil from notification_ack by default" do
+      expect(concrete_class.notification_ack("{}")).to be_nil
+    end
+  end
+
+  describe "#http_delete" do
+    it "issues a DELETE through the shared transport" do
+      stub_request(:delete, "https://pay.example.com/token")
+        .to_return(status: 204, body: "")
+      expect { gateway.test_http_delete("https://pay.example.com/token") }.not_to raise_error
     end
   end
 

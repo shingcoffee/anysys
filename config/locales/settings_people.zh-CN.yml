@@ -124,6 +124,7 @@ zh-CN:
       one_time_payments: 账单单次付款
       subscription_one_time_payments: 订阅单次付款
       purchases: 购买订阅
+      checkouts: 订阅结账
       constant_copies: 复制选项列表
       shared_resource_overrides: 组织专属配置
       module_enablements: 模块可用性

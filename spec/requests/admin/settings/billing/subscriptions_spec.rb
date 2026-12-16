@@ -83,14 +83,13 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
         expect(flash[:notice]).not_to eq(I18n.t("admin_settings.flash.subscriptions.plan_changed", name: target.name))
       end
 
-      it "sends an upgrade without a chargeable saved method through payment method setup first" do
+      it "sends an upgrade without a chargeable saved method straight to its proration payment page" do
         Billing::Settings.current.update!(collection_mode: "gateway")
         target = create(:billing_plan, amount_cny: "199.00", interval: "monthly", trial_days: 0)
         patch path, params: { billing_subscription: { plan_code: target.code, request_key: request_key } }
         change = Billing::PlanChange.where(customer_id: customer.id, request_key: request_key).sole
-        expect(response).to redirect_to(admin_settings_billing_payment_methods_path(customer.id))
-        expect(flash[:notice]).to eq(I18n.t("admin_settings.flash.billing.checkout.add_payment_method"))
-        expect(session[:billing_checkout]).to eq("customer_id" => customer.id.to_s, "invoice_id" => change.proration_invoice.id)
+        expect(response).to redirect_to(admin_settings_billing_invoice_one_time_payment_path(customer.id, change.proration_invoice))
+        expect(session[:billing_checkout]).to be_nil
       end
 
       it "keeps the pending notice when the proration invoice cannot be paid one time" do
@@ -280,6 +279,25 @@ RSpec.describe "admin/settings/billing/subscriptions", type: :request do
         settings = document.at_css("#subscription-settings")
         expect(settings.at_css('#subscription-coupon input[name="coupon_redemption[coupon_code]"]')).to be_present
         expect(settings.at_css("#manage-subscription").text).to include(I18n.t("comp_billing.plan_comparison.cancel_subscription"))
+      end
+    end
+
+    context "with a purchase still in checkout" do
+      let!(:subscription) { create(:billing_subscription, customer: customer, status: "pending") }
+      let!(:initial) do
+        create(:billing_invoice, :open, customer: customer, subscription: subscription, purpose: "initial",
+               total_cents: 9900, subtotal_cents: 9900)
+      end
+
+      it "links back to the open checkout instead of offering a separate one-time payment" do
+        get admin_settings_billing_path(customer.id)
+        expect(response).to have_http_status(:ok)
+        document = Nokogiri::HTML(response.body)
+        links = document.css("a[data-resume-checkout]")
+        expect(links.size).to eq(1)
+        expect(links.first["href"]).to eq(admin_settings_billing_checkout_path(customer.id, initial))
+        expect(links.first.text).to include(I18n.t("settings_billing.one_time_payment.complete_payment"))
+        expect(document.at_css("#one-time-payment-dialog")).to be_nil
       end
     end
 

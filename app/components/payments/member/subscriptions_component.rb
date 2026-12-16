@@ -10,60 +10,43 @@ module Payments
     # Props:
     #   subscriptions:  Array<Payments::Subscription>
     #   cancel_url_for: Proc/Method — called with (subscription) → String cancel URL
+    #   sign_url_for:   Proc/Method — called with (subscription) → String|nil sign URL
     class SubscriptionsComponent < ApplicationComponent
       include ::Member::UsesSiteChrome
-      STATUS_BADGE = {
-        "pending_sign" => "badge-warning",
-        "active"       => "badge-success",
-        "paused"       => "badge-warning",
-        "cancelled"    => "badge-default",
-        "expired"      => "badge-default"
-      }.freeze
+      include Payments::Labels
 
-      attr_reader :subscriptions, :cancel_url_for, :publishable_key
+      attr_reader :subscriptions, :cancel_url_for, :publishable_key, :sign_url_for
 
       # recovery_for: Proc/Method — called with (subscription) → nil, or
       #   { client_secret: } when the sub is paused awaiting on-session SCA.
       # publishable_key: Stripe publishable key for the SCA-recovery widget.
-      def initialize(subscriptions:, cancel_url_for:, recovery_for: ->(_s) { nil }, publishable_key: nil)
+      def initialize(subscriptions:, cancel_url_for:, recovery_for: ->(_s) { nil },
+                     publishable_key: nil, sign_url_for: ->(_s) { nil })
         @subscriptions   = subscriptions
         @cancel_url_for  = cancel_url_for
         @recovery_for    = recovery_for
         @publishable_key = publishable_key
+        @sign_url_for    = sign_url_for
       end
 
       def any_subscriptions?
         subscriptions.any?
       end
 
-      def cycle_label(sub)
-        cycle = sub.cycle.to_s
-        if Payments::Subscription::CYCLES.include?(cycle)
-          I18n.t("comp_payments.member.subscriptions.cycles.#{cycle}")
-        else
-          cycle
-        end
-      end
+      def cycle_label(sub) = label_for_cycle(sub.cycle)
 
       def status_badge_class(sub)
-        STATUS_BADGE.fetch(sub.status.to_s, "badge-default")
+        BadgeComponent::VARIANTS.fetch(variant_for_subscription_status(sub.status))
       end
 
-      def status_label(sub)
-        key = sub.status.to_s
-        if Payments::Subscription::STATUSES.include?(key)
-          I18n.t("comp_payments.member.subscriptions.statuses.#{key}")
-        else
-          key
-        end
-      end
+      def status_label(sub) = label_for_subscription_status(sub.status)
 
       def cancel_url(sub)
         cancel_url_for.call(sub)
       end
 
       def cancellable?(sub)
-        !%w[cancelled expired].include?(sub.status.to_s)
+        !Payments::Subscription::TERMINAL_STATUSES.include?(sub.status.to_s)
       end
 
       # Returns the on-session SCA recovery context for a paused subscription
@@ -82,6 +65,16 @@ module Payments
         return I18n.t("common.labels.em_dash") if sub.next_charge_at.blank?
 
         I18n.l(sub.next_charge_at.to_date, format: :long)
+      end
+
+      def provider_label(sub) = label_for_provider(sub.provider)
+
+      def sign_url(sub)
+        sign_url_for.call(sub)
+      end
+
+      def pending_sign?(sub)
+        sub.status.to_s == "pending_sign" && sign_url(sub).present?
       end
     end
   end

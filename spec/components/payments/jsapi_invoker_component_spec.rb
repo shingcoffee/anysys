@@ -4,10 +4,8 @@ require "rails_helper"
 
 RSpec.describe Payments::JsapiInvokerComponent, type: :component do
   let(:payment) do
-    instance_double(Payments::Payment,
-                    id: 42, out_trade_no: "ots-jsapi-42",
-                    provider: "wechat_pay",
-                    prepay_payload: { "appId" => "wxabc", "nonceStr" => "n" })
+    Payments::Payment.new(id: 42, out_trade_no: "ots-jsapi-42", provider: "wechat_pay",
+                          prepay_payload: { "appId" => "wxabc", "nonceStr" => "n" })
   end
 
   before do
@@ -27,12 +25,23 @@ RSpec.describe Payments::JsapiInvokerComponent, type: :component do
   end
 
   it "serializes a different provider's params_json" do
-    alipay_payment = instance_double(Payments::Payment, id: 43, out_trade_no: "ots-jsapi-43",
-                                                provider: "alipay", prepay_payload: { "trade_no" => "T1" })
+    alipay_payment = Payments::Payment.new(id: 43, out_trade_no: "ots-jsapi-43", provider: "alipay",
+                                           prepay_payload: { "trade_no" => "T1" })
     render_inline(described_class.new(payment: alipay_payment))
 
     section = page.find("section")
     expect(section["data-payments--jsapi-invoker-provider-value"]).to eq("alipay")
     expect(JSON.parse(section["data-payments--jsapi-invoker-params-value"])).to eq("trade_no" => "T1")
+  end
+
+  it "keeps the internal attempt context out of the page" do
+    payment.prepay_payload = payment.prepay_payload.merge(
+      Payments::Payment::ATTEMPT_CONTEXT_KEY => { "openid" => "o-secret-openid", "flow" => "jsapi" }
+    )
+    render_inline(described_class.new(payment: payment))
+
+    params = JSON.parse(page.find("section")["data-payments--jsapi-invoker-params-value"])
+    expect(params).to eq("appId" => "wxabc", "nonceStr" => "n")
+    expect(page.native.to_html).not_to include("o-secret-openid", Payments::Payment::ATTEMPT_CONTEXT_KEY)
   end
 end

@@ -43,6 +43,15 @@ RSpec.describe Payments::PaymentMethod, type: :model do
     expect(pm.display_label).to eq("Visa •••• 4242")
   end
 
+  it "omits the last4 mask when last4 is blank (PayPal tokens)" do
+    pm = described_class.new(brand: "paypal", last4: nil)
+    expect(pm.display_label).to eq("PayPal")
+    I18n.with_locale(:"zh-CN") do
+      expect(pm.display_label).to eq("PayPal")
+    end
+    expect(described_class.new(brand: "paypal", last4: "").display_label).to eq("PayPal")
+  end
+
   it "display label handles nil brand gracefully" do
     pm = described_class.new(last4: "9999")
     expect(pm.display_label).to eq("•••• 9999")
@@ -124,6 +133,34 @@ RSpec.describe Payments::PaymentMethod, type: :model do
       results = described_class.chargeable
       expect(results).to include(good)
       expect(results).not_to include(pending, removed)
+    end
+  end
+
+  describe "pending setups" do
+    it ".pending_token builds the placeholder token for a setup id" do
+      expect(described_class.pending_token("seti_1")).to eq("pending:seti_1")
+    end
+
+    it ".recent_pending_setups keeps live, unexpired placeholders newest first" do
+      older   = create_pm(psp_payment_method_id: "pending:a", created_at: 2.hours.ago)
+      newer   = create_pm(psp_payment_method_id: "pending:b", created_at: 1.hour.ago)
+      create_pm(psp_payment_method_id: "pending:c", status: "removed")
+      create_pm(psp_payment_method_id: "pending:d",
+                created_at: (Payments::Cron::ReapStalePaymentMethods::STALE_AFTER + 1.minute).ago)
+      create_pm(psp_payment_method_id: "pm_confirmed")
+      expect(described_class.recent_pending_setups.to_a).to eq([newer, older])
+    end
+
+    it "#bind_setup! binds the row to the setup id and stores the PSP customer" do
+      pm = create_pm(psp_payment_method_id: "pending:reserved")
+      pm.bind_setup!("seti_9", psp_customer_id: "cus_1")
+      expect(pm.reload).to have_attributes(psp_payment_method_id: "pending:seti_9", psp_customer_id: "cus_1")
+    end
+
+    it "#bind_setup! keeps the reserved token when the PSP returns no setup id" do
+      pm = create_pm(psp_payment_method_id: "pending:reserved")
+      pm.bind_setup!(nil, psp_customer_id: "cus_2")
+      expect(pm.reload).to have_attributes(psp_payment_method_id: "pending:reserved", psp_customer_id: "cus_2")
     end
   end
 end

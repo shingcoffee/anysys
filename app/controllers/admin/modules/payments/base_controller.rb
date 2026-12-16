@@ -20,9 +20,12 @@ module Admin
       private
 
       def require_payments_module!
-        return if FeatureModules::Module.enabled?(key: "payment", customer_id: current_customer.id)
+        head :not_found unless FeatureModules::Payment::Registration.enabled_for?(current_customer.id)
+      end
 
-        head :not_found
+      # Billing mandates (managed_by: billing) are never listed or mutated here.
+      def scoped_subscriptions
+        ::Payments::Subscription.for_current_customer.payments_managed
       end
     end
     end

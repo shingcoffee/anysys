@@ -6,11 +6,7 @@ module FeatureModules
     # I18n.t into a load-time constant.
     module MemberSurface
       def self.build
-        vendor_label = lambda do |payment|
-          Payments::Gateways.for(payment.provider).display_name
-        rescue ArgumentError
-          payment.provider.to_s
-        end
+        vendor_label = ->(payment) { Payments::Gateways.display_name_for(payment.provider) }
 
         flow_label = lambda do |payment|
           key = payment.flow.to_s
@@ -26,9 +22,7 @@ module FeatureModules
           label: I18n.t("feature_modules.payment.member.label"),
           icon:  :credit_card,
           default_position: 30,
-          enabled_for: ->(user) {
-            FeatureModules::Module.enabled?(key: "payment", customer_id: user.customer_id)
-          },
+          enabled_for: ->(user) { FeatureModules::Payment::Registration.enabled_for?(user.customer_id) },
           index: Member::Surface::Index.new(
             title:    I18n.t("feature_modules.payment.member.title"),
             subtitle: I18n.t("feature_modules.payment.member.subtitle"),

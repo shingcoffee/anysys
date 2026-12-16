@@ -134,6 +134,10 @@
         description: "来自支付服务商的结算文件。"
       disputes:
         description: "拒付与卡片争议。"
+      subscriptions:
+        description: "向成员收取的周期性订阅。"
+        new:
+          title: "新建订阅"
 
     users:
       index:

@@ -7,7 +7,8 @@ module Billing
     class OneTimeProviderTilesComponent < ApplicationComponent
       include Presentation
 
-      def initialize(providers:, currency:, post_url:, scope: :one_time_payment, invoice_id: nil, selected_key: nil, columns: 3)
+      def initialize(providers:, currency:, post_url:, scope: :one_time_payment, invoice_id: nil, selected_key: nil, columns: 3,
+                     renewal_providers: [])
         @providers = Array(providers)
         @currency = currency
         @post_url = post_url
@@ -15,9 +16,14 @@ module Billing
         @invoice_id = invoice_id
         @selected_key = selected_key
         @columns = columns
+        @renewal_providers = Array(renewal_providers).map(&:to_s)
       end
 
-      attr_reader :providers, :currency, :post_url, :scope, :invoice_id, :selected_key, :columns
+      attr_reader :providers, :currency, :post_url, :scope, :invoice_id, :selected_key, :columns, :renewal_providers
+
+      def renewal_eligible?(key)
+        renewal_providers.include?(key.to_s)
+      end
 
       def enabled_providers
         providers.select { |opt| fact(opt, :enabled) != false }
@@ -31,11 +37,7 @@ module Billing
         selected_key.present? && key.to_s == selected_key.to_s
       end
 
-      def humanized_provider(key)
-        descriptor = providers.find { |option| fact(option, :key).to_s == key.to_s }
-        fallback = I18n.t("settings_billing.payment_methods.providers.#{key}", default: key.to_s)
-        I18n.t(fact(descriptor, :label_key).presence || "settings_billing.payment_methods.providers.#{key}", default: fallback)
-      end
+      def humanized_provider(key) = provider_label(key, providers)
 
       def disabled_reason(option)
         I18n.t(fact(option, :reason_key).presence || "settings_billing.payment_methods.currency_incompatible", currency: currency)

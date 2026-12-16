@@ -185,6 +185,7 @@ RSpec.describe "tenant billing presentation facts", type: :request do
     expect(response.body).to include("pi_exact_invoice_secret", invoice_path)
     expect(response.body).not_to include("sk_only_server")
     expect(response.headers["Cache-Control"]).to include("no-store")
+    expect(response.headers["Referrer-Policy"]).to eq("same-origin")
   end
 
   it "stops new collection after the saved deadline while retaining the debt" do

@@ -6,6 +6,15 @@ module Payments
     # normalized events (Gateways::Base#parse_webhook); this class binds each
     # event to records owned by the merchant whose key signed it, then applies it.
     class HandleWebhook
+      EVENT_HANDLERS = {
+        payment:                :apply_payment,
+        refund:                 :apply_refund,
+        dispute:                :apply_dispute,
+        card_setup:             :apply_card_setup,
+        agreement:              :apply_agreement,
+        payment_method_revoked: :apply_payment_method_revoked
+      }.freeze
+
       def self.call(...) = new(...).call
 
       def initialize(provider:, verified_payload:, signing_merchant_id: nil, signing_account_id: nil)
@@ -28,12 +37,8 @@ module Payments
         return project_authorization!(authorization) if authorization
 
         gateway_class.new(account: account).parse_webhook(@payload).each do |event|
-          case event[:kind]
-          when :payment    then apply_payment(event)
-          when :refund     then apply_refund(event)
-          when :dispute    then apply_dispute(event)
-          when :card_setup then apply_card_setup(event)
-          end
+          handler = EVENT_HANDLERS[event[:kind]]
+          send(handler, event) if handler
         end
       end
 
@@ -51,16 +56,100 @@ module Payments
         Current.customer = payment.payment_order.customer
         if payment.status == "succeeded"
           RecordCapture.settle_invoice!(payment)
-        elsif event[:state] == :succeeded
-          captured = RecordCapture.call(
-            payment: payment, amount: notified_amount(event, payment), currency: event[:currency],
-            psp_transaction_id: event[:psp_transaction_id], at: event[:settled_at], notify: event[:notify]
-          )
-          return unless captured
-        elsif event[:state] == :closed
-          payment.mark_closed!
+        else
+          case event[:state]
+          when :succeeded
+            captured = RecordCapture.call(
+              payment: payment, amount: notified_amount(event, payment), currency: event[:currency],
+              psp_transaction_id: event[:psp_transaction_id], at: event[:settled_at], notify: event[:notify],
+              amount_required: event[:amount_required]
+            )
+            return unless captured
+          when :closed then payment.mark_closed!
+          when :failed then payment.mark_failed!(reason: event[:reason].to_s.presence || "provider_failed", notify: event[:notify] || {})
+          when :retry  then apply_retry(event, payment)
+          end
         end
         apply_card_setup(event[:card_setup]) if event[:card_setup]
+      end
+
+      def apply_retry(event, payment)
+        begin
+          Payments::Activities::Query.call(customer: payment.customer, payment: payment)
+        rescue Payments::Errors::Error => e
+          Rails.logger.error("[payments.webhook] retry query failed payment=#{payment.id} error=#{e.class}: #{e.message}")
+          return
+        end
+        payment.reload
+        return if payment.status.in?(Payments::Payment::TERMINAL_STATUSES)
+
+        begin
+          Payments::Gateway.close(customer: payment.customer, payment: payment, merchant_account: account)
+        rescue Payments::Errors::Error => e
+          Rails.logger.error("[payments.webhook] retry close failed payment=#{payment.id} error=#{e.class}: #{e.message}")
+          return
+        end
+        payment.mark_failed!(reason: "#{Payments::Payment::RETRYABLE_FAILURE_PREFIX}#{event[:reason]}", notify: event[:notify] || {})
+      end
+
+      def apply_agreement(event)
+        subscription = find_agreement_subscription(event)
+        return unless subscription
+
+        Current.customer = subscription.customer
+        case event[:state]
+        when :signed
+          activate_signed_agreement(subscription, event)
+        when :terminated
+          return unless event[:psp_agreement_id] == subscription.psp_agreement_id
+
+          subscription.mark_cancelled!
+        end
+      end
+
+      def activate_signed_agreement(subscription, event)
+        subscription.with_lock do
+          stored = subscription.metadata["payer_ref"]
+          incoming = event[:payer_ref].presence
+          if stored.present? && incoming.present? && stored != incoming
+            Rails.logger.error(
+              "[payments.webhook] agreement payer_ref mismatch subscription=#{subscription.id} " \
+              "stored=#{stored} notified=#{incoming}; not activating"
+            )
+            return
+          end
+
+          subscription.mark_active!(psp_agreement_id: event[:psp_agreement_id], at: event[:at])
+          if stored.blank? && incoming.present?
+            subscription.update!(metadata: subscription.metadata.merge("payer_ref" => incoming))
+          end
+        end
+      end
+
+      def find_agreement_subscription(event)
+        scope = Payments::Subscription.unscoped_by_tenant.payments_managed
+                                      .where(provider: provider, customer_id: account.customer_id)
+        if event[:agreement_code].present?
+          scope.find_by(agreement_code: event[:agreement_code])
+        elsif event[:psp_agreement_id].present?
+          scope.find_by(psp_agreement_id: event[:psp_agreement_id])
+        end
+      end
+
+      def apply_payment_method_revoked(event)
+        return if event[:psp_payment_method_id].blank?
+
+        payment_method = Payments::PaymentMethod.unscoped_by_tenant.commerce.find_by(
+          provider: provider, customer_id: account.customer_id,
+          psp_payment_method_id: event[:psp_payment_method_id]
+        )
+        return unless payment_method
+
+        Current.customer = payment_method.customer
+        payment_method.mark_removed!
+        Payments::Subscription.unscoped_by_tenant.payments_managed.live
+                              .where(payment_method_id: payment_method.id)
+                              .find_each(&:mark_cancelled!)
       end
 
       # mark_succeeded!/mark_failed! are terminal-idempotent; mark_succeeded!
@@ -125,7 +214,7 @@ module Payments
 
         payment_method = Payments::PaymentMethod.unscoped_by_tenant.find_by(
           provider: provider, customer_id: account.customer_id, psp_customer_id: psp_customer_id,
-          psp_payment_method_id: "#{Payments::PaymentMethod::PENDING_TOKEN_PREFIX}#{event[:setup_intent_id]}"
+          psp_payment_method_id: Payments::PaymentMethod.pending_token(event[:setup_intent_id])
         )
         return unless payment_method && account.customer_id == payment_method.customer_id
 

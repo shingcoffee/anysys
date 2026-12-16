@@ -7,7 +7,7 @@ RSpec.describe Billing::Activities::CollectInvoice do
   before { allow_test_root_transaction }
 
   it "prepares stable identities before HTTP and retains the same ambiguous attempt" do
-    aggregate = billing_aggregate
+    aggregate = billing_aggregate(purpose: "renewal")
     invoice = aggregate.fetch(:invoice)
     allow(Payments::Gateway).to receive(:charge_subscription) do |payment:, merchant_account:, **|
       expect(Billing::Invoice.connection.open_transactions).to eq(1)
@@ -26,7 +26,7 @@ RSpec.describe Billing::Activities::CollectInvoice do
   end
 
   it "exhausts [1,3,7] after four definitive failures, with disjoint initial and retry populations" do
-    aggregate = billing_aggregate
+    aggregate = billing_aggregate(purpose: "renewal")
     invoice = aggregate.fetch(:invoice)
     start = invoice.due_at
     allow(Payments::Gateway).to receive(:charge_subscription).and_return(status: :failed, failure_code: "card_declined")
@@ -54,8 +54,20 @@ RSpec.describe Billing::Activities::CollectInvoice do
     expect(Billing::Notice.where(kind: "collection_blocked", billing_invoice_id: gateway.fetch(:invoice).id).count).to eq(1)
   end
 
+  it "charges a new purchase's first invoice only when the admin pays from the checkout" do
+    invoice = billing_aggregate.fetch(:invoice)
+    allow(Payments::Gateway).to receive(:charge_subscription).and_return(status: :failed, failure_code: "card_declined")
+    expect(invoice).to be_purchase_checkout
+    expect(described_class.call(invoice: invoice, trigger: :initial).status).to eq(:skipped)
+    expect(Payments::Gateway).not_to have_received(:charge_subscription)
+
+    expect(described_class.call(invoice: invoice, trigger: :recovery).status).to eq(:retry_scheduled)
+    expect(described_class.call(invoice: invoice, trigger: :retry, at: invoice.reload.next_attempt_at).status).to eq(:skipped)
+    expect(Payments::Gateway).to have_received(:charge_subscription).once
+  end
+
   it "persists the Stripe intent and exposes SCA without retrying" do
-    aggregate = billing_aggregate
+    aggregate = billing_aggregate(purpose: "renewal")
     invoice = aggregate.fetch(:invoice)
     allow(Payments::Gateway).to receive(:charge_subscription).and_return(status: :requires_action, psp_transaction_id: "pi_auth", client_secret: "secret_auth")
     expect(described_class.call(invoice: invoice).status).to eq(:requires_action)

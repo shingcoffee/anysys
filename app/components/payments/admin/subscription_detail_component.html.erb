@@ -1,0 +1,90 @@
+<div class="flex min-w-0 flex-col gap-6" data-subscription-status="<%= subscription.status %>">
+  <%= render ::Admin::Settings::SectionComponent.new(title: t("comp_payments.admin.subscriptions.detail.title")) do |section| %>
+    <% section.with_actions do %>
+      <%= link_to t("common.actions.back"), back_url, class: "btn btn-ghost btn-sm" %>
+      <% if cancellable? %>
+        <%= button_to t("comp_payments.admin.subscriptions.detail.cancel"), cancel_url, method: :post,
+              data: { turbo_confirm: t("comp_payments.member.subscriptions.cancel_confirm") },
+              class: "btn btn-danger btn-sm" %>
+      <% end %>
+    <% end %>
+
+    <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.headers.member") %></dt>
+        <dd class="mt-1 font-medium text-text-primary"><%= member_label %></dd>
+      </div>
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.headers.plan") %></dt>
+        <dd class="mt-1 font-medium text-text-primary"><%= subscription.plan_name %></dd>
+      </div>
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.headers.provider") %></dt>
+        <dd class="mt-1 text-text-primary"><%= provider_label %></dd>
+      </div>
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.headers.amount") %></dt>
+        <dd class="mt-1 font-medium tabular-nums text-text-primary"><%= formatted_amount %></dd>
+      </div>
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.headers.cycle") %></dt>
+        <dd class="mt-1 text-text-primary"><%= cycle_label %></dd>
+      </div>
+      <div>
+        <dt class="text-caption"><%= t("common.labels.status") %></dt>
+        <dd class="mt-1">
+          <%= render BadgeComponent.new(variant: status_variant, size: :sm) do %><%= status_label %><% end %>
+        </dd>
+      </div>
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.detail.signed_at") %></dt>
+        <dd class="mt-1 tabular-nums text-text-primary"><%= datetime_label(subscription.signed_at) %></dd>
+      </div>
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.detail.next_charge") %></dt>
+        <dd class="mt-1 tabular-nums text-text-primary"><%= date_label(subscription.next_charge_at) %></dd>
+      </div>
+      <% if agreement_id.present? %>
+        <div>
+          <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.detail.agreement") %></dt>
+          <dd class="mt-1 break-all font-mono text-body-sm text-text-primary"><%= agreement_id %></dd>
+        </div>
+      <% end %>
+      <div>
+        <dt class="text-caption"><%= t("comp_payments.admin.subscriptions.detail.payment_method") %></dt>
+        <dd class="mt-1 text-text-primary"><%= payment_method_label %></dd>
+      </div>
+    </dl>
+  <% end %>
+
+  <%= render ::Admin::Settings::SectionComponent.new(title: t("comp_payments.admin.subscriptions.detail.recent_payments")) do %>
+    <% if payments.empty? %>
+      <p class="text-body-sm text-text-secondary"><%= t("comp_payments.admin.subscriptions.detail.no_payments") %></p>
+    <% else %>
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-border-subtle" aria-label="<%= t("comp_payments.admin.subscriptions.detail.payments_aria") %>">
+          <thead class="table-header">
+            <tr>
+              <th class="px-4 py-3 text-left"><%= t("comp_payments.admin.subscriptions.detail.out_trade_no") %></th>
+              <th class="px-4 py-3 text-right"><%= t("comp_payments.admin.subscriptions.headers.amount") %></th>
+              <th class="px-4 py-3 text-left"><%= t("common.labels.status") %></th>
+              <th class="px-4 py-3 text-left"><%= t("comp_payments.admin.subscriptions.detail.created_at") %></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-subtle">
+            <% payments.each do |payment| %>
+              <tr class="table-row">
+                <td class="px-4 py-3 text-body tabular-nums text-text-secondary"><%= payment.out_trade_no %></td>
+                <td class="px-4 py-3 text-right text-body tabular-nums text-text-primary"><%= formatted_payment_amount(payment) %></td>
+                <td class="px-4 py-3">
+                  <%= render BadgeComponent.new(variant: payment_status_variant(payment.status), size: :sm) do %><%= payment_status_label(payment.status) %><% end %>
+                </td>
+                <td class="px-4 py-3 text-body tabular-nums text-text-secondary"><%= datetime_label(payment.created_at) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% end %>
+  <% end %>
+</div>

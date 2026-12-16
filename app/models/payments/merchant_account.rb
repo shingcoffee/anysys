@@ -20,6 +20,7 @@ module Payments
 
     MODES    = %w[sandbox production].freeze
     STATUSES = %w[active disabled].freeze
+    PLACEHOLDER_PREFIX = "unset-"
 
     validates :provider,    presence: true,
                             inclusion: { in: ->(_) { Payments::Gateways.keys.map(&:to_s) } }
@@ -36,18 +37,38 @@ module Payments
 
     scope :active, -> { where(status: "active") }
 
+    # The unique stand-in merchant_id the provisioner seeds until the customer
+    # enters the real one.
+    def self.placeholder_merchant_id(provider:, mode:, customer_id:)
+      "#{PLACEHOLDER_PREFIX}#{provider}-#{mode}-#{customer_id}"
+    end
+
     def enabled? = status == "active"
 
+    def placeholder_merchant_id?
+      merchant_id == self.class.placeholder_merchant_id(provider: provider, mode: mode, customer_id: customer_id)
+    end
+
     # A gateway is "configured" when it is enabled, has a real (non-placeholder)
-    # merchant_id, and every credential field declared by its gateway class has a
-    # stored value. Used to decide default-gateway / checkout eligibility.
+    # merchant_id, and every non-optional credential field declared by its gateway
+    # class has a stored value. Used to decide default-gateway / checkout eligibility.
     def configured?
       return false unless enabled?
-      return false if merchant_id.blank? || merchant_id.to_s.start_with?("unset-")
+      return false if merchant_id.blank? || merchant_id.to_s.start_with?(PLACEHOLDER_PREFIX)
 
-      gateway_class.credential_fields.all? { |f| credential(f[:name]).present? }
-    rescue ArgumentError
-      false
+      gateway = Payments::Gateways.find(provider)
+      return false unless gateway
+
+      gateway.credential_fields.reject { |f| f[:optional] }.all? { |f| credential(f[:name]).present? }
+    end
+
+    # Display-only: a real merchant_id and every declared credential (optional
+    # ones included) are stored, whether or not the account is enabled.
+    def credentials_saved?
+      gateway = Payments::Gateways.find(provider)
+      return false unless gateway && merchant_id.present? && !placeholder_merchant_id?
+
+      gateway.credential_fields.all? { |field| credential(field[:name]).present? }
     end
 
     def gateway_class
@@ -60,7 +81,7 @@ module Payments
     # supported currency.
     def default_currency
       credential(:default_currency).presence ||
-        (gateway_class.supported_currencies.first rescue "cny")
+        (Payments::Gateways.find(provider)&.supported_currencies || ["cny"]).first
     end
 
     # Read a vendor-specific credential out of the encrypted JSON blob.

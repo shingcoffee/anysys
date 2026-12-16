@@ -69,6 +69,23 @@ RSpec.describe Payments::Payment, type: :model do
     second.mark_succeeded!(psp_id: "Y", at: Time.zone.now, notify: {})
   end
 
+  describe "#public_prepay_payload" do
+    it "drops the internal attempt context" do
+      p = described_class.new(prepay_payload: { "code_url" => "weixin://x", described_class::ATTEMPT_CONTEXT_KEY => { "token" => "t" } })
+      expect(p.public_prepay_payload).to eq("code_url" => "weixin://x")
+    end
+
+    it "returns a non-hash payload unchanged" do
+      expect(described_class.new(prepay_payload: []).public_prepay_payload).to eq([])
+    end
+  end
+
+  it "#retryable_failure? is true only for failure reasons carrying the retryable prefix" do
+    expect(described_class.new(failure_reason: "#{described_class::RETRYABLE_FAILURE_PREFIX}order_closed")).to be_retryable_failure
+    expect(described_class.new(failure_reason: "card_declined")).not_to be_retryable_failure
+    expect(described_class.new(failure_reason: nil)).not_to be_retryable_failure
+  end
+
   describe "concurrency locking" do
     let(:payment) { create_payment(out_trade_no: "lock1") }
 

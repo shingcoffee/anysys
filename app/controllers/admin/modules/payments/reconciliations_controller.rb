@@ -4,7 +4,6 @@ module Admin
   module Modules
     module Payments
     class ReconciliationsController < BaseController
-      dashboard_menu_item :payments
       def index
         @bills = ::Payments::ReconciliationBill.for_current_customer.order(bill_date: :desc).limit(60)
       end

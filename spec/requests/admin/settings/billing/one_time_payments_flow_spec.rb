@@ -25,15 +25,6 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
           supported_currencies: currency.to_s.upcase == "CNY" ? %w[CNY] : %w[USD CNY] }
       end
     end
-    allow(Billing::OneTimeProviders).to receive(:options) do |currency:|
-      %w[stripe paypal alipay wechat_pay].map do |key|
-        compatible = keys.include?(key)
-        { key: key, label_key: "comp_payments.gateways.#{key}.name",
-          supported_currencies: compatible && currency.to_s.upcase == "CNY" ? %w[CNY] : %w[USD CNY],
-          enabled: compatible, currency_compatible: compatible,
-          reason_key: compatible ? nil : "settings_billing.payment_methods.currency_incompatible" }
-      end
-    end
   end
 
   def stub_charge(payload:, psp_id: "pi_one_time")
@@ -68,7 +59,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
   end
 
   describe "subscription plan → one-time checkout → capture" do
-    it "shows the CTA without mutating a draft, then finalizes and settles through confirm" do
+    it "links to the checkout without mutating a draft, then finalizes and settles through confirm" do
       allow(Billing::Onboarding).to receive(:call)
       Billing::Settings.current.update!(collection_mode: "manual", grace_period_days: 14)
       create(:billing_plan, :default_plan)
@@ -98,10 +89,9 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
       }.not_to change { draft.reload.status }
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include(I18n.t("settings_billing.one_time_payment.cta"))
-      expect(response.body).to include("dialog")
-      expect(response.body).to include('name="one_time_payment[provider]"')
-      expect(response.body).to include('value="stripe"')
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("a[data-resume-checkout]")["href"]).to eq(admin_settings_billing_checkout_path(tenant.id, draft))
+      expect(document.at_css("#one-time-payment-dialog")).to be_nil
       expect_no_merchant_secrets(response.body, [stripe])
 
       stub_request(:post, "https://api.stripe.com/v1/payment_intents")
@@ -126,7 +116,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
            }
       expect(response).to have_http_status(:see_other)
       expect(draft.reload).to be_open
-      expect(response).to redirect_to(admin_settings_billing_invoice_one_time_payment_path(tenant.id, draft))
+      expect(response).to redirect_to(admin_settings_billing_checkout_path(tenant.id, draft))
 
       follow_redirect!
       expect(response).to have_http_status(:ok)
@@ -136,6 +126,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
       expect(response.body).not_to include("sk_live_merchant_never_leak_abc")
       expect(response.body).not_to include("whsec_never_leak")
       expect(response.headers["Cache-Control"]).to include("no-store")
+      expect(response.headers["Referrer-Policy"]).to eq("same-origin")
 
       order = platform_order(draft)
       expect(order.amount).to eq(BigDecimal(draft.total_cents.to_s) / 100)
@@ -156,18 +147,20 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
                   latest_charge: { id: "ch_ot_flow", created: Time.current.to_i },
                   metadata: { "out_trade_no" => payment.out_trade_no } }.to_json)
 
-      post confirm_admin_settings_billing_invoice_one_time_payment_path(tenant.id, draft),
+      post confirm_admin_settings_billing_checkout_path(tenant.id, draft),
            params: { redirect_status: "succeeded", payment_intent: "pi_forged" }
       expect(response).to have_http_status(:see_other)
-      expect(response).to redirect_to(admin_settings_billing_invoice_path(tenant.id, draft))
+      expect(response).to redirect_to(admin_settings_billing_checkout_path(tenant.id, draft))
       expect(draft.reload).to be_paid
       expect(subscription.reload.status).to eq("active")
+      follow_redirect!
+      expect(response.body).to include('data-checkout-stage="done"')
     end
   end
 
   describe "pending invoice, manual mode, and exhausted recovery" do
     it "lets a tenant admin pay a manual open invoice through create + status" do
-      aggregate = billing_aggregate(mode: "manual")
+      aggregate = billing_aggregate(mode: "manual", purpose: "renewal")
       invoice = aggregate.fetch(:invoice)
       tenant = aggregate.fetch(:tenant)
       sign_in aggregate.fetch(:actor)
@@ -196,7 +189,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
     end
 
     it "lets a tenant admin pay an exhausted uncollectible invoice through create + confirm" do
-      aggregate = billing_aggregate
+      aggregate = billing_aggregate(purpose: "renewal")
       invoice = aggregate.fetch(:invoice)
       invoice.update!(status: "uncollectible", collection_state: "exhausted", attempt_count: 4)
       tenant = aggregate.fetch(:tenant)
@@ -221,11 +214,34 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
       expect(invoice.reload).to be_paid
       expect(invoice.attempt_count).to eq(4)
     end
+
+    it "reminds the admin to pay, then flags a charge the provider never confirmed" do
+      aggregate = billing_aggregate(mode: "manual", purpose: "renewal")
+      invoice = aggregate.fetch(:invoice)
+      tenant = aggregate.fetch(:tenant)
+      sign_in aggregate.fetch(:actor)
+      offer_providers("stripe", "paypal")
+      enable_provider(aggregate, "paypal")
+
+      get admin_settings_billing_invoice_one_time_payment_path(tenant.id, invoice)
+      expect(response.body).to include('data-payment-reminder="due"')
+      expect(response.body).to include("Complete your payment to renew your plan")
+      expect(response.body).to include("After that, this invoice can no longer be paid online.")
+
+      allow(Payments::Gateway).to receive(:charge).and_raise(Payments::Errors::TransportError, "timeout")
+      post admin_settings_billing_invoice_one_time_payment_path(tenant.id, invoice),
+           params: { one_time_payment: { provider: "paypal" } }
+      expect(response).to redirect_to(admin_settings_billing_invoice_one_time_payment_path(tenant.id, invoice))
+      follow_redirect!
+      expect(response.body).to include('data-payment-reminder="awaiting_confirmation"')
+      expect(response.body).to include("Your PayPal payment is awaiting confirmation")
+      expect(response.body).to include(%(action="#{confirm_admin_settings_billing_invoice_one_time_payment_path(tenant.id, invoice)}"))
+    end
   end
 
   describe "recurring mandate coexistence" do
     it "does not replace the default recurring method, and the next cycle still auto-charges it" do
-      aggregate = billing_aggregate(currency: "CNY")
+      aggregate = billing_aggregate(currency: "CNY", purpose: "renewal")
       invoice = aggregate.fetch(:invoice)
       method = aggregate.fetch(:method)
       method_snapshot = method.attributes
@@ -312,7 +328,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
 
   describe "provider switching and tampering" do
     it "queries then closes an uncaptured WeChat trade before opening Alipay QR" do
-      aggregate = billing_aggregate(currency: "CNY")
+      aggregate = billing_aggregate(currency: "CNY", purpose: "renewal")
       invoice = aggregate.fetch(:invoice)
       tenant = aggregate.fetch(:tenant)
       sign_in aggregate.fetch(:actor)
@@ -363,7 +379,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
       payment = invoice.collection_attempts.sole.payment
       capture_payment!(payment)
 
-      expect(Payments::Gateway).to receive(:charge).never
+      expect(Payments::Gateway).not_to receive(:charge)
       post admin_settings_billing_invoice_one_time_payment_path(tenant.id, invoice),
            params: { one_time_payment: { provider: "paypal" } }
       expect(response).to have_http_status(:see_other)
@@ -405,7 +421,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
     end
 
     it "never settles from GET show with a forged redirect_status" do
-      aggregate = billing_aggregate
+      aggregate = billing_aggregate(purpose: "renewal")
       invoice = aggregate.fetch(:invoice)
       tenant = aggregate.fetch(:tenant)
       sign_in aggregate.fetch(:actor)
@@ -483,7 +499,7 @@ RSpec.describe "admin/settings/billing one-time payment flow", type: :request do
     end
 
     it "renders zh-CN checkout and billing CTA without missing translations" do
-      aggregate = billing_aggregate
+      aggregate = billing_aggregate(purpose: "renewal")
       invoice = aggregate.fetch(:invoice)
       tenant = aggregate.fetch(:tenant)
       sign_in aggregate.fetch(:actor)

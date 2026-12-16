@@ -3,7 +3,15 @@
 module Payments
   module Activities
     class CancelSubscription
-      def self.call(customer:, subscription:, detach_orphaned_token: true)
+      def self.call(...) = new(...).call
+
+      def initialize(customer:, subscription:, detach_orphaned_token: true)
+        @customer = customer
+        @subscription = subscription
+        @detach_orphaned_token = detach_orphaned_token
+      end
+
+      def call
         if subscription.billing_owned?
           raise Payments::Errors::Error, "billing mandates are cancelled from Billing"
         end
@@ -16,20 +24,19 @@ module Payments
         # This prevents stranded tokens when a user cancels their last card plan.
         # Member self-service passes detach_orphaned_token: false so cancelling
         # one plan does not yank a vaulted card still needed for later checkouts.
-        if detach_orphaned_token && subscription.card_recurring? && subscription.payment_method.present?
-          self.detach_orphaned_token(customer: customer, payment_method: subscription.payment_method)
+        if @detach_orphaned_token && subscription.card_recurring? && subscription.payment_method.present?
+          detach_orphaned_token(subscription.payment_method)
         end
 
         subscription
       end
 
-      def self.detach_orphaned_token(customer:, payment_method:)
-        still_in_use = Payments::Subscription
-                         .unscoped_by_tenant
-                         .where(payment_method_id: payment_method.id,
-                                status: %w[pending_sign active paused])
-                         .exists?
-        return if still_in_use
+      private
+
+      attr_reader :customer, :subscription
+
+      def detach_orphaned_token(payment_method)
+        return if Payments::Subscription.unscoped_by_tenant.live.where(payment_method_id: payment_method.id).exists?
 
         Payments::Gateway.detach_token(customer: customer, payment_method: payment_method)
         payment_method.mark_removed!

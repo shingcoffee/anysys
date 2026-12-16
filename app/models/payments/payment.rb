@@ -12,8 +12,12 @@ module Payments
 
     FLOWS             = %w[qr h5 jsapi card].freeze
     STATUSES          = %w[created pending succeeded failed closed].freeze
+    OPEN_STATUSES     = %w[created pending].freeze
     TERMINAL_STATUSES = %w[succeeded failed closed].freeze
     ATTEMPT_CONTEXT_KEY = "_attempt"
+    # Prefixes failure_reason when the PSP closed an attempt the period may
+    # retry under a new trade number (see ChargeDueSubscriptions).
+    RETRYABLE_FAILURE_PREFIX = "retryable:"
 
     # Invariant: once a payment reaches a terminal status it never regresses to
     # a non-terminal one (mark_pending!/mark_failed!/mark_closed! all no-op in
@@ -67,6 +71,13 @@ module Payments
     def attempt_context
       prepay_payload.is_a?(Hash) ? prepay_payload.fetch(ATTEMPT_CONTEXT_KEY, {}) : {}
     end
+
+    # What the payer's browser may see: the PSP payload without the attempt context.
+    def public_prepay_payload
+      prepay_payload.is_a?(Hash) ? prepay_payload.except(ATTEMPT_CONTEXT_KEY) : prepay_payload
+    end
+
+    def retryable_failure? = failure_reason.to_s.start_with?(RETRYABLE_FAILURE_PREFIX)
 
     # Invoice collection is stored on the platform customer so the PSP merchant
     # account can charge it. The Payments module must not list or refund those

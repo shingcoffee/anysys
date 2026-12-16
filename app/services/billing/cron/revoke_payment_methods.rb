@@ -20,9 +20,11 @@ module Billing
             end
             # Pending setup must be queried: a late successful authorization
             # needs a real token/agreement id before remote cleanup can finish.
-            if method.provider == "stripe" ? !method.payments_subscription.payment_method&.confirmed? : method.payments_subscription.psp_agreement_id.blank?
+            adapter = Providers.adapter_class(method.provider)
+            incomplete = adapter&.kind == :token ? !method.payments_subscription.payment_method&.confirmed? : method.payments_subscription.psp_agreement_id.blank?
+            if incomplete
               confirmation = PaymentAuthorization.confirm!(payment_method: method)
-              next if confirmation.status == :pending && method.provider == "alipay"
+              next if confirmation.status == :pending && adapter&.kind == :agreement
               method.reload
             end
             next if Providers.for(method).revoke == :pending

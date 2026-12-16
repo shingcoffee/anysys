@@ -54,6 +54,10 @@ module Billing
 
     def effective_collection_mode = collection_override_mode.presence || terms_snapshot.fetch("collection_mode")
     def collection_deadline = Billing::PlanChangePolicy.request_deadline(self)
+    # The cycle a renewal agreement signed while paying this invoice covers.
+    def renewal_interval = terms_snapshot&.fetch("interval", nil).presence || subscription&.interval || "monthly"
+    # A new purchase's first invoice is paid only through the admin's checkout, never in the background.
+    def purchase_checkout? = purpose == "initial" && !paid? && subscription&.status == "pending"
 
     # Convenience predicates
     def draft?          = status == "draft"

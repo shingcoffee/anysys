@@ -10,6 +10,7 @@ RSpec.describe Billing::Admin::OneTimePaymentComponent, type: :component do
       to_param: "11",
       number: "INV-12345678-00011",
       status: "open",
+      purpose: "initial",
       currency: "USD",
       total_cents: 4950,
       period_start: Time.zone.local(2026, 6, 1),
@@ -134,13 +135,6 @@ RSpec.describe Billing::Admin::OneTimePaymentComponent, type: :component do
     expect(page.native.to_html).not_to include("api.qrserver.com")
   end
 
-  it "renders a scalable QR svg so it fills its fixed-size box" do
-    svg = described_class.new(invoice: invoice, customer_id: 12345678, providers: providers,
-                              payment_action: { kind: :qr, provider: "alipay", code_url: "https://qr.alipay.com/abc" }).qr_svg
-    expect(svg).to match(/<svg[^>]*\sviewBox="0 0 \d+ \d+"/)
-    expect(svg).not_to match(/<svg[^>]*\swidth="/)
-  end
-
   it "mounts an H5 redirect with a tap-to-continue fallback" do
     render_checkout(payment_action: { kind: :h5, provider: "alipay", url: "https://m.alipay.com/pay" })
     expect(page).to have_css('[data-controller="payments--h5-redirect"][data-payments--h5-redirect-url-value="https://m.alipay.com/pay"]')
@@ -150,7 +144,7 @@ RSpec.describe Billing::Admin::OneTimePaymentComponent, type: :component do
 
   it "mounts JSAPI completion with provider params" do
     render_checkout(payment_action: {
-      kind: :jsapi, provider: "wechat_pay", params: { trade_no: "wx-9" }
+      kind: :jsapi, provider: "wechat_pay", jsapi_params: { trade_no: "wx-9" }
     })
     expect(page).to have_css('[data-controller="payments--jsapi-invoker"]')
     expect(page).to have_css('[data-payments--jsapi-invoker-provider-value="wechat_pay"]')
@@ -172,6 +166,90 @@ RSpec.describe Billing::Admin::OneTimePaymentComponent, type: :component do
     expect(page).to have_css(".border-border-strong.ring-border-strong", text: "Credit / Debit Card (Stripe)")
     expect(page).to have_css('input[name="one_time_payment[provider]"][value="paypal"]', visible: :all)
     expect(page).to have_text("Complete payment with your selected provider")
+  end
+
+  describe "payment reminder" do
+    let(:deadline) { Time.zone.local(2026, 6, 29) }
+
+    it "asks for payment with the amount and the last day to pay online" do
+      render_checkout(payable: true, deadline: deadline)
+      within("[data-payment-reminder='due'][role='status']") do
+        expect(page).to have_css("h2", text: "Complete your payment to activate your plan")
+        expect(page).to have_text("$49.50 USD is due on this invoice. Choose a payment option below to pay securely.")
+        expect(page).to have_text("Pay by June 29, 2026. After that, this invoice can no longer be paid online.")
+        expect(page).not_to have_button("Verify payment status")
+      end
+    end
+
+    it "names what the payment unlocks for renewal and plan-change invoices" do
+      allow(invoice).to receive(:purpose).and_return("renewal")
+      render_checkout(payable: true)
+      expect(page).to have_css("h2", text: "Complete your payment to renew your plan")
+      expect(page).not_to have_text("After that, this invoice can no longer be paid online.")
+
+      allow(invoice).to receive(:purpose).and_return("proration")
+      render_checkout(payable: true)
+      expect(page).to have_css("h2", text: "Complete your payment to apply your plan change")
+    end
+
+    it "tells the admin to finish the checkout that is open" do
+      render_checkout(payable: true, deadline: deadline, payment_action: {
+        kind: :paypal_buttons, provider: "paypal", client_id: "client_abc", paypal_order_id: "ORDER-1"
+      })
+      within("[data-payment-reminder='in_progress']") do
+        expect(page).to have_css("h2", text: "Finish your payment with PayPal")
+        expect(page).to have_text("Your $49.50 USD payment isn't complete until PayPal confirms it.")
+      end
+    end
+
+    it "warns against paying twice while an earlier attempt awaits confirmation" do
+      render_checkout(payable: true, pending_provider: "paypal")
+      within("[data-payment-reminder='awaiting_confirmation']") do
+        expect(page).to have_css("h2", text: "Your PayPal payment is awaiting confirmation")
+        expect(page).to have_text("Verify its status before paying again so you aren't charged twice.")
+        expect(page).to have_css("form[action='#{urls[:confirm_url]}'][method='post']")
+        expect(page).to have_button("Verify payment status")
+      end
+    end
+
+    it "stays hidden when the invoice cannot be paid here" do
+      render_checkout(deadline: deadline)
+      expect(page).not_to have_css("[data-payment-reminder]")
+    end
+
+    it "localizes every reminder state in zh-CN" do
+      I18n.with_locale(:"zh-CN") do
+        render_checkout(payable: true, deadline: deadline)
+        expect(page).to have_css("h2", text: "完成付款即可开通套餐")
+        expect(page).to have_text("逾期后将无法在线支付此账单")
+        render_checkout(payable: true, payment_action: { kind: :stripe_card, provider: "stripe", publishable_key: "pk", client_secret: "pi" })
+        expect(page).to have_css("[data-payment-reminder='in_progress']")
+        render_checkout(payable: true, pending_provider: "paypal")
+        expect(page).to have_text("再次付款前请先核实付款状态")
+        expect(page).not_to have_css(".translation_missing")
+      end
+    end
+  end
+
+  describe "renewal authorization" do
+    it "renders the authorize_renewal checkbox only for providers in renewal_providers" do
+      render_checkout(
+        providers: [{ key: "wechat_pay" }, { key: "stripe" }],
+        renewal_providers: ["wechat_pay"]
+      )
+      expect(page).to have_css('input[name="one_time_payment[authorize_renewal]"][value="1"]', visible: :all)
+      expect(page).to have_text("Also enable automatic renewal with WeChat Pay (China)")
+      expect(page).to have_text("The first payment signs the auto-debit contract")
+      wechat_form = page.find('input[name="one_time_payment[provider]"][value="wechat_pay"]', visible: :all).ancestor("form")
+      expect(wechat_form).to have_css('input[name="one_time_payment[authorize_renewal]"]', visible: :all)
+      stripe_form = page.find('input[name="one_time_payment[provider]"][value="stripe"]', visible: :all).ancestor("form")
+      expect(stripe_form).not_to have_css('input[name="one_time_payment[authorize_renewal]"]', visible: :all)
+    end
+
+    it "hides the checkbox when renewal_providers is empty" do
+      render_checkout(providers: [{ key: "wechat_pay" }])
+      expect(page).not_to have_css('input[name="one_time_payment[authorize_renewal]"]', visible: :all)
+    end
   end
 
   it "renders an error alert above the checkout" do

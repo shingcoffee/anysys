@@ -34,6 +34,21 @@ module Billing
         I18n.t("comp_billing.money", amount: Billing::CurrencyResolver.format(cents, currency), currency: currency)
       end
 
+      # Stimulus mount attributes for a payments widget, with its translated messages.
+      def stimulus_data(controller, **values) = ::Payments::WidgetData.for(controller, **values)
+
+      # Billing's card form also confirms SetupIntents through a server URL.
+      def stripe_card_data(**values)
+        stimulus_data("payments--stripe-card", missing_confirmation_url: I18n.t("comp_billing.stripe.missing_confirmation_url"), **values)
+      end
+
+      def provider_label(key, provider_options = [])
+        descriptor = provider_options.find { |option| fact(option, :key).to_s == key.to_s }
+        default = I18n.t("settings_billing.payment_methods.providers.#{key}", default: key.to_s)
+        label_key = fact(descriptor, :label_key).presence
+        label_key ? I18n.t(label_key, default: default) : default
+      end
+
       def snapshot_name(subscription)
         fact(fact(subscription, :plan_snapshot), :name).presence || subscription.plan&.name || I18n.t("comp_billing.plan_comparison.plan_fallback")
       end

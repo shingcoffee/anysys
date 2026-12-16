@@ -38,9 +38,7 @@ module Payments
       end
 
       def gateway
-        @gateway ||= ::Payments::Gateways.for(account.provider)
-      rescue ArgumentError
-        nil
+        @gateway ||= ::Payments::Gateways.find(account.provider)
       end
 
       def form_url
@@ -78,14 +76,10 @@ module Payments
       end
 
       def merchant_id_value
-        placeholder = "unset-#{account.provider}-#{account.mode}-#{account.customer_id}"
-        account.merchant_id == placeholder ? nil : account.merchant_id
+        account.merchant_id unless account.placeholder_merchant_id?
       end
 
-      def credentials_present?
-        gateway.present? && merchant_id_value.present? &&
-          credential_fields.all? { |field| account.credential(field[:name]).present? }
-      end
+      def credentials_present? = account.credentials_saved?
 
       private
 

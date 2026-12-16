@@ -1,0 +1,20 @@
+<%= render Billing::Admin::CustomerBillingPageComponent.new(
+  customer_id: current_customer_id,
+  title: t("settings_billing.subscription.checkout.title", plan: @plan.name),
+  description: t("settings_billing.checkout.description"),
+  breadcrumbs: [
+    { label: t("settings_navigation.items.plan_subscription"), path: admin_settings_billing_subscription_path(current_customer_id) }
+  ]
+) do %>
+  <%= render Billing::Admin::CheckoutComponent.new(
+    customer_id:    current_customer_id,
+    quote:          @quote,
+    plan:           @plan,
+    options:        @options,
+    request_key:    @request_key,
+    coupon_code:    @coupon_code,
+    coupon_errors:  @form.errors[:coupon_code],
+    payment_error:  @payment_error,
+    replaces_trial: @replaces_trial
+  ) %>
+<% end %>

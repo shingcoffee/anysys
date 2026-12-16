@@ -116,6 +116,24 @@ RSpec.describe Payments::Activities::ChargeToken do
     end
   end
 
+  context "when the charge is pending with a gateway prepay payload" do
+    before do
+      allow(Payments::Gateway).to receive(:charge_token).and_return(
+        status: :pending, psp_transaction_id: "ORDER-PENDING",
+        prepay_payload: { "paypal_order_id" => "ORDER-PENDING" }, raw: { "id" => "ORDER-PENDING" }
+      )
+    end
+
+    it "persists the order id then raises PaymentRequiresAction" do
+      expect { charge_token }.to raise_error(Payments::Errors::PaymentRequiresAction)
+
+      payment = Payments::Payment.unscoped_by_tenant.where(customer_id: customer.id).last
+      expect(payment.status).to eq("pending")
+      expect(payment.psp_transaction_id).to eq("ORDER-PENDING")
+      expect(payment.prepay_payload["paypal_order_id"]).to eq("ORDER-PENDING")
+    end
+  end
+
   context "when the charge requires interactive authentication (SCA)" do
     before do
       allow(Payments::Gateway).to receive(:charge_token).and_return(

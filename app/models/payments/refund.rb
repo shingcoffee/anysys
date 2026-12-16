@@ -10,8 +10,9 @@ module Payments
     normalizes_payment_amount :amount,
       currency: ->(refund) { refund.payment&.payment_order&.currency }
 
-    STATUSES          = %w[requested processing succeeded failed].freeze
-    TERMINAL_STATUSES = %w[succeeded failed].freeze
+    STATUSES           = %w[requested processing succeeded failed].freeze
+    IN_FLIGHT_STATUSES = %w[requested processing].freeze
+    TERMINAL_STATUSES  = %w[succeeded failed].freeze
 
     # Invariant: once a refund reaches a terminal status it never regresses to
     # a non-terminal one (mark_processing!/mark_failed! no-op in that case) — a

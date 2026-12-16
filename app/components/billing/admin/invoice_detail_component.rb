@@ -162,19 +162,8 @@ module Billing
       end
 
       def recovery_data
-        {
-          controller: "payments--stripe-card",
-          "payments--stripe-card-publishable-key-value" => fact(payment_action, :publishable_key),
-          "payments--stripe-card-client-secret-value" => fact(payment_action, :client_secret),
-          "payments--stripe-card-result-url-value" => result_path,
-          "payments--stripe-card-unavailable-text-value" => I18n.t("comp_payments.shared.stripe_unavailable"),
-          "payments--stripe-card-unexpected-error-value" => I18n.t("comp_payments.stripe.unexpected_error"),
-          "payments--stripe-card-setup-intent-failed-value" => I18n.t("comp_payments.stripe.setup_intent_failed"),
-          "payments--stripe-card-missing-client-secret-value" => I18n.t("comp_payments.stripe.missing_client_secret"),
-          "payments--stripe-card-missing-payment-method-value" => I18n.t("comp_payments.stripe.missing_payment_method"),
-          "payments--stripe-card-server-error-value" => I18n.t("comp_payments.stripe.server_error"),
-          "payments--stripe-card-processing-text-value" => I18n.t("comp_payments.stripe.processing")
-        }
+        stripe_card_data(publishable_key: fact(payment_action, :publishable_key),
+                         client_secret: fact(payment_action, :client_secret), result_url: result_path)
       end
     end
   end

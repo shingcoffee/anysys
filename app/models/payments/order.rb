@@ -48,9 +48,18 @@ module Payments
 
     def internal_collection? = billing_invoice? || subscription_id.present?
 
+    # A new shopper-initiated attempt may only start on an order that is
+    # neither settled nor past its expiry.
+    def assert_open_for_payment!
+      raise Payments::Errors::OrderSettled, "order #{external_ref} is already #{status}" if status.in?(SETTLED_STATUSES)
+      return unless expires_at.present? && expires_at <= Time.current
+
+      raise Payments::Errors::OrderExpired, "order #{external_ref} expired at #{expires_at}"
+    end
+
     # Idempotent + guarded transitions. A settled order (paid/…refund) is never
     # regressed by a later attempt: mark_paid! is a no-op once already settled,
-    # and mark_failed!/mark_closed! refuse to overwrite a settled order.
+    # and mark_failed! refuses to overwrite a settled order.
     # mark_paid! returns true only when this call settled the order.
     def mark_paid!(at)
       return false if status.in?(SETTLED_STATUSES)
@@ -60,11 +69,6 @@ module Payments
     def mark_failed!
       return if status.in?(SETTLED_STATUSES) || status == "failed"
       update!(status: "failed")
-    end
-
-    def mark_closed!
-      return if status.in?(SETTLED_STATUSES) || status == "closed"
-      update!(status: "closed")
     end
   end
 end

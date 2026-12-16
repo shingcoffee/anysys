@@ -14,7 +14,7 @@ import { Controller } from "@hotwired/stimulus"
 //
 // Targets:
 //   toggle      — <input type="checkbox"> driving the toggle
-//   badge       — StatusBadgeComponent wrapper (optional; refreshed via Turbo if absent)
+//   badge       — status badge wrapper (optional; refreshed via Turbo if absent)
 //   statusLabel — <span> showing "Enabled" / "Disabled" text next to toggle
 export default class extends Controller {
   static values = {

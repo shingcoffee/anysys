@@ -1,0 +1,20 @@
+<%= render ::Member::PageHeaderComponent.new(
+      title: t("comp_payments.member.wallet.page_title", provider: provider_name),
+      eyebrow: { label: t("common.actions.back"), path: back_url }
+    ) %>
+
+<section data-member-card data-wallet-confirmation-status="<%= status %>"
+         class="<%= chrome.card_class %> flex flex-col gap-4" role="status">
+  <%= render AlertComponent.new(message: t(title_key, provider: provider_name), type: alert_type, auto_dismiss: false) %>
+  <p class="<%= chrome.body_copy_class %>"><%= t(body_key, provider: provider_name) %></p>
+  <% if payment_method&.display_label.present? %>
+    <p class="text-site-sm font-medium"><%= payment_method.display_label %></p>
+  <% end %>
+  <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <% if pending? %>
+      <%= button_to t("comp_payments.member.wallet.check_again"), confirm_url, method: :post,
+            class: chrome.primary_button_class %>
+    <% end %>
+    <%= link_to t("common.actions.back"), back_url, class: chrome.secondary_button_class %>
+  </div>
+</section>

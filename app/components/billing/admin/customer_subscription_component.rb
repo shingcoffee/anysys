@@ -101,13 +101,13 @@ module Billing
       def subscription_date
         date = if current_subscription.status.in?(%w[cancelled expired])
                  current_subscription.ended_at
-               elsif current_subscription.cancel_at_period_end?
+        elsif current_subscription.cancel_at_period_end?
                  current_subscription.current_period_end
-               elsif current_subscription.status == "trialing"
+        elsif current_subscription.status == "trialing"
                  current_subscription.trial_end
-               else
+        else
                  current_subscription.current_period_end
-               end
+        end
         billing_date(date)
       end
 
@@ -151,7 +151,7 @@ module Billing
       def trial_offer?(plan) = !subscription_live? && plan.trial_days.to_i.positive? && !plan.free_trial?
 
       # Customers without a paid subscription buy a plan through checkout
-      # (PurchasesController); paid subscribers change plans from the card instead.
+      # (CheckoutsController); paid subscribers change plans from the card instead.
       # Onboarding starts the free trial; it can never be bought again.
       def purchasable?(plan)
         (!subscription_live? || free_trial_subscription?) && catalog_currency? &&
@@ -185,10 +185,6 @@ module Billing
 
       def default_interval
         (subscription_live? && current_subscription&.interval).presence_in(%w[monthly yearly]) || "monthly"
-      end
-
-      def enrollment_open?(plan)
-        form_value(:plan_code).to_s == plan.code && (form_errors.any? || field_errors(:coupon_code).any?)
       end
 
       def enrollment_error_unmatched?
@@ -229,6 +225,8 @@ module Billing
         helpers.admin_settings_billing_subscription_one_time_payment_path(customer_id)
       end
 
+      def checkout_path = helpers.admin_settings_billing_checkout_path(customer_id, checkout_invoice)
+
       # One meter per enforced quota. Width is a bounded percentage so an
       # over-limit fallback (e.g. 12 / 10 on the free plan) still renders.
       def usage_meters
@@ -239,11 +237,11 @@ module Billing
           unlimited = limit == Billing::PlanLimit::UNLIMITED
           value = if access_locked?
                     used.nil? ? I18n.t("common.labels.em_dash") : number_with_delimiter(used)
-                  else
+          else
                     I18n.t("settings_billing.subscription.usage_value",
                            used: used.is_a?(Numeric) ? number_with_delimiter(used) : I18n.t("common.labels.em_dash"),
                            limit: unlimited ? I18n.t("comp_billing.plan_comparison.unlimited") : number_with_delimiter(limit))
-                  end
+          end
           { label: item.label, value: value, period: meter_period(item) }.merge(meter(used, limit, unlimited))
         end
       end
