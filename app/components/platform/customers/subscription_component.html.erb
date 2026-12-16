@@ -1,0 +1,37 @@
+<section class="card min-w-0 overflow-hidden" aria-labelledby="customer-subscription-title">
+  <div class="card-header">
+    <h2 id="customer-subscription-title" class="section-header"><%= t("maint_platform.customers.show.subscription.title") %></h2>
+    <p class="mt-1 text-body-sm"><%= t("maint_platform.customers.show.subscription.hint") %></p>
+  </div>
+  <% if subscription %>
+    <dl class="divide-y divide-border-subtle">
+      <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
+        <dt class="text-label shrink-0"><%= t("maint_platform.customers.show.subscription.plan") %></dt>
+        <dd class="min-w-0 break-words text-sm font-medium text-text-primary sm:text-right"><%= plan_name %></dd>
+      </div>
+      <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+        <dt class="text-label shrink-0"><%= t("common.labels.status") %></dt>
+        <dd><%= render BadgeComponent.new(variant: status_variant, size: :sm) do %><%= status_label %><% end %></dd>
+      </div>
+      <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
+        <dt class="text-label shrink-0"><%= t("maint_platform.customers.show.subscription.price") %></dt>
+        <dd class="min-w-0 text-sm tabular-nums text-text-primary sm:text-right"><%= price %></dd>
+      </div>
+      <% if trialing? %>
+        <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
+          <dt class="text-label shrink-0"><%= t("maint_platform.customers.show.subscription.trial_ends") %></dt>
+          <dd class="text-sm text-text-primary sm:text-right"><%= billing_date(subscription.trial_end) %></dd>
+        </div>
+      <% end %>
+      <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
+        <dt class="text-label shrink-0"><%= t("maint_platform.customers.show.subscription.period_ends") %></dt>
+        <dd class="text-sm text-text-primary sm:text-right"><%= billing_date(subscription.current_period_end) %></dd>
+      </div>
+    </dl>
+    <div class="border-t border-border-subtle px-4 py-3 sm:px-6">
+      <%= link_to t("maint_platform.customers.show.subscription.view"), subscription_path, class: "link text-sm" %>
+    </div>
+  <% else %>
+    <p class="p-4 text-body-sm text-text-muted sm:p-6"><%= t("maint_platform.customers.show.subscription.empty") %></p>
+  <% end %>
+</section>

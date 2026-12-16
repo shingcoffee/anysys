@@ -1,0 +1,50 @@
+<section class="card overflow-hidden" aria-labelledby="customer-signup-title">
+  <div class="card-header">
+    <h2 id="customer-signup-title" class="section-header"><%= t("maint_platform.customers.show.signup.title") %></h2>
+    <p class="mt-1 text-body-sm"><%= t("maint_platform.customers.show.signup.hint") %></p>
+  </div>
+  <% if founder %>
+    <div class="space-y-5 p-4 sm:p-6">
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-sm font-semibold text-accent-text" aria-hidden="true">
+          <%= initial_for(founder.email) %>
+        </span>
+        <div class="min-w-0">
+          <p class="text-label"><%= t("maint_platform.customers.show.signup.email") %></p>
+          <%= link_to founder.email, mail_href,
+                class: "mt-1 block break-all text-base font-medium text-text-primary underline-offset-2 hover:underline" %>
+        </div>
+      </div>
+      <dl class="grid grid-cols-1 gap-x-8 gap-y-5 border-t border-border-subtle pt-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div class="min-w-0">
+          <dt class="text-label"><%= t("maint_platform.customers.show.signup.name") %></dt>
+          <dd class="mt-1.5 break-words text-sm text-text-primary [overflow-wrap:anywhere]"><%= founder.full_name.presence || blank_value %></dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-label"><%= t("maint_platform.customers.show.signup.email_status") %></dt>
+          <dd class="mt-1.5">
+            <% if confirmed? %>
+              <%= render BadgeComponent.new(variant: :success, size: :sm) do %><%= t("maint_platform.customers.show.signup.confirmed") %><% end %>
+            <% else %>
+              <%= render BadgeComponent.new(variant: :warning, size: :sm) do %><%= t("maint_platform.customers.show.signup.unconfirmed") %><% end %>
+            <% end %>
+          </dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-label"><%= t("maint_platform.customers.show.signup.signed_up_at") %></dt>
+          <dd class="mt-1.5 text-sm text-text-primary"><%= formatted_time(founder.created_at) %></dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-label"><%= t("maint_platform.customers.show.signup.last_sign_in") %></dt>
+          <dd class="mt-1.5 text-sm text-text-primary"><%= relative_time(founder.last_sign_in_at) %></dd>
+        </div>
+        <div class="min-w-0">
+          <dt class="text-label"><%= t("maint_platform.customers.show.signup.sign_in_count") %></dt>
+          <dd class="mt-1.5 text-sm tabular-nums text-text-primary"><%= sign_in_count %></dd>
+        </div>
+      </dl>
+    </div>
+  <% else %>
+    <p class="p-4 text-body-sm text-text-muted sm:p-6"><%= t("maint_platform.customers.show.signup.empty") %></p>
+  <% end %>
+</section>
