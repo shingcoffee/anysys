@@ -477,6 +477,22 @@ RSpec.describe AdminTableComponent, type: :component do
       expect(page).to have_css("a.link", text: "Alpha")
       expect(page).to have_css(".text-text-muted", text: "Subject for Alpha")
     end
+
+    it "renders a subtitle under a linked column that is not first in the desktop table" do
+      cols = [
+        { key: :id, label: "ID", link: true },
+        { key: :name, label: "Name", link: true, subtitle: ->(r) { "Alias of #{r.name}" } }
+      ]
+      rows_with = [OpenStruct.new(id: 7, name: "Alpha")]
+      rendered = render_inline(described_class.new(
+        rows: rows_with, columns: cols, pagination: pagination, params: {},
+        row_path: ->(r) { "/rows/#{r.id}" }
+      ))
+      name_cell = rendered.css("table tbody td")[1]
+      expect(name_cell.at_css("a.link[href='/rows/7']").text.strip).to eq("Alpha")
+      expect(name_cell.at_css("p.text-text-muted").text).to eq("Alias of Alpha")
+      expect(rendered.css("table tbody td")[0].at_css("a.link[href='/rows/7']").text.strip).to eq("7")
+    end
   end
 
   describe "leading icon" do

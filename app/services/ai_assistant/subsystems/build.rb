@@ -160,7 +160,10 @@ module AiAssistant
       def assemble(journey)
         result = AssembleJourney.call(customer: customer, domain: domain, flows: flows, brief: brief, journey: journey,
                                       entities: @results["entities"], built: journeys)
-        return { "name" => journey["name"], "errors" => result.errors } unless result.ok
+        unless result.ok
+          errors = owner_view? ? result.errors : [I18n.t("ai_assistant.subsystems.build.processing_unwritten")]
+          return { "name" => journey["name"], "errors" => errors }
+        end
 
         { "id" => result.journey.id, "name" => result.journey.name, "pages" => result.pages, "first_action_key" => result.first_action_key }
       end
@@ -241,8 +244,8 @@ module AiAssistant
           AiAssistant::ProviderSettings.active_for(:generation).present?
       end
 
-      # The detailed binding reasons name flowcharts and their steps, which
-      # only the platform owner sees.
+      # The detailed binding, assembly and launch errors name flowcharts,
+      # pages and journeys, which only the platform owner sees.
       def owner_view? = FlowchartVisibility.allowed?(@build.user)
 
       # The questions the need asks the admin now, if any.
@@ -313,7 +316,10 @@ module AiAssistant
         return { "status" => "draft", "blockers" => blockers } if blockers.any?
 
         result = customer.with_lock { Journeys::Activities::Launch.call(journey: journey) }
-        result.ok ? { "status" => "launched" } : { "status" => "draft", "blockers" => Array(result.errors) }
+        return { "status" => "launched" } if result.ok
+
+        blockers = owner_view? ? Array(result.errors) : [I18n.t("ai_assistant.subsystems.build.draft_needs_support")]
+        { "status" => "draft", "blockers" => blockers }
       end
 
       def launch_blockers(key)

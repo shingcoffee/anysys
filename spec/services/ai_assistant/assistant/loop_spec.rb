@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe AiAssistant::Assistant::Loop do
   let(:customer) { create(:customer) }
-  let(:conversation) { create(:ai_assistant_conversation, customer: customer) }
+  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: find_or_create_platform_owner) }
 
   it "passes a non-tool document through unchanged" do
     text = { intent: "chat", reply: "Hi", entities: [] }.to_json
@@ -58,7 +58,7 @@ end
 
 RSpec.describe AiAssistant::Assistant::Tools::Session do
   let(:customer) { create(:customer) }
-  let(:runner) { described_class.new(customer: customer) }
+  let(:runner) { described_class.new(customer: customer, viewer: find_or_create_platform_owner) }
 
   it "returns this tenant's catalog only" do
     create(:entity, customer: customer, name: "Mine")
@@ -83,5 +83,9 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
       "create_domain", "create_entity", "update_entity", "get_entity"
     )
     expect(tools.first.execute["ok"]).to eq(true)
+  end
+
+  it "builds no builder tools without a viewer" do
+    expect(described_class.new(customer: customer).native_tools.map(&:name)).to eq(["start_subsystem_build"])
   end
 end

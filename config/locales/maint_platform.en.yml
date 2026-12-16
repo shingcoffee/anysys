@@ -478,6 +478,9 @@ en:
         empty_title: No customers yet
         empty_description: Start by adding your first customer.
         empty_action: Add First Customer
+        signup_email: Sign-up email
+        search_placeholder_with_email: Search name, ID, domain, or email
+        plan_with_status: "%{plan} · %{status}"
       edit:
         title: Edit %{name}
         untitled: this organization
@@ -500,6 +503,53 @@ en:
         account_hint: Identifiers and the plan recorded for this tenant.
         not_set: Not set
         unknown: Unknown
+        signed_up_with: Signed up with %{email}
+        never: Never
+        stats:
+          label: Usage summary
+          records: Records
+          last_active: Last active
+          users_breakdown: "%{admins} · %{members}"
+          admins:
+            one: "%{count} admin"
+            other: "%{count} admins"
+          members:
+            one: "%{count} member"
+            other: "%{count} members"
+        signup:
+          title: Sign-up
+          hint: The account that created this organization.
+          email: Sign-up email
+          name: Name
+          email_status: Email status
+          confirmed: Confirmed
+          unconfirmed: Unconfirmed
+          signed_up_at: Signed up
+          last_sign_in: Last sign-in
+          sign_in_count: Sign-ins
+          empty: No user account has been created for this organization yet.
+        team:
+          title: Administrators
+          hint: People who can manage this organization.
+          never_signed_in: Never signed in
+          more:
+            one: "+%{count} more administrator"
+            other: "+%{count} more administrators"
+          empty: This organization has no administrators.
+        subscription:
+          title: Subscription
+          hint: Platform billing for this organization.
+          plan: Plan
+          price: Price
+          price_value: "%{amount} · %{interval}"
+          trial_ends: Trial ends
+          period_ends: Current period ends
+          view: View subscription
+          empty: No subscription yet.
+        modules:
+          title: Enabled modules
+          hint: Modules switched on for this organization.
+          empty: No modules are enabled.
       trash:
         title: Trash
         description: Deleted customers can be restored from here

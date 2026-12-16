@@ -4,7 +4,10 @@ require "rails_helper"
 
 RSpec.describe AiAssistant::Assistant::Prompt::Composer do
   let_it_be(:customer) { create(:customer) }
-  let(:conversation) { create(:ai_assistant_conversation, customer: customer) }
+  # The entity outline is the platform owner's builder chat; a customer admin
+  # gets the customer outline (see "a customer admin's chat" below).
+  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: find_or_create_platform_owner) }
+  let(:tenant_admin) { create(:user, :admin, customer: customer) }
 
   def context(mode: :entity)
     AiAssistant::Assistant::Prompt::Context.new(conversation: conversation.reload, mode: mode)
@@ -15,18 +18,18 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
   end
 
   # EntityFocus, PendingProposal and Mentions drop themselves when they have
-  # nothing to show; the five website sections drop out while the Website
-  # module is off, and the flowchart hand-off is for the platform owner only.
+  # nothing to show, and the five website sections drop out while the Website
+  # module is off.
   it "renders every section of the declared outline" do
-    expect(described_class::OUTLINES[:entity].size).to eq(19)
-    expect(prompt.scan(/^## /).size).to eq(10)
-
-    conversation.update!(user: find_or_create_platform_owner)
-
-    expect(prompt.scan(/^## /).size).to eq(11)
+    expect(described_class::OUTLINES[:entity].size).to eq(20)
+    expect(prompt.scan(/^## /).size).to eq(12)
   end
 
   it "teaches every admin that a greeting builds nothing" do
+    expect(prompt).to include("A greeting, thanks or small talk gets a short `chat`")
+
+    conversation.update!(user: tenant_admin)
+
     expect(prompt).to include("A greeting, thanks or small talk gets a short `chat`")
   end
 
@@ -39,11 +42,7 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
     expect(prompt).not_to include("## Building journeys", "list_journey_options", "generate_journeys")
   end
 
-  it "teaches page processing and background builds to tenant admins and the platform owner" do
-    expect(prompt).to include("## What happens when a form is submitted", "## Finishing a sub-system in the background")
-
-    conversation.update!(user: find_or_create_platform_owner)
-
+  it "teaches the platform owner page processing and background builds" do
     expect(prompt).to include("## What happens when a form is submitted", "## Finishing a sub-system in the background")
   end
 
@@ -246,6 +245,7 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
     end
 
     it "omits the flowchart catalog when the actor is not the platform owner" do
+      conversation.update!(user: tenant_admin)
       create(:flowchart, customer: customer, name: "Create Student")
 
       expect(prompt(mode: :flowchart)).not_to include("This workspace's flowcharts")
@@ -314,5 +314,87 @@ RSpec.describe AiAssistant::Assistant::Prompt::Composer do
     chinese = I18n.with_locale(:"zh-CN") { prompt }
 
     expect(chinese).to eq(english)
+
+    conversation.update!(user: tenant_admin)
+
+    expect(I18n.with_locale(:"zh-CN") { prompt }).to eq(I18n.with_locale(:en) { prompt })
+  end
+
+  describe "a customer admin's chat" do
+    let(:sections) { AiAssistant::Assistant::Prompt::Sections }
+    let(:builder_tools) do
+      Operations.keys.map(&:to_s) - AiAssistant::Assistant::Capabilities::CUSTOMER_TOOLS +
+        %w[list_catalog generate_page verify_artifact]
+    end
+
+    before { conversation.update!(user: tenant_admin) }
+
+    it "offers sub-system builds, website pages and help guides, with no entity, page or flowchart authoring" do
+      enable_module!("website", customer)
+
+      expect(prompt.scan(/^## (.+)$/).flatten).to eq([
+        "Role",
+        "Operation tools",
+        "Asking questions and stating assumptions",
+        "Finishing a sub-system in the background",
+        "Website section kit (authoritative, generated from the live registries)",
+        "Website output contract",
+        "How to build website pages",
+        "Help guides",
+        "This workspace's management systems",
+        "This workspace's website"
+      ])
+      expect(prompt).to include("Building a management system", "Building the public website", "Finding the right help guide")
+      expect(prompt).not_to include("you build the data model for them")
+    end
+
+    it "takes the customer outline wherever the chat prompt is built for them, and leaves other modes alone" do
+      expect(described_class::OUTLINES[:customer]).not_to include(
+        sections::EntityPlatform, sections::EntityCapabilities, sections::EntityAuthoring, sections::EntityExamples,
+        sections::PageProcessing, sections::EntityCatalog, sections::EntityFocus, sections::PendingProposal,
+        sections::FlowchartHandoff, sections::Mentions
+      )
+      expect(prompt(mode: :flowchart)).to include("## Flowchart output contract")
+    end
+
+    it "names no tool but the sub-system build, on either build plan" do
+      staff_only = prompt
+      create(:billing_subscription, customer: customer)
+      full = prompt
+
+      expect(staff_only).to include("back-office systems for the organisation's staff only")
+      expect(full).to include("gets the page skeleton (visual style)")
+      [staff_only, full].each do |text|
+        expect(text).to include("`start_subsystem_build`")
+        expect(text.scan(/`([a-z][a-z0-9_]+)`/).flatten & builder_tools).to eq([])
+      end
+    end
+
+    it "lists only the sub-system build when the vendor has no native tools" do
+      content = prompt
+
+      expect(content).to include(%({"tool": "<name>", "arguments": { ... }}), "### `start_subsystem_build`")
+      expect(content.scan(/^### `([a-z_]+)`$/).flatten).to eq(["start_subsystem_build"])
+    end
+
+    it "lists the workspace's management systems by name, without their entities or another tenant's" do
+      expect(prompt).to include("This workspace has no management systems yet")
+
+      academics = create(:entity_domain, customer: customer, name: "Academics", description: "Courses and enrolment")
+      course = create(:entity, customer: customer, name: "Course")
+      EntityDomains::Memberships.place!(course, academics)
+      create(:entity_domain, customer: create(:customer), name: "Theirs")
+
+      expect(prompt).to include(%([{"name":"Academics","description":"Courses and enrolment"}]))
+      expect(prompt).not_to include("Theirs", %("id":#{course.id}))
+    end
+
+    it "strips build bullets that the build documents still word exactly" do
+      documents = %w[subsystem_builds subsystem_builds_admin].map { |name| AiAssistant::Assistant::Prompt::Document.read(name) }
+
+      sections::SubsystemBuilds::BUILDER_BULLETS.each do |bullet|
+        expect(documents).to include(a_string_including(bullet))
+      end
+    end
   end
 end

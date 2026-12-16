@@ -13,6 +13,24 @@ RSpec.describe AiAssistant::Assistant::Markdown do
     expect(html).to include('<a href="https://example.com">docs</a>')
   end
 
+  it "renders a help guide link to a path in this app" do
+    html = described_class.render("See [Add and manage users](/81721200/admin/help/docs/users?locale=en).")
+    expect(html).to include('<a href="/81721200/admin/help/docs/users?locale=en">Add and manage users</a>')
+  end
+
+  it "leaves a protocol-relative or backslash link to another site as text" do
+    %w[//evil.example/x /\\evil.example/x].each do |target|
+      html = described_class.render("[guide](#{target})")
+      expect(html).not_to include("<a")
+      expect(html).to include("[guide]")
+    end
+  end
+
+  it "leaves a javascript link as text" do
+    html = described_class.render("[guide](javascript:alert(1))")
+    expect(html).not_to include("<a")
+  end
+
   it "renders fenced code and ordered lists" do
     html = described_class.render("```\nputs 1\n```\n\n1. alpha\n2. beta")
     expect(html).to include("<pre><code>puts 1</code></pre>")

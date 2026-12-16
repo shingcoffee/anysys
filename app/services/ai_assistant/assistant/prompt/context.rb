@@ -103,6 +103,35 @@ module AiAssistant
           FlowchartVisibility.allowed?(conversation.user)
         end
 
+        # Whether this chat is the owner's builder or a customer admin's.
+        def builder?
+          capabilities.builder?
+        end
+
+        def tool?(name)
+          capabilities.tool?(name)
+        end
+
+        # The tenant's domains by name and description only: the sub-systems a
+        # customer admin may extend with a new build.
+        def subsystems
+          @subsystems ||= EntityDomain.for_customer(customer_id).by_name.map do |domain|
+            { "name" => domain.name, "description" => domain.description }
+          end
+        end
+
+        # The customer help guides, per locale, with the path each opens at.
+        def help_guides
+          @help_guides ||= CustomerDocs::Catalog::LOCALES.index_with do |locale|
+            CustomerDocs::Repository.new(customer_id: customer_id, locale: locale, route_options: { locale: locale })
+                                    .guide_groups.flat_map(&:entries)
+          end
+        end
+
+        def help_home_path(locale)
+          Rails.application.routes.url_helpers.admin_help_docs_path(customer_id, locale: locale)
+        end
+
         # Whether a sub-system build started here makes staff journeys only.
         def admin_only_builds?
           return @admin_only_builds if defined?(@admin_only_builds)
@@ -183,6 +212,10 @@ module AiAssistant
         def scoped_entity_catalog
           entries = catalog_entries(@catalog_entity_ids)
           entries + catalog_entries(entries.flat_map { |entry| referenced_entity_ids(entry) } - entries.pluck("id"))
+        end
+
+        def capabilities
+          @capabilities ||= Capabilities.for(conversation.user)
         end
 
         def domain_scoped? = !@domain_id.nil?

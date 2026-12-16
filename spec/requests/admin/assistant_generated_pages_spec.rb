@@ -4,9 +4,11 @@ require "rails_helper"
 
 RSpec.describe "Assistant-generated form access", type: :request do
   let(:customer) { ensure_platform_customer }
+  let(:owner) { find_or_create_platform_owner }
   let(:admin) { create(:user, :admin, customer: customer) }
   let(:member) { create(:user, :member, customer: customer) }
-  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: admin) }
+  # Only the platform owner builds forms through the assistant chat.
+  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: owner) }
   let!(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
   let(:page) { Page.find_by!(customer_id: customer.id, name: "Generated Student") }
   let(:render_path) { admin_maintenance_page_render_path(customer.id, page) }
@@ -26,7 +28,8 @@ RSpec.describe "Assistant-generated form access", type: :request do
           "name" => "Generated Student", "attributes" => [{ "name" => "Full Name" }]
         }] }
       }.to_json,
-      { "intent" => "chat", "reply" => "Created the form." }.to_json
+      { "intent" => "chat", "reply" => "Created the form." }.to_json,
+      { "intent" => "chat", "reply" => "", "flowchart" => nil }.to_json
     ]
     allow_any_instance_of(AiAssistant::Providers::OpenaiWhisper).to receive(:chat) do
       { outcome: :success, text: texts.shift, raw: {} }
@@ -41,12 +44,13 @@ RSpec.describe "Assistant-generated form access", type: :request do
   end
 
   it "renders the generated form for the tenant admin and denies member/public renders even to that admin" do
-    sign_in admin
+    sign_in owner
     get "/81721200/admin/assistant", params: { conversation: conversation.id }
     expect(response).to have_http_status(:ok)
     expect(page).to have_attributes(launched: true)
     expect(page.visible_audiences).to eq(%w[admin])
 
+    sign_in admin
     get render_path
     expect(response).to have_http_status(:ok)
     expect(response.body).to include("Full Name", "Generated Student")

@@ -478,6 +478,9 @@ zh-CN:
         empty_title: 暂无客户
         empty_description: 从添加第一个客户开始。
         empty_action: 添加第一个客户
+        signup_email: 注册邮箱
+        search_placeholder_with_email: 搜索名称、编号、域名或邮箱
+        plan_with_status: "%{plan} · %{status}"
       edit:
         title: 编辑%{name}
         untitled: 此组织
@@ -500,6 +503,53 @@ zh-CN:
         account_hint: 此租户的标识信息和已记录的服务方案。
         not_set: 未填写
         unknown: 未知
+        signed_up_with: 注册邮箱：%{email}
+        never: 从未
+        stats:
+          label: 使用概况
+          records: 记录
+          last_active: 最近活跃
+          users_breakdown: "%{admins} · %{members}"
+          admins:
+            one: "%{count} 名管理员"
+            other: "%{count} 名管理员"
+          members:
+            one: "%{count} 名成员"
+            other: "%{count} 名成员"
+        signup:
+          title: 注册信息
+          hint: 创建此组织的账户。
+          email: 注册邮箱
+          name: 姓名
+          email_status: 邮箱状态
+          confirmed: 已验证
+          unconfirmed: 未验证
+          signed_up_at: 注册时间
+          last_sign_in: 最近登录
+          sign_in_count: 登录次数
+          empty: 此组织尚未创建任何用户账户。
+        team:
+          title: 管理员
+          hint: 可管理此组织的人员。
+          never_signed_in: 从未登录
+          more:
+            one: 另有 %{count} 名管理员
+            other: 另有 %{count} 名管理员
+          empty: 此组织暂无管理员。
+        subscription:
+          title: 订阅
+          hint: 此组织的平台计费。
+          plan: 方案
+          price: 价格
+          price_value: "%{amount} · %{interval}"
+          trial_ends: 试用结束
+          period_ends: 当前周期结束
+          view: 查看订阅
+          empty: 暂无订阅。
+        modules:
+          title: 已启用模块
+          hint: 此组织已开启的模块。
+          empty: 未启用任何模块。
       trash:
         title: 回收站
         description: 已删除的客户可在此恢复

@@ -2343,8 +2343,12 @@ describe("ai-assistant controller", () => {
         Controller,
         panelHtml({ omitMentionMenu: true, omitMentionList: true })
       )
+      const plainComposer = bare.element.querySelector("textarea")
+      plainComposer.removeAttribute("aria-expanded")
       await type(bare.element, "@inv")
       expect(bare.element.querySelector("[role='option']")).toBeNull()
+      await type(bare.element, "hello")
+      expect(plainComposer.hasAttribute("aria-expanded")).toBe(false)
 
       const headless = await mountController("ai-assistant", Controller, panelHtml({ omitComposer: true }))
       const ctrl = controllerFor(headless.application, headless.element, "ai-assistant")

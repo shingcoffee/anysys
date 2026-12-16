@@ -256,14 +256,15 @@ module AiAssistant
       end
 
       def apply_operation_proposal
-        @progress.start(:entity)
         invocation = OperationInvocation.find_by(
           id: @proposal["invocation_id"],
           customer_id: @customer.id,
           conversation_id: @conversation.id
         )
-        return failed_confirmation unless invocation
+        # A thread can hold a proposal parked before its viewer lost the tool.
+        return failed_confirmation unless invocation && Capabilities.for(@conversation.user).tool?(invocation.operation)
 
+        @progress.start(:entity)
         outcome = Operations::Activities::Confirm.call(
           invocation: invocation,
           context: Operations::Context.new(

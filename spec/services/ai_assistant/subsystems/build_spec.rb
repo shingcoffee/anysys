@@ -126,6 +126,7 @@ RSpec.describe AiAssistant::Subsystems::Build do
       "Reminder emails before the booking"
     )
     expect(build_messages.map(&:body).join).not_to match(flowchart_word)
+    expect(build_messages.map(&:body).join).not_to match(/journey|page skeleton|\bentit/i)
   end
 
   describe "with page skeletons to pick from" do
@@ -451,6 +452,52 @@ RSpec.describe AiAssistant::Subsystems::Build do
     expect(build.reload).to have_attributes(status: "failed", stage: "entities")
     expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.build.entities_failed"))
     expect(build_messages.last.body).not_to include(AiAssistant::Subsystems::RepairLoop::NOT_JSON)
+  end
+
+  describe "a workflow that can't be finished" do
+    let(:assembly_error) { "Step 2: no launched page for Members." }
+    let(:launch_error) { "Book a venue: the page for Admins doesn't add new records." }
+
+    def break_workflows!
+      allow(AiAssistant::Subsystems::AssembleJourney).to receive(:call).and_wrap_original do |original, **args|
+        next original.call(**args) unless args[:journey]["key"] == "review_booking"
+
+        AiAssistant::Subsystems::AssembleJourney::Result.new(ok: false, pages: {}, errors: [assembly_error])
+      end
+      allow(Journeys::Activities::Launch).to receive(:call) do |journey:|
+        Journeys::Activities::Launch::Result.new(ok: false, journey: journey, errors: [launch_error])
+      end
+    end
+
+    it "reports it to a customer admin in plain words, without the page or journey detail" do
+      break_workflows!
+      build = start
+
+      run(build, flows_json, entities_json, apply(log_step))
+
+      report = build_messages.last.body
+      expect(report).to include(
+        I18n.t("ai_assistant.subsystems.report.journey_failed", name: "Review a booking",
+                                                                 errors: I18n.t("ai_assistant.subsystems.build.processing_unwritten")),
+        I18n.t("ai_assistant.subsystems.report.journey_draft", name: "Record a booking",
+                                                                reasons: I18n.t("ai_assistant.subsystems.build.draft_needs_support"))
+      )
+      expect(report).not_to include(assembly_error, launch_error)
+      expect(report).not_to match(/journey|page skeleton|\bentit/i)
+    end
+
+    context "for the platform owner" do
+      let(:user) { owner }
+
+      it "reports the detail" do
+        break_workflows!
+        build = start
+
+        run(build, flows_json, entities_json, apply(log_step))
+
+        expect(build_messages.last.body).to include(assembly_error, launch_error)
+      end
+    end
   end
 
   context "for the platform owner" do

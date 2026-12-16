@@ -103,6 +103,8 @@ Ask only when the brief and the answers leave open a decision that changes the f
 decide it sensibly yourself, such as who approves a request or whether people pay. Decide everything
 else and list what you assumed under `not_covered`. Never ask the admin to confirm, approve or review
 your design: they see the result once it is built. Ask at most three questions, and only once.
+The admin reads your questions, each journey's name and description, and `not_covered`: write them in
+everyday business words, never "journey", "page", "entity" or "object", and never a key.
 
 ## Reply format
 Reply with one JSON object and nothing else: no prose, no reasoning and no code fence. It is either

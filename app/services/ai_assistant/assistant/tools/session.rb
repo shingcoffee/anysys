@@ -40,7 +40,7 @@ module AiAssistant
             ListCatalog.new(session: self),
             GeneratePageTool.new(session: self),
             VerifyArtifactTool.new(session: self)
-          ] + operation_tools
+          ].select { |tool| capabilities.tool?(tool.name) } + operation_tools
         end
 
         def operation_context
@@ -64,6 +64,9 @@ module AiAssistant
         def invoke(name, arguments)
           args = (arguments || {}).stringify_keys
           key = name.to_s
+          # A vendor without native tools names its call in text, so a withheld
+          # tool can still be asked for.
+          return tool_error("unknown", name: name) unless capabilities.tool?(key)
           return dispatch_operation(key, args) if operation?(key)
 
           step = PROGRESS_STEPS[key]
@@ -78,8 +81,12 @@ module AiAssistant
         end
 
         def operation_tools
-          Operations.all.select { |operation| operation.available?(operation_context) }
+          Operations.all.select { |operation| capabilities.tool?(operation.key) && operation.available?(operation_context) }
                     .map { |operation| OperationTool.new(session: self, operation: operation) }
+        end
+
+        def capabilities
+          @capabilities ||= Capabilities.for(actor)
         end
 
         def operation?(key)

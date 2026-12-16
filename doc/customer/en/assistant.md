@@ -1,41 +1,49 @@
 ---
-title: "Turn an assistant request into reviewed work"
-summary: "Give clear context, inspect what was saved or proposed, and verify changes before sharing the result."
+title: "Build a system or website with the assistant"
+summary: "Describe how your business runs to get a management system, draft website pages, or ask how to do something and get the right guide."
 ---
 
 ## Before you start
 
-Sign in as an administrator and open **AI Assistant**. Chat requires the assistant module and a ready generation service. Dictation also needs an available audio transcription service and microphone permission. If either is unavailable, ask support to check your organization's setup.
+Sign in as an administrator and open **AI Assistant**. Chat requires the assistant module and a ready generation service. If it is unavailable, ask support to check your organization's setup. Website requests also require Website to be enabled.
 
-Under **Settings → AI assistant**, choose the speech-recognition language and select **Save changes**. **Auto** detects the language. Review the recording duration limit, which is managed for you. Website requests also require Website to be enabled.
+The assistant takes typed requests only; voice input is not available in it for now.
 
 ## Steps
 
-### Ask a focused question or request
+### Ask for what you need
 
 1. Open a chat, or select **New chat** when you want a separate conversation. An empty current chat must receive a message before another new one can be started.
-2. Describe one task with the relevant names and desired result. For example: “Create a Student record type with name, email, and enrollment date.” For website copy, try: “Draft an About page for our bakery with our opening hours and contact details.”
-3. Type `@` to select an available record type when discussing an existing one. State the exact change rather than relying on an ambiguous name.
-4. Review the request before sending. State the intended page or record type and the result you will check.
+2. The assistant helps with three things, shown as the **Management system**, **Website** and **Help** starters in an empty chat: building a management system for part of your business, drafting pages for your website, and finding the guide for a task.
+3. Describe one task at a time, with the names and result you want. Press **Enter** to send, or **Shift + Enter** for a new line.
+4. Wait for the response. Use **Stop** to interrupt a reply or **Try again** when appropriate; check whether anything was already saved before repeating a request.
 
-### Add images or dictate a request
-
-1. Attach relevant images if the service supports them, such as an approved product photo for a website draft. Use at most eight images, 5 MB each and 20 MB total; remove unintended attachments.
-2. For dictation, select the intended chat before pressing **Dictate**, allow microphone access, and stay within the displayed duration limit.
-3. **Stop recording** uploads the clip. Successful assistant transcription is submitted to the chat selected when recording began; switching chats after upload does not send the recording to the newly selected chat. Review the resulting turn and follow up in the original chat if a correction is needed.
-4. For typed messages, press **Enter** to send, or **Shift + Enter** for a new line.
-5. Wait for the response and read its result summary. Use **Stop** to interrupt a reply or **Try again** when appropriate; check whether anything was already saved before repeating a creation request.
-
-### Review saved results and proposed updates
+### Build a management system
 
 :::note
-Creation requests can save content immediately. A proposed update explicitly marked “Nothing is saved yet” waits for **Apply changes**. Generated website pages remain drafts. Read the result summary to determine which action occurred; a preview alone is not proof of saving or publication.
+A build saves its work as it goes. If it stops or you cancel it, what it already built stays.
 :::
 
-1. When a **Proposed changes** card appears, review every listed change and any notice about existing entries. Select **Apply changes** only when it matches your intention, or describe what should be adjusted.
-2. After applying an update, check the result summary and reopen the named record type or content to verify the intended change. For example, confirm the proposed enrollment-date field appears where expected.
-3. Check **Preview** for generated content. For website pages, open the Website editor, verify copy and images, then save and follow [website publishing](websites) before sharing.
+1. Describe how that part of your business runs: who takes part, what they fill in, who approves, and whether anyone pays. For example: “Build a system for our sports club: members book courts online, staff approve each booking, and members pay once it is approved.”
+2. Answer any questions the assistant asks about how the business works.
+3. The assistant starts the build in the background and posts a build message showing its progress: **Building**, **Waiting for your answers**, **Build finished**, **Build stopped** or **Build cancelled**. You can keep chatting while it runs.
+4. If the build needs more information, such as the address a notification should go to, it asks in the same chat. Reply there and it continues with your answers.
+5. To stop a build, select **Cancel build** on the build message and confirm.
+6. When it finishes, read the report. It lists the records created or reused, each workflow and whether it is live or left as a draft, the form processing it set up, anything you still need to set up yourself (such as a password or key, which the assistant never collects in chat), and what the system does not cover.
+7. Open the new records and forms to check them. See [Records](records) and [Forms](forms) for managing them day to day.
+
+### Draft website pages
+
+1. Describe the page and its content. For example: “Draft an About page for our bakery with our opening hours and contact details.”
+2. Attach relevant images if the service supports them, such as an approved product photo. Use at most eight images, 5 MB each and 20 MB total; remove unintended attachments.
+3. Generated website pages remain drafts. Check **Preview**, then open the Website editor, verify copy and images, save, and follow [website publishing](websites) before sharing.
 4. A website reply may offer **Undo**. Read its confirmation: it deletes pages created by that reply and restores pages it revised, provided they have not since been edited or published. It is not a general recovery action for all assistant work.
+
+### Find a help guide
+
+1. Ask how to do something, for example “Show me how to manage users.”
+2. The assistant replies with a link to the guide that covers the task, in your language. Open it to read the steps in **Help**.
+3. If no guide matches, the assistant links the guides home so you can search there.
 
 ### Organize chats
 
@@ -45,18 +53,20 @@ Creation requests can save content immediately. A proposed update explicitly mar
 
 ## What to expect
 
-Chats belong to your signed-in user within your organization. Another administrator does not automatically share your chat history. Supplied shared definitions and layouts retain their managed restrictions; ask support for changes outside the available customer actions.
+Chats belong to your signed-in user within your organization. Another administrator does not automatically share your chat history. A build reports back in the chat where it started, even if you leave the page. Supplied shared definitions and layouts retain their managed restrictions; ask support for changes outside the available customer actions.
 
 ## Troubleshooting
 
 - **Chat is unavailable:** ask support to check module and service readiness.
-- **Recording fails:** allow microphone access and stay within the displayed duration limit.
+- **A build stopped:** read its message. What it already built stays; start the build again when the cause is resolved, or add details about how the business works if the assistant asks for them.
+- **A workflow was left as a draft:** read the reason in the report, and ask support to finish setting it up if the report says so.
 - **The chat limit is reached:** start a new chat; delete an unneeded chat if the conversation-count limit is reached.
-- **A reply fails or connection drops:** reload and check the latest result before repeating a creation request.
+- **A reply fails or connection drops:** reload and check the latest result before repeating a request.
 
 ## Related guides
 
 - [Records](records)
+- [Forms](forms)
 - [Websites](websites)
 - [Settings](settings)
 - [Support](support)

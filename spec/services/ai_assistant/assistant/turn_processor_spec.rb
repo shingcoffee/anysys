@@ -224,14 +224,17 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
   end
 
   it "applies a create_entity tool call and synthesizes an applied entity result" do
+    allow(FlowchartDefinitions::Assistant::Processor).to receive(:call).and_return(
+      FlowchartDefinitions::Assistant::Processor::Message.new(body: "No flowchart change.", status: "complete")
+    )
     chat = ->(_messages) { { outcome: :success, text: envelope("Created Student."), raw: {} } }
 
     result = described_class.call(
       text: create_tool("Student"),
-      conversation: conversation,
+      conversation: owner_conversation,
       customer: customer,
       chat: chat,
-      tool_session: session_for(conversation)
+      tool_session: session_for(owner_conversation)
     )
 
     expect(result.status).to eq("complete")
@@ -272,13 +275,13 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
   it "applies a parked operation proposal" do
     create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
-    tool_session = session_for(conversation)
+    tool_session = session_for(owner_conversation)
     tool_session.call("update_entity", JSON.parse(update_tool(entity)).fetch("arguments"))
     proposal = tool_session.pending_proposal
 
     result = described_class.call(
       proposal: proposal,
-      conversation: conversation,
+      conversation: owner_conversation,
       customer: customer,
       chat: ->(*) { raise "confirmation must not call the model" }
     )
@@ -291,16 +294,37 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
     expect(result.body).to include(I18n.t("ai_assistant.assistant.apply_updated", names: "Student"))
   end
 
+  it "refuses a customer admin a proposal parked while the thread could still change entities" do
+    entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    owner_session = session_for(owner_conversation)
+    owner_session.call("update_entity", JSON.parse(update_tool(entity)).fetch("arguments"))
+    invocation = OperationInvocation.find(owner_session.pending_proposal["invocation_id"])
+    invocation.update!(conversation_id: conversation.id)
+    proposal = owner_session.pending_proposal
+
+    result = described_class.call(
+      proposal: proposal,
+      conversation: conversation,
+      customer: customer,
+      chat: ->(*) { raise "confirmation must not call the model" }
+    )
+
+    expect(result.status).to eq("failed")
+    expect(result.confirmation_applied).to be_falsey
+    expect(invocation.reload.status).to eq("awaiting_confirmation")
+    expect(entity.reload.property_schema_json.map { |field| field["name_slug"] }).not_to include("notes")
+  end
+
   it "returns a stale-proposal body when confirmation conflicts" do
     student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
-    tool_session = session_for(conversation)
+    tool_session = session_for(owner_conversation)
     tool_session.call("update_entity", JSON.parse(update_tool(student)).fetch("arguments"))
     proposal = tool_session.pending_proposal
     student.update!(description: "Changed after review")
 
     result = described_class.call(
       proposal: proposal,
-      conversation: conversation,
+      conversation: owner_conversation,
       customer: customer,
       chat: ->(*) { raise "unused" }
     )
@@ -331,15 +355,15 @@ RSpec.describe AiAssistant::Assistant::TurnProcessor do
     end
 
     def parked_proposal(operation)
-      invocation = create(:operation_invocation, :awaiting_confirmation, customer: customer, user: admin,
-                                                                         conversation_id: conversation.id, operation: operation)
+      invocation = create(:operation_invocation, :awaiting_confirmation, customer: customer, user: owner_conversation.user,
+                                                                         conversation_id: owner_conversation.id, operation: operation)
       { "kind" => "operation", "operation" => operation, "invocation_id" => invocation.id,
         "customer_id" => customer.id, "plan" => [] }
     end
 
     def confirm_with(outcome)
       allow(Operations::Activities::Confirm).to receive(:call).and_return(outcome)
-      described_class.call(proposal: parked_proposal(outcome.operation), conversation: conversation,
+      described_class.call(proposal: parked_proposal(outcome.operation), conversation: owner_conversation,
                            customer: customer, chat: ->(*) { raise "unused" })
     end
 

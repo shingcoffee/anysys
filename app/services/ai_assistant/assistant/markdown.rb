@@ -12,6 +12,10 @@ module AiAssistant
       FENCE = /```([\s\S]*?)```/
       HEADING = /\A\#{1,6} /
       LIST_ITEMS = { ul: /\A[-*] /, ol: /\A\d+\. / }.freeze
+      # An absolute http(s) URL, or a path on this site such as a help guide's.
+      # Browsers read `//host` and `/\host` as another site, so a path may not
+      # start with either.
+      LINK = %r{\[([^\]]+)\]\((https?://[^)\s]+|/(?![/\\])[^)\s]*)\)}
 
       def self.render(text)
         html = new(text.to_s).to_html
@@ -54,7 +58,7 @@ module AiAssistant
       private
 
       def inline(text)
-        text = text.gsub(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/, '<a href="\2">\1</a>')
+        text = text.gsub(LINK, '<a href="\2">\1</a>')
         text = text.gsub(/`([^`]+)`/, '<code>\1</code>')
         text = text.gsub(/\*\*([^*]+)\*\*/, '<strong>\1</strong>')
         text.gsub(/(?<!\*)\*([^*]+)\*(?!\*)/, '<em>\1</em>')

@@ -120,8 +120,12 @@ RSpec.describe "Operations API authorization and tenant isolation" do
       conversation: conversation
     )
 
-    result = session.call("create_entity", "domain" => "Academics", "entities" => [{ "name" => "CrossTenant" }])
+    result = session.call("start_subsystem_build", "domain" => { "name" => "Academics" })
     expect(result).to include("ok" => false, "status" => "forbidden")
+    expect(AiAssistant::SubsystemBuild.where(customer_id: customer_a.id)).to be_empty
+
+    refused = session.call("create_entity", "domain" => "Academics", "entities" => [{ "name" => "CrossTenant" }])
+    expect(refused).to include("ok" => false)
     expect(Entity.find_by(customer_id: customer_a.id, name: "CrossTenant")).to be_nil
   end
 end

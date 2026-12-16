@@ -7,13 +7,14 @@ module AiAssistant
       LIMIT = 2
       Chip = Struct.new(:kind, :label, :prompt, keyword_init: true)
 
-      def self.call(customer_id:, messages: [])
-        new(customer_id: customer_id, messages: messages)
+      def self.call(customer_id:, messages: [], viewer: nil)
+        new(customer_id: customer_id, messages: messages, viewer: viewer)
       end
 
-      def initialize(customer_id:, messages: [])
+      def initialize(customer_id:, messages: [], viewer: nil)
         @customer_id = customer_id
         @messages = Array(messages)
+        @viewer = viewer
       end
 
       def continue_prompt
@@ -21,7 +22,10 @@ module AiAssistant
         last&.body.to_s.strip.presence
       end
 
+      # Recent entities and pages are builder work, so a customer admin gets none.
       def chips
+        return [] unless Capabilities.for(@viewer).builder?
+
         entity_chips + page_chips
       end
 

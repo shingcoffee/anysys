@@ -11,9 +11,10 @@ module AiAssistant
           private
 
           def body
-            return document if context.native_tools?
+            guide = context.builder? ? document : Document.read("operation_tools_customer")
+            return guide if context.native_tools?
 
-            [document, json_convention, *operation_listings].join("\n\n")
+            [guide, json_convention, *operation_listings].join("\n\n")
           end
 
           def json_convention
@@ -27,7 +28,7 @@ module AiAssistant
 
           def operation_listings
             ops_context = context.operations_context
-            Operations.all.select { |operation| operation.available?(ops_context) }.map do |operation|
+            Operations.all.select { |operation| context.tool?(operation.key) && operation.available?(ops_context) }.map do |operation|
               definition = operation.tool_definition(ops_context)
               <<~TEXT
                 ### `#{definition[:name]}`

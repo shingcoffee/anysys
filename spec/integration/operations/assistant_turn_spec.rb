@@ -4,7 +4,8 @@ require "rails_helper"
 
 RSpec.describe "Operations API assistant turns" do
   let(:customer) { create(:customer) }
-  let(:admin) { create(:user, :admin, customer: customer) }
+  # Entity create/update through chat is the platform owner's builder work.
+  let(:admin) { find_or_create_platform_owner }
   let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: admin) }
   let(:user_message) do
     create(:ai_assistant_message, customer: customer, conversation: conversation, role: "user", body: "Please apply this.")

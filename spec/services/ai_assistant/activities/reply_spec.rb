@@ -76,6 +76,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "passes native tools on the first OpenAI chat and not on the flowchart follow-on" do
+    conversation.update!(user: find_or_create_platform_owner)
     seen = []
     allow_any_instance_of(AiAssistant::Providers::OpenaiWhisper).to receive(:chat) do |**kwargs|
       seen << kwargs[:tools]
@@ -88,6 +89,16 @@ RSpec.describe AiAssistant::Activities::Reply do
       "create_domain", "create_entity", "update_entity", "get_entity"
     )
     expect(seen[1]).to be_nil
+  end
+
+  it "passes a customer admin the sub-system build as the only native tool" do
+    seen = []
+    allow_any_instance_of(AiAssistant::Providers::OpenaiWhisper).to receive(:chat) do |**kwargs|
+      seen << kwargs[:tools]
+      { outcome: :success, text: chat_payload("Hi!"), raw: {} }
+    end
+    run_reply
+    expect(seen.map { |tools| Array(tools).map(&:name) }).to eq([["start_subsystem_build"]])
   end
 
   it "persists a failed assistant turn when the vendor is down" do
@@ -554,6 +565,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "persists entities from a create_entity tool call" do
+    conversation.update!(user: find_or_create_platform_owner)
     stub_vendor_chat(create_entity_tool("Cohort"), envelope_payload("Done"), flowchart_chat_payload)
     run_reply
     expect(Entity.find_by!(customer_id: customer.id, name: "Cohort")).to be_active
@@ -607,6 +619,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "pins apply writes to the conversation customer when Current.customer differs" do
+    conversation.update!(user: find_or_create_platform_owner)
     other = create(:customer)
     Current.customer = other
     stub_vendor_chat(create_entity_tool("PinnedCohort"), envelope_payload("Done"), flowchart_chat_payload)
@@ -634,6 +647,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "asks before adding an attribute to an existing entity, and parks the plan" do
+    conversation.update!(user: find_or_create_platform_owner)
     create(:entity, customer: customer, name: "Student")
     stub_vendor_chat(
       update_entity_tool("Student"),
@@ -679,6 +693,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   # metadata must not change what the confirmation applies — the apply path
   # replays the pinned `document`, not the plan.
   it "applies only the pinned document when the parked plan has been tampered with" do
+    conversation.update!(user: find_or_create_platform_owner)
     existing = create(
       :entity,
       customer: customer,
@@ -720,6 +735,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "does not apply a breaking change to an existing entity until the user confirms" do
+    conversation.update!(user: find_or_create_platform_owner)
     create(
       :entity,
       customer: customer,
@@ -743,6 +759,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "applies a breaking change only after a later explicit confirmation" do
+    conversation.update!(user: find_or_create_platform_owner)
     existing = create(
       :entity,
       customer: customer,
@@ -847,6 +864,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "generates a page and pins it after an entity create" do
+    conversation.update!(user: find_or_create_platform_owner)
     stub_vendor_chat(create_entity_tool("Cohort"), envelope_payload("Done"), flowchart_chat_payload)
     run_reply
     page = Page.find_by(customer_id: customer.id, name: "Cohort")
@@ -866,6 +884,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "keeps related entities and their bridge active while launching their generated forms" do
+    conversation.update!(user: find_or_create_platform_owner)
     payload = {
       "tool" => "create_entity",
       "arguments" => { "domain" => domain.name, "entities" => [
@@ -900,6 +919,7 @@ RSpec.describe AiAssistant::Activities::Reply do
   end
 
   it "keeps the entity write complete when automatic form launch fails and does not report a created page" do
+    conversation.update!(user: find_or_create_platform_owner)
     stub_vendor_chat(create_entity_tool("Empty Cohort", attributes: []), envelope_payload("Done"))
 
     expect { run_reply }.not_to change { [Page.with_deleted.count, PageVersion.count] }
@@ -978,14 +998,18 @@ RSpec.describe AiAssistant::Activities::Reply do
     expect(reply.body).not_to include(I18n.t("ai_assistant.assistant.flowchart_reply_failed"))
   end
 
-  it "keeps an entity create complete without a flowchart follow-on for a tenant admin" do
-    stub_vendor_chat(create_entity_tool("Cohort"), envelope_payload("Done"), flowchart_chat_payload)
-    run_reply
-    expect(Entity.find_by(customer_id: customer.id, name: "Cohort")).to be_present
+  it "writes nothing when a customer admin's model names an entity tool anyway, and runs no flowchart turn" do
+    calls = 0
+    allow_any_instance_of(AiAssistant::Providers::OpenaiWhisper).to receive(:chat) do
+      calls += 1
+      text = calls == 1 ? create_entity_tool("Cohort") : envelope_payload("I can build a whole system instead.")
+      { outcome: :success, text: text, raw: {} }
+    end
+    expect { run_reply }.not_to change(Entity, :count)
     reply = conversation.messages.where(role: "assistant").last
     expect(reply.status).to eq("complete")
-    expect(reply.body).to include("Done")
-    expect(reply.body).not_to include(I18n.t("ai_assistant.assistant.flowchart_reply_failed"))
+    expect(reply.body).to eq("I can build a whole system instead.")
+    expect(calls).to eq(2)
   end
 
   it "keeps an entity create complete when the flowchart turn fails for the platform owner" do

@@ -29,12 +29,29 @@ module AiAssistant
             Sections::WebsiteSectionKit,
             Sections::WebsiteContract,
             Sections::WebsiteAuthoring,
+            Sections::HelpGuides,
             Sections::EntityCatalog,
             Sections::EntityFocus,
             Sections::PendingProposal,
             Sections::WebsiteCatalog,
             Sections::WebsiteImages,
             Sections::Mentions
+          ].freeze,
+          # The entity chat as a customer admin gets it: sub-system builds,
+          # website pages and help guides, with no entity, page or flowchart
+          # authoring.
+          customer: [
+            Sections::CustomerRole,
+            Sections::OperationTools,
+            Sections::Clarifying,
+            Sections::SubsystemBuilds,
+            Sections::WebsiteSectionKit,
+            Sections::WebsiteContract,
+            Sections::WebsiteAuthoring,
+            Sections::HelpGuides,
+            Sections::SubsystemCatalog,
+            Sections::WebsiteCatalog,
+            Sections::WebsiteImages
           ].freeze,
           flowchart: [
             Sections::Role,
@@ -59,7 +76,7 @@ module AiAssistant
 
         def initialize(context:)
           @context = context
-          @outline = OUTLINES.fetch(context.mode) do
+          @outline = OUTLINES.fetch(outline_key) do
             raise ArgumentError, "unsupported prompt mode: #{context.mode}"
           end
         end
@@ -67,6 +84,12 @@ module AiAssistant
         # @return [String] the system message content
         def call
           @outline.filter_map { |section| section.new(@context).render }.join("\n\n")
+        end
+
+        private
+
+        def outline_key
+          @context.mode == :entity && !@context.builder? ? :customer : @context.mode
         end
       end
     end

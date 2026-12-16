@@ -5,40 +5,40 @@ require "rails_helper"
 RSpec.describe AiAssistant::Assistant::Mentions do
   let_it_be(:customer) { create(:customer) }
   let_it_be(:other) { create(:customer) }
+  let_it_be(:tenant_admin) { create(:user, :admin, customer: customer) }
+  # Mentions belong to the platform owner's builder chat.
+  let(:owner) { find_or_create_platform_owner }
 
-  def resolve(body, tenant: customer, viewer: nil)
+  def resolve(body, tenant: customer, viewer: owner)
     described_class.resolve(body: body, customer_id: tenant.id, viewer: viewer)
   end
 
-  def names(body, tenant: customer, viewer: nil)
+  def names(body, tenant: customer, viewer: owner)
     resolve(body, tenant: tenant, viewer: viewer).map(&:name)
   end
 
   describe ".candidates" do
-    it "offers this tenant's entities by name" do
-      student = create(:entity, customer: customer, name: "Student")
+    it "offers this tenant's entities by name, never another tenant's" do
+      create(:entity, customer: customer, name: "Student")
       create(:entity, customer: customer, name: "Course")
-      create(:flowchart, customer: customer, name: "Enroll student")
       create(:entity, customer: other, name: "Foreign")
 
-      candidates = described_class.candidates(customer_id: customer.id)
+      candidates = described_class.candidates(customer_id: customer.id, viewer: owner)
 
       expect(candidates.map(&:name)).to eq(["Course", "Student"])
       expect(candidates.map(&:kind).uniq).to eq(%w[entity])
-      expect(candidates.map(&:name)).not_to include("Foreign")
     end
 
-    it "offers flowcharts only to the platform owner" do
-      student = create(:entity, customer: customer, name: "Student")
+    it "offers mentions, flowcharts included, only to the platform owner" do
+      create(:entity, customer: customer, name: "Student")
       create(:flowchart, customer: customer, name: "Enroll student")
 
-      expect(described_class.kinds_for(viewer: nil)).to eq(%w[entity])
-      expect(described_class.kinds_for(viewer: find_or_create_platform_owner)).to eq(%w[entity flowchart])
+      expect(described_class.kinds_for(viewer: nil)).to eq([])
+      expect(described_class.kinds_for(viewer: tenant_admin)).to eq([])
+      expect(described_class.kinds_for(viewer: owner)).to eq(%w[entity flowchart])
+      expect(described_class.candidates(customer_id: customer.id, viewer: tenant_admin)).to eq([])
 
-      owner_candidates = described_class.candidates(
-        customer_id: customer.id,
-        viewer: find_or_create_platform_owner
-      )
+      owner_candidates = described_class.candidates(customer_id: customer.id, viewer: owner)
 
       expect(owner_candidates.map(&:name)).to eq(["Student", "Enroll student"])
       expect(owner_candidates.map(&:kind)).to eq(%w[entity flowchart])
@@ -47,7 +47,7 @@ RSpec.describe AiAssistant::Assistant::Mentions do
     it "prefers an entity's display label for the menu" do
       student = create(:entity, customer: customer, name: "Student", display_label: "Students")
 
-      candidate = described_class.candidates(customer_id: customer.id).first
+      candidate = described_class.candidates(customer_id: customer.id, viewer: owner).first
 
       expect(candidate.name).to eq("Student")
       expect(candidate.label).to eq("Students")
@@ -69,7 +69,7 @@ RSpec.describe AiAssistant::Assistant::Mentions do
       source.save!
       source.sync_bridge_entities!
 
-      expect(described_class.candidates(customer_id: customer.id).map(&:name))
+      expect(described_class.candidates(customer_id: customer.id, viewer: owner).map(&:name))
         .to contain_exactly("Course", "Student")
     end
   end
@@ -103,14 +103,15 @@ RSpec.describe AiAssistant::Assistant::Mentions do
     end
 
     it "resolves a flowchart for the platform owner" do
-      mention = resolve("@Enroll student should log the result", viewer: find_or_create_platform_owner).first
+      mention = resolve("@Enroll student should log the result").first
 
       expect(mention.kind).to eq("flowchart")
       expect(mention.record).to be_a(Flowchart)
     end
 
-    it "leaves a flowchart name as prose for a tenant admin" do
-      expect(names("@Enroll student should log the result")).to eq([])
+    it "leaves every name as prose for a customer admin" do
+      expect(names("@Student and @Enroll student", viewer: tenant_admin)).to eq([])
+      expect(names("@Student", viewer: nil)).to eq([])
     end
 
     it "stops the name at a word boundary" do
@@ -135,20 +136,10 @@ RSpec.describe AiAssistant::Assistant::Mentions do
       create(:entity, customer: customer, name: "Invoice")
       create(:flowchart, customer: customer, name: "Invoice")
 
-      mentions = resolve("@Invoice needs a due date", viewer: find_or_create_platform_owner)
+      mentions = resolve("@Invoice needs a due date")
 
       expect(mentions.map(&:kind)).to eq(%w[entity flowchart])
       expect(mentions.map(&:name)).to eq(%w[Invoice Invoice])
-    end
-
-    it "does not resolve a same-named flowchart for a tenant admin" do
-      create(:entity, customer: customer, name: "Invoice")
-      create(:flowchart, customer: customer, name: "Invoice")
-
-      mentions = resolve("@Invoice needs a due date")
-
-      expect(mentions.map(&:kind)).to eq(%w[entity])
-      expect(mentions.map(&:name)).to eq(%w[Invoice])
     end
 
     it "leaves an unknown @word as prose" do
@@ -174,7 +165,7 @@ RSpec.describe AiAssistant::Assistant::Mentions do
       let!(:second) { create(:entity, customer: customer, name: "Invoice") }
 
       it "resolves the one the admin picked from the menu, by its id" do
-        mentions = described_class.resolve(body: "@Invoice needs a due date", customer_id: customer.id,
+        mentions = described_class.resolve(body: "@Invoice needs a due date", customer_id: customer.id, viewer: owner,
                                            picked: [{ "kind" => "entity", "id" => second.id }])
 
         expect(mentions.map(&:record)).to eq([second])
@@ -185,7 +176,7 @@ RSpec.describe AiAssistant::Assistant::Mentions do
       end
 
       it "ignores a pick whose name the message no longer contains" do
-        mentions = described_class.resolve(body: "@Student needs a phone", customer_id: customer.id,
+        mentions = described_class.resolve(body: "@Student needs a phone", customer_id: customer.id, viewer: owner,
                                            picked: [{ "kind" => "entity", "id" => second.id }])
 
         expect(mentions.map(&:name)).to eq(["Student"])
@@ -194,7 +185,7 @@ RSpec.describe AiAssistant::Assistant::Mentions do
       it "ignores a pick of another tenant's record" do
         foreign = create(:entity, customer: other, name: "Invoice")
 
-        mentions = described_class.resolve(body: "@Invoice needs a due date", customer_id: customer.id,
+        mentions = described_class.resolve(body: "@Invoice needs a due date", customer_id: customer.id, viewer: owner,
                                            picked: [{ "kind" => "entity", "id" => foreign.id }])
 
         expect(mentions).to eq([])
@@ -204,7 +195,7 @@ RSpec.describe AiAssistant::Assistant::Mentions do
         message = build(:ai_assistant_message, body: "@Invoice needs a due date",
                                                metadata: { "mentions" => [{ "kind" => "entity", "id" => first.id }] })
 
-        expect(described_class.for_message(message, customer_id: customer.id).map(&:record)).to eq([first])
+        expect(described_class.for_message(message, customer_id: customer.id, viewer: owner).map(&:record)).to eq([first])
       end
     end
   end

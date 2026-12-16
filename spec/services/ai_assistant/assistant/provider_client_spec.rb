@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe AiAssistant::Assistant::ProviderClient do
   let(:customer) { create(:customer) }
-  let(:conversation) { create(:ai_assistant_conversation, customer: customer) }
+  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: find_or_create_platform_owner) }
   let(:settings) { create(:ai_assistant_provider_settings) }
   let(:client) { described_class.new(settings: settings, conversation: conversation) }
 
@@ -136,6 +136,12 @@ RSpec.describe AiAssistant::Assistant::ProviderClient do
       "set_domain_skeleton",
       "start_subsystem_build"
     )
+  end
+
+  it "exposes only the sub-system build to a customer admin" do
+    conversation.update!(user: create(:user, :admin, customer: customer))
+
+    expect(client.native_tools.map(&:name)).to eq(["start_subsystem_build"])
   end
 
   it "exposes native tools for AWS Bedrock" do

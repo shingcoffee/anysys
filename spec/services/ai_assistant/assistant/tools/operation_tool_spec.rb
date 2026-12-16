@@ -4,7 +4,7 @@ require "rails_helper"
 
 RSpec.describe AiAssistant::Assistant::Tools::OperationTool do
   let(:customer) { create(:customer) }
-  let(:admin) { create(:user, :admin, customer: customer) }
+  let(:admin) { find_or_create_platform_owner }
   let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: admin) }
   let(:session) do
     AiAssistant::Assistant::Tools::Session.new(

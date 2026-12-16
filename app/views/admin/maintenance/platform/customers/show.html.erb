@@ -1,4 +1,4 @@
-<% profile = Platform::Customers::ProfileComponent.new(customer: @customer) %>
+<% profile = Platform::Customers::ProfileComponent.new(customer: @customer, overview: @overview, platform_customer_id: current_customer_id) %>
 <% actions = if profile.in_trash?
   [
     {
@@ -15,15 +15,24 @@
     }
   ]
 else
-  active_actions = [
-    {
-      label: t("maint_platform.customers.show.edit_profile"),
-      path: edit_admin_maintenance_platform_customer_path(current_customer_id, @customer),
-      variant: :primary,
-      icon: :edit,
+  active_actions = []
+  if @customer.id != Authentication::User::PLATFORM_CUSTOMER_ID && Current.acting_as_customer&.id != @customer.id
+    active_actions << {
+      label: t("maint_platform.customers.index.act_as"),
+      path: admin_maintenance_platform_customer_context_path(current_customer_id, target_customer_id: @customer.id),
+      method: :patch,
+      variant: :secondary,
+      data: { turbo_frame: "_top" },
       class: "min-h-11 w-full whitespace-normal sm:w-auto"
     }
-  ]
+  end
+  active_actions << {
+    label: t("maint_platform.customers.show.edit_profile"),
+    path: edit_admin_maintenance_platform_customer_path(current_customer_id, @customer),
+    variant: :primary,
+    icon: :edit,
+    class: "min-h-11 w-full whitespace-normal sm:w-auto"
+  }
   if @customer.id != Authentication::User::PLATFORM_CUSTOMER_ID
     active_actions << {
       label: t("maint_platform.customers.show.move_to_trash"),
@@ -44,8 +53,9 @@ end %>
     { label: @customer.name }
   ],
   title: @customer.name,
-  description: t("maint_platform.customers.show.description"),
+  description: profile.header_description,
   wrap_title: true,
+  wrap_actions: true,
   icon_path: Platform::Customers::ProfileComponent::HEADER_ICON,
   icon_class: "bg-accent-subtle text-accent",
   badges: profile.header_badges,

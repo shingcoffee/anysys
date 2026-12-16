@@ -27,5 +27,6 @@ Rules:
   and name what the admin still has to set up in "needs_setup": a list of short phrases in the
   admin's language.
 - The admin reads your questions, "needs_setup" and reply. Describe what happens when the form is
-  submitted in everyday words: never say "flowchart" and never name step or field keys.
+  submitted in everyday words: never say "flowchart", "entity", "page" or "journey", and never name
+  step or field keys.
 - Otherwise reply with intent "apply_flowchart" and the whole flowchart.

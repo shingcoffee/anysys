@@ -14,12 +14,20 @@ RSpec.describe AiAssistant::Assistant::WelcomePrompts do
     expect(prompts.continue_prompt).to eq("latest")
   end
 
-  it "lists recent customer-owned entities and pages, not another tenant" do
+  it "offers a customer admin no recent entities or pages" do
+    create(:entity, customer: customer, name: "Student")
+    create(:page, customer: customer, name: "Homepage")
+
+    expect(described_class.call(customer_id: customer.id, viewer: create(:user, :admin, customer: customer)).chips).to eq([])
+    expect(described_class.call(customer_id: customer.id).chips).to eq([])
+  end
+
+  it "lists recent customer-owned entities and pages to the platform owner, not another tenant" do
     entity = create(:entity, customer: customer, name: "Student")
     page = create(:page, customer: customer, name: "Homepage")
     other = create(:customer)
     create(:entity, customer: other, name: "Foreign")
-    prompts = described_class.call(customer_id: customer.id, messages: [])
+    prompts = described_class.call(customer_id: customer.id, messages: [], viewer: find_or_create_platform_owner)
     labels = prompts.chips.map(&:label)
     expect(labels).to include("Student", "Homepage")
     expect(labels).not_to include("Foreign")

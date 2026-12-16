@@ -271,6 +271,9 @@
                   <% else %>
                     <%= plain_cell(row, col) %>
                   <% end %>
+                  <% if idx.positive? && (sub = subtitle_for(row, col)) %>
+                    <p class="text-xs text-text-muted mt-0.5 truncate"><%= sub %></p>
+                  <% end %>
                 </td>
               <% end %>
               <% if has_row_actions? %>

@@ -55,11 +55,23 @@ RSpec.describe "Admin::Modules::AiAssistant::Messages", type: :request do
 
     it_behaves_like "an admin-guarded request", :get
 
-    it "lists what this tenant owns and nothing from another tenant" do
+    it "lists nothing for a customer admin, who has no mentions" do
       sign_in admin
       enable_ai_assistant!(customer)
-      entity = create(:entity, customer: customer, name: "Invoice", display_label: "Invoices")
+      create(:entity, customer: customer, name: "Invoice", display_label: "Invoices")
       create(:flowchart, customer: customer, name: "Issue invoice")
+
+      get "#{path}/mentions", headers: json_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("mentions")).to eq([])
+    end
+
+    it "lists this tenant's entities and flowcharts for the platform owner, nothing from another tenant" do
+      sign_in find_or_create_platform_owner
+      enable_ai_assistant!(customer)
+      entity = create(:entity, customer: customer, name: "Invoice", display_label: "Invoices")
+      flowchart = create(:flowchart, customer: customer, name: "Issue invoice")
       create(:entity, customer: create(:customer), name: "Foreign")
 
       get "#{path}/mentions", headers: json_headers
@@ -67,26 +79,13 @@ RSpec.describe "Admin::Modules::AiAssistant::Messages", type: :request do
       expect(response).to have_http_status(:ok)
       mentions = response.parsed_body.fetch("mentions")
       expect(mentions).to include("kind" => "entity", "id" => entity.id, "name" => "Invoice", "label" => "Invoices")
-      expect(mentions.map { |row| row["name"] }).not_to include("Foreign")
-      expect(mentions.map { |row| row["kind"] }).not_to include("flowchart")
-    end
-
-    it "lists flowcharts for the platform owner" do
-      sign_in find_or_create_platform_owner
-      enable_ai_assistant!(customer)
-      create(:entity, customer: customer, name: "Invoice")
-      flowchart = create(:flowchart, customer: customer, name: "Issue invoice")
-
-      get "#{path}/mentions", headers: json_headers
-
-      expect(response).to have_http_status(:ok)
-      mentions = response.parsed_body.fetch("mentions")
       expect(mentions).to include(
         "kind" => "flowchart",
         "id" => flowchart.id,
         "name" => "Issue invoice",
         "label" => "Issue invoice"
       )
+      expect(mentions.map { |row| row["name"] }).not_to include("Foreign")
     end
 
     it "refuses when the module is disabled for the tenant" do

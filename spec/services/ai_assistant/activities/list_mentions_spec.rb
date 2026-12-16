@@ -14,12 +14,22 @@ RSpec.describe AiAssistant::Activities::ListMentions do
     invoice = create(:entity, customer: customer, name: "Invoice", display_label: "Invoices")
     create(:entity, customer: create(:customer), name: "Foreign")
 
-    result = described_class.call(customer: customer)
+    result = described_class.call(customer: customer, viewer: find_or_create_platform_owner)
 
     expect(result.success?).to be(true)
     expect(result.http_status).to eq(200)
     expect(result.mentions.map(&:as_json))
       .to eq([{ "kind" => "entity", "id" => invoice.id, "name" => "Invoice", "label" => "Invoices" }])
+  end
+
+  it "gives a customer admin nothing to mention" do
+    enable!
+    create(:entity, customer: customer, name: "Invoice")
+
+    result = described_class.call(customer: customer, viewer: create(:user, :admin, customer: customer))
+
+    expect(result.success?).to be(true)
+    expect(result.mentions).to eq([])
   end
 
   it "includes flowcharts for the platform owner" do

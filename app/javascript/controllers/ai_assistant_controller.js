@@ -1093,7 +1093,11 @@ export default class extends Controller {
 
   #setMentionsOpen(open) {
     this.mentionOpen = open
-    if (this.hasMentionMenuTarget) this.mentionMenuTarget.classList.toggle("hidden", !open)
+    // A panel with nothing to mention has no menu, and its composer is a plain
+    // textbox that must not carry combobox state.
+    if (!this.hasMentionMenuTarget) return
+
+    this.mentionMenuTarget.classList.toggle("hidden", !open)
     if (!this.hasComposerTarget) return
 
     this.composerTarget.setAttribute("aria-expanded", String(open))

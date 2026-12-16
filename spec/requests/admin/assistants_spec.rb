@@ -20,11 +20,38 @@ RSpec.describe "Admin::Assistants#show", type: :request do
     expect(response).to have_http_status(:ok)
     expect(response.body).to include(I18n.t("ai_assistant.assistant.title"))
     expect(response.body).not_to include(I18n.t("ai_assistant.assistant.what"))
-    expect(response.body).to include(I18n.t("ai_assistant.assistant.how"))
+    expect(response.body).to include(I18n.t("ai_assistant.assistant.how_typed"))
     expect(response.body).to include(I18n.t("ai_assistant.assistant.placeholder"))
     expect(response.body).to include("data-controller=\"ai-assistant\"")
     expect(response.body).to include(%(id="ai_assistant_composer"))
     expect(response.body).not_to include(I18n.t("admin_misc.dashboard.quick_actions"))
+  end
+
+  it "hides the microphone even with a transcription vendor configured" do
+    enable_assistant!
+    expect(AiAssistant::ProviderSettings.configured_for?(:transcribe)).to be(true)
+
+    get "/#{customer.id}/admin/assistant"
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include('data-controller="speech-to-text"')
+    expect(response.body).not_to include('data-speech-to-text-target="button"')
+    expect(response.body).not_to include(I18n.t("ai_assistant.assistant.how"))
+  end
+
+  it "offers a customer admin the system, website and help starters only" do
+    enable_assistant!
+    enable_module!("website", customer)
+
+    get "/#{customer.id}/admin/assistant"
+
+    %w[build_system create_website find_guide].each do |key|
+      expect(response.body).to include(ERB::Util.html_escape(I18n.t("ai_assistant.assistant.prompts.#{key}")))
+    end
+    %w[create_entity create_flowchart new_page enable_module].each do |key|
+      expect(response.body).not_to include(ERB::Util.html_escape(I18n.t("ai_assistant.assistant.prompts.#{key}")))
+    end
+    expect(response.body).not_to include(%(id="ai_assistant_mention_menu"))
   end
 
   it "renders prior assistant messages on the assistant page" do

@@ -46,7 +46,7 @@
           </span>
           <%# h3, not h1: the panel's own h2 sits above it in document order. %>
           <h3 class="text-xl font-semibold tracking-tight text-text-primary sm:text-2xl"><%= greeting %></h3>
-          <p class="mt-2 max-w-md text-body-sm text-text-muted"><%= t("ai_assistant.assistant.how") %></p>
+          <p class="mt-2 max-w-md text-body-sm text-text-muted"><%= how_hint %></p>
 
           <p class="mt-6 text-label"><%= t("ai_assistant.assistant.try") %></p>
           <%# The card count varies with flowchart visibility and the Website
@@ -152,27 +152,33 @@
         <%# Suppressed on the whole menu, not just its rows: the padding and the
             scrollbar are part of it too, and letting mousedown through there
             blurs the composer and closes the menu mid-drag. %>
-        <div class="absolute bottom-full left-0 z-20 mb-2 hidden w-full overflow-hidden rounded-xl bg-surface shadow-float ring-1 ring-border-subtle"
-             data-ai-assistant-target="mentionMenu"
-             data-action="mousedown->ai-assistant#preventBlur pointerdown->ai-assistant#preventBlur"
-             id="<%= mention_menu_id %>"
-             role="listbox"
-             aria-label="<%= mention_hint %>">
-          <ul class="max-h-60 overflow-y-auto py-1" data-ai-assistant-target="mentionList" role="presentation"></ul>
-        </div>
+        <% if mentions? %>
+          <div class="absolute bottom-full left-0 z-20 mb-2 hidden w-full overflow-hidden rounded-xl bg-surface shadow-float ring-1 ring-border-subtle"
+               data-ai-assistant-target="mentionMenu"
+               data-action="mousedown->ai-assistant#preventBlur pointerdown->ai-assistant#preventBlur"
+               id="<%= mention_menu_id %>"
+               role="listbox"
+               aria-label="<%= mention_hint %>">
+            <ul class="max-h-60 overflow-y-auto py-1" data-ai-assistant-target="mentionList" role="presentation"></ul>
+          </div>
+        <% end %>
         <%= render SpeechToText::DictateFieldComponent.new(field_id: composer_id, layout: :composer,
-              destination: SpeechToText::Clip::DESTINATION_ASSISTANT, conversation_id: conversation_id) do |field| %>
+              destination: SpeechToText::Clip::DESTINATION_ASSISTANT, conversation_id: conversation_id,
+              enabled: dictation_enabled?) do |field| %>
           <label class="sr-only" for="<%= composer_id %>"><%= t("ai_assistant.assistant.placeholder") %></label>
           <%# role="combobox" is what makes aria-expanded / aria-controls /
-              aria-activedescendant valid on this element. %>
+              aria-activedescendant valid on this element, so it goes with the
+              mention menu it controls. %>
           <textarea id="<%= composer_id %>"
                     rows="1"
-                    role="combobox"
+                    <% if mentions? %>
+                      role="combobox"
+                      aria-controls="<%= mention_menu_id %>"
+                      aria-expanded="false"
+                      aria-autocomplete="list"
+                      aria-haspopup="listbox"
+                    <% end %>
                     aria-describedby="<%= hint_id %> <%= error_id %>"
-                    aria-controls="<%= mention_menu_id %>"
-                    aria-expanded="false"
-                    aria-autocomplete="list"
-                    aria-haspopup="listbox"
                     <%= "disabled" if turns_exhausted? %>
                     data-speech-to-text-target="field"
                     data-ai-assistant-target="composer"
@@ -238,7 +244,9 @@
       <div class="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p id="<%= hint_id %>" class="text-caption text-text-muted">
           <%= t("ai_assistant.assistant.composer_hint") %>
-          <span class="hidden sm:inline"><%= mention_hint %></span>
+          <% if mention_hint %>
+            <span class="hidden sm:inline"><%= mention_hint %></span>
+          <% end %>
         </p>
         <div class="flex items-center gap-3">
           <p class="text-caption text-text-tertiary <%= "hidden" if turns_hint.nil? %>"

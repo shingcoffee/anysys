@@ -27,6 +27,8 @@ AI 助手是功能模块 `ai_assistant`。`FeatureModules::AiAssistant::Registra
 
 上传格式、时长、后台任务以及成功转写的含义见[语音转文字](speech-to-text)。
 
+助手面板目前隐藏听写按钮：`AiAssistant::AssistantPanelComponent::DICTATION_ENABLED` 为 false，并作为 `enabled:` 传给 `SpeechToText::DictateFieldComponent`。转写端点、供应商、设置和录音时长上限均不变，把该常量改回 true 即可恢复麦克风。
+
 流程图名称只在 `FlowchartVisibility.allowed?` 为真时进入提及、目录工具和流程图轮次。该判断等于 `platform_owner?`。流程图输出契约（`FlowchartDefinitions::StructureSchema`）及其调色板由 `CodeGenerators::ActionCatalog.export` 生成，步骤动作与字段名不会与已移植生成器脱节。用 `bin/rails ai_assistant:flowchart_schema` 重新生成已提交的快照。参见 [flowchart-builder](flowchart-builder)。
 
 助手以工具方式调用[操作 API](operations-api) 来创建和修改实体结构：`get_entity` 读取，`create_entity` 创建并立即生效，`update_entity` 修改且一律等待管理员处理：点击**应用更改**批准方案，或点击**放弃**撤回。无效调用返回带类型的违规项，由模型自行修正、向用户提问或说明原因。模型最终回复的文本不会写入任何数据。遇到只能由管理员决定的事项时，模型以问题卡片提问（结构化的 `questions`，建议答案已预选）；代管理员做出的重要决定，以 `assumptions` 列在回复下方。
@@ -96,7 +98,7 @@ Finalizer 在 `metadata["website_undo"]["pages"]` 保存新增／修改 Undo 条
 
 用户消息里的每张图片以 `upload:<ActiveStorage::Attachment id>` 标识（`Websites::Assistant::Uploads`）。`PromptBuilder` 在用户轮次末尾附上一行清单（标记、文件名、方向、尺寸），并按整轮回放最新几轮的图片，上限为 `PromptBuilder::MAX_REPLAYED_IMAGES`（16）张、`MAX_REPLAYED_BYTES`（20 MB）。每条消息最多 `Attachments::MAX_FILES`（8）张图片，单张不超过 `MAX_BYTES`（5 MB），合计不超过 `MAX_TOTAL_BYTES`（20 MB），因此最新一轮图片总能放进一次供应商请求；输入框在上传前按同样的限制检查。图片字段只接受本会话的标记、租户站点已在用的 URL，或留空；留空由 `Websites::Skeletons.decorate_sections` 填入图库照片。写入时，`Websites::Activities::ImportMedia` 把引用到的 blob 复制到租户网站媒体（同一 blob 只复制一次），标记换成 `/:customer_id/site/media/:signed_id`。聊天附件始终保持原样。副本由 `Websites::ImageFit.rendition` 在导入时一次生成：长边已达 1920 像素的照片与 GIF 逐字节复制；更小的 JPEG、PNG、WebP 经 `image_processing` 按比例放大，向 1920 像素靠拢，最多 4 倍，并轻微锐化。整个过程不缩小、不裁切、不拉伸。图片库无法读取的文件按原样复制。处理后端由 `config.active_storage.variant_processor` 决定：优先 libvips，主机未装 libvips 时用 ImageMagick（`config/initializers/active_storage_image_processor.rb`）；Active Storage 也靠同一设置记录图片宽高。站点按原字节发送副本。分区用 `Websites::FittedPhotoComponent` 渲染这些导入照片（`ImageFit.fitted?`）：以 `object-contain` 完整显示照片，背后用同一张照片的模糊副本铺满画幅，主体不会被裁掉。其他媒体仍用 `object-cover`。文档保存失败或保存时抛出异常，本次复制出的副本都会被清除。只有导入副本的 URL 仍出现在租户某个页面上时，上传才算已放置（`ImportMedia.placed_source_ids`）；管理员之后移除的照片会再次提示放置。文档漏放已上传的图片时，处理器先发一次修复提示；之后照常写入，并在回复中列出未放置的文件名。
 
-`Tools::Session` 实现 `list_catalog`、`generate_page`、`verify_artifact` 及所有已注册的操作。`list_catalog` 以操作词汇返回租户的非桥接实体（`EntityDefinitions::Api::Mapper#from_entity`，含 `version`），并在 `processing` 下为每位管理员附上租户自己的表单处理（`FlowchartDefinitions::Catalog`）。装了 `GenerationWriteGuard` 时，`generate_page` 的写入经过它。`supports_native_tools?` 的供应商还会收到 `ListCatalog`、`GeneratePageTool`、`VerifyArtifactTool`，以及每个 `available?` 为真的操作对应的一个 `Tools::OperationTool`。它们都是 `RubyLLM::Tool`，`execute` 回到同一个 session；`OperationTool` 的名称取操作键，描述取 `summary`，参数取投影后的契约。不支持原生工具的供应商从提示词分区 `Prompt::Sections::OperationTools` 获得同样的操作：其中列出每份投影契约，以及由 `Loop` 执行的 `{"tool": "<name>", "arguments": {…}}` 约定。`Llm` 把原生工具调用限制在 `Llm::MAX_TOOL_CALLS`（8），超出则抛出 `Llm::ToolLimitExceeded`。
+`Tools::Session` 实现 `list_catalog`、`generate_page`、`verify_artifact` 及所有已注册的操作。`list_catalog` 以操作词汇返回租户的非桥接实体（`EntityDefinitions::Api::Mapper#from_entity`，含 `version`），并在 `processing` 下附上租户自己的表单处理（`FlowchartDefinitions::Catalog`）。只有 `Capabilities#tool?` 允许的工具才会提供和派发，因此租户管理员的对话里只有 `start_subsystem_build`（见《客户对话》）。装了 `GenerationWriteGuard` 时，`generate_page` 的写入经过它。`supports_native_tools?` 的供应商还会收到 `ListCatalog`、`GeneratePageTool`、`VerifyArtifactTool`，以及每个 `available?` 为真的操作对应的一个 `Tools::OperationTool`。它们都是 `RubyLLM::Tool`，`execute` 回到同一个 session；`OperationTool` 的名称取操作键，描述取 `summary`，参数取投影后的契约。不支持原生工具的供应商从提示词分区 `Prompt::Sections::OperationTools` 获得同样的操作：其中列出每份投影契约，以及由 `Loop` 执行的 `{"tool": "<name>", "arguments": {…}}` 约定。`Llm` 把原生工具调用限制在 `Llm::MAX_TOOL_CALLS`（8），超出则抛出 `Llm::ToolLimitExceeded`。
 
 两条工具路径都进入 `Session#dispatch_operation`。它以通道 `assistant`、会话用户为执行者，带上会话与 generation、幂等键 `gen-<generation id>-<operation key>-<input digest>`，以及包裹 `GenerationWriteGuard` 的 `around_write`，运行 `Operations::Activities::Execute`。模型收到 `Outcome#to_tool_payload`，含 `next_step`；调用被拒绝时另带 `attempts_remaining`。`Prompt::Sections::OperationTools`（`documents/operation_tools.md`）要求模型：更新前先调用 `get_entity`，并把返回的 `version` 作为 `expected_version`；`create_entity` 只用于新名称；每轮把所有变更合并为一次 `update_entity` 调用。遇到 `fix_payload` 时发送完整的修正调用，不向管理员提及错误；遇到 `ask_user` 时返回 `clarify`，每项一个问题，违规项给出的候选作为选项；遇到 `refresh` 时重新调用 `get_entity` 再重建；遇到 `blocked` 时说明原因后停止。挂起更新的回复不再提其他问题，管理员对它回答「是」或「否」便不会有歧义。
 
@@ -112,11 +114,23 @@ Finalizer 在 `metadata["website_undo"]["pages"]` 保存新增／修改 Undo 条
 
 `AiAssistant::Providers` 加载 `app/services/ai_assistant/providers`。`OpenaiWhisper` 调用 `register!` 和 `default!`。会流式输出并接受原生工具的生成供应商：`openai_whisper`（`Llm` 供应商 `:openai`）、`deepseek`（`:deepseek`）、`qwen`（`Llm` 供应商 `:openai`，基址为 DashScope）、`aws_bedrock`（`:bedrock`）。`cursor` 通过 Cloud Agents 生成，忽略 `on_chunk`，不做转写。`aws_transcribe` 和 `aliyun` 只做转写；`#chat` 留在基类的失败关闭结果上。`ProviderSettings` 每个供应商一行。`transcribe_active` 与 `generation_active` 是部分唯一索引：`activate_for!` 清掉其他行的同一标记。`active_for` 只在 `configured?` 为真时返回该行。
 
-`Mentions` 用租户自己的实体名解析 `@`；流程图名只对 `FlowchartVisibility` 允许的查看者解析。`ListMentions` 用同一份名单给输入框菜单。`Prompt::Sections::EntityPlatform` 在查看者未被允许时去掉流程图能力那一条。`Prompt::Sections::FlowchartCatalog` 在未被允许时不输出。流程图提示词大纲只由流程图处理器使用，其他查看者不会被 `TurnProcessor` 带进那一步；子系统构建的 `AuthorProcessing` 也会使用（见下文）。
+`Mentions` 只为平台所有者（`Capabilities#builder?`）解析 `@`：租户自己的实体名，以及 `FlowchartVisibility` 允许时的流程图名。`ListMentions` 用同一份名单给输入框菜单。`Prompt::Sections::EntityPlatform` 在查看者未被允许时去掉流程图能力那一条。`Prompt::Sections::FlowchartCatalog` 在未被允许时不输出。流程图提示词大纲只由流程图处理器使用，其他查看者不会被 `TurnProcessor` 带进那一步；子系统构建的 `AuthorProcessing` 也会使用（见下文）。
 
 `AiAssistant::ReconcileGenerationsJob` 每 15 分钟运行一次，把停滞的代标为超时（`running` 超过 30 分钟，`queued` 超过 10 分钟）。
 
 Cookie 会话的输入框是 `Admin::Modules::AiAssistant::MessagesController`。桌面客户端用 `Admin::Assistant::MessagesController`，它包含 `Oauth::BearerAuthenticatable`，并拒绝 Cookie 会话。参见 [authentication](authentication)。
+
+### 客户对话
+
+`AiAssistant::Assistant::Capabilities` 决定对话向用户提供什么。平台所有者（`builder?`，即 `platform_owner?`）可用本页全部功能；其他管理员只有三项：通过 `start_subsystem_build`（`Capabilities::CUSTOMER_TOOLS` 的唯一条目）生成领域管理系统、生成网站页面，以及链接到客户帮助指南。
+
+- `Prompt::Composer` 改用 `customer` 大纲而非 `entity`：`CustomerRole`、`OperationTools`（配 `documents/operation_tools_customer.md`）、`Clarifying`、去掉构建者专用条目的 `SubsystemBuilds`、各网站分区、`HelpGuides` 和 `SubsystemCatalog`。其中没有实体编写与目录、页面处理、流程图交接、待批准提案或提及。
+- `HelpGuides`（两种大纲都有）列出 `CustomerDocs::Catalog` 的每份指南及其确切路径 `/:cid/admin/help/docs/<slug>?locale=<locale>`，因此“告诉我如何管理用户”会得到指向 `users` 指南的链接。
+- `Tools::Session`、`Mentions`、`ListMentions` 和 `WelcomePrompts` 均遵循 `Capabilities`；面板显示**管理系统**、**网站**和**帮助**入口卡片，不显示 `@` 菜单。
+- `TurnProcessor#apply_operation_proposal` 拒绝查看者已无权调用的操作所搁置的提案，例如对话中较早搁置的 `update_entity`。
+- 面向客户的文字只说 management system、records、forms、workflows、form processing 和 Look（中文为管理系统、记录、表单、流程、表单处理和外观风格），从不说 entity、journey、flowchart、page skeleton、domain 或 sub-system，中文同样不说实体、流程图、页面骨架、业务域或子系统；只有网站才有页面。
+
+这只收窄对话。租户管理员的构建仍以该管理员身份在后台运行全部阶段——设计业务流程，创建业务域、实体、流程及其页面，编写处理、绑定和上线——所用操作的 `available?` 仍对租户管理员开放。不要为了在对话中隐藏工具而收窄 `available?`。
 
 ### 资源自动上线
 
@@ -134,7 +148,7 @@ Cookie 会话的输入框是 `Admin::Modules::AiAssistant::MessagesController`�
 
 ### 子系统构建
 
-模型在某一轮建好实体后，由构建在后台补全该业务域。模型调用 `start_subsystem_build`（见[操作 API](operations-api)），传入 `list_journey_options` 给出的流程键和管理员描述的表单处理。操作保存一条 `AiAssistant::SubsystemBuild`（`ai_assistant_subsystem_builds`：`customer_id`、`conversation_id`、`user_id`、`status`、`stage`，以及 JSON 列 `blueprint`、`questions`、`answers`、`results`），并入队 `AiAssistant::SubsystemBuildJob`。部分唯一索引保证每个对话至多一条 `running` 或 `waiting_for_answers` 的构建。`Prompt::Sections::SubsystemBuilds`（`documents/subsystem_builds.md`）和 `Prompt::Sections::PageProcessing` 向每位管理员说明这一能力。
+模型在某一轮建好实体后，由构建在后台补全该业务域。模型调用 `start_subsystem_build`（见[操作 API](operations-api)），传入 `list_journey_options` 给出的流程键和管理员描述的表单处理。操作保存一条 `AiAssistant::SubsystemBuild`（`ai_assistant_subsystem_builds`：`customer_id`、`conversation_id`、`user_id`、`status`、`stage`，以及 JSON 列 `blueprint`、`questions`、`answers`、`results`），并入队 `AiAssistant::SubsystemBuildJob`。部分唯一索引保证每个对话至多一条 `running` 或 `waiting_for_answers` 的构建。`Prompt::Sections::SubsystemBuilds`（`documents/subsystem_builds.md`）向每位管理员说明这一能力；`Prompt::Sections::PageProcessing` 只在平台所有者的大纲中。
 
 对话当前的 generation 仍在进行时，`SubsystemBuildJob` 在 `GENERATION_WAIT`（5 秒）后重新入队自己。随后设置 `Current.customer` 和管理员的语言（`AiAssistant::Locale.for`），调用 `AiAssistant::Subsystems::Build`。`Build` 再次检查用户（已启用，且为平台所有者或该客户的管理员）、模块和生成供应商，然后从保存的 `stage` 起依次执行各阶段：
 
@@ -154,7 +168,7 @@ Cookie 会话的输入框是 `Admin::Modules::AiAssistant::MessagesController`�
 
 **取消与显示。**构建消息带 `metadata["subsystem_build"] = {"id"}`，发起构建的那条回复也带（`Tools::Session#record_subsystem_build`、`Finalizer`）。`MessageComponent` 重新读取构建，显示状态徽标；构建进行中时还显示**取消构建**，提交到 `POST /:cid/admin/modules/ai_assistant/messages/:id/cancel_build`。`Activities::CancelSubsystemBuild` 只能经调用者本人对话中的消息找到构建（否则 404），构建结束后返回 422 `cancel.not_active`。构建每次发消息或被取消时，之前的构建消息都会重新广播。
 
-**租户措辞。**构建和 `set_page_processing` 对租户管理员开放，因此相关文字只说“表单处理”，从不说“流程图”。编写失败时显示 `build.processing_unwritten`，而非流程图轮次的消息；绑定被拒时显示 `BindFlowchart` 的 `reasons`；指令要求模型在问题、`needs_setup` 和回复中都不用这个词。平台所有者看到的是详细消息。
+**租户措辞。**构建对租户管理员开放，因此相关文字只说“表单处理”，从不说“流程图”；构建消息和报告说记录、表单、流程和外观风格，而不说实体、页面、journey 和页面骨架。编写或组装失败时显示 `build.processing_unwritten`；流程保留为草稿时显示 `build.draft_needs_support`，而非上线阻碍；绑定被拒时显示 `BindFlowchart` 的 `reasons`；指令要求模型在问题、流程名称与描述、`needs_setup` 和回复中都不用这些词。平台所有者看到的是详细消息（`Build#owner_view?`）。
 
 ## 需要特别注意
 
@@ -201,7 +215,7 @@ runner 导出已解析的 `create_entity`、`update_entity`、`get_entity` 契�
 :::
 
 :::attention
-`FlowchartVisibility.allowed?` 是流程图提及、对话流程图轮次和流程图提案的门闩。`AiAssistant::Assistant::Mentions.kinds_for`、`Prompt::Context#flowchart_visible?`、`Prompt::Sections::EntityPlatform`、`Prompt::Sections::FlowchartCatalog` 和 `TurnProcessor#flowchart_visible?` 都调用它。只有 `Authentication::User#platform_owner?` 为真。租户管理员拿不到流程图目录文本、流程图提及候选，也不会进入对话中的 `FlowchartDefinitions::Assistant::Processor` 轮次。但他们可通过 `set_page_processing`、`list_catalog` 的 `processing` 和子系统构建使用表单处理，相关文字都不出现“flowchart”；构建会在后台替他们运行处理器。
+`FlowchartVisibility.allowed?` 是流程图提及、对话流程图轮次和流程图提案的门闩。`AiAssistant::Assistant::Mentions.kinds_for`、`Prompt::Context#flowchart_visible?`、`Prompt::Sections::EntityPlatform`、`Prompt::Sections::FlowchartCatalog` 和 `TurnProcessor#flowchart_visible?` 都调用它。只有 `Authentication::User#platform_owner?` 为真。租户管理员拿不到流程图目录文本、流程图提及候选，也不会进入对话中的 `FlowchartDefinitions::Assistant::Processor` 轮次。他们只能通过子系统构建使用表单处理，相关文字不出现“flowchart”；构建会在后台替他们运行处理器。`set_page_processing` 和 `list_catalog` 是平台所有者的对话工具（见《客户对话》）。
 :::
 
 :::attention

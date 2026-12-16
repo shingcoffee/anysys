@@ -16,9 +16,9 @@
       pagination:  @pagination,
       params:      @table_context || {},
       base_path:   admin_maintenance_platform_customers_path(current_customer_id),
-      search:      { param: :q, placeholder: t("maint_platform.customers.index.search_placeholder") },
+      search:      { param: :q, placeholder: t("maint_platform.customers.index.search_placeholder_with_email") },
       row_path:    ->(c) { admin_maintenance_platform_customer_path(current_customer_id, c) },
-      row_actions: ->(c) {
+      row_menu_actions: ->(c) {
         actions = []
         if c.id != Authentication::User::PLATFORM_CUSTOMER_ID && Current.acting_as_customer&.id != c.id
           actions << {

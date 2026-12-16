@@ -30,12 +30,15 @@ module SpeechToText
     #   control), :assistant posts it to the AI assistant as a user turn (the
     #   dashboard composer). Sent to the server and recorded on the Clip, so the
     #   transcribe job never has to guess from the field's DOM id.
+    # @param enabled [Boolean] false hides the microphone however the provider
+    #   and module are set, leaving just the field (and any trailing actions).
     def initialize(field_id:, layout: :inline, destination: SpeechToText::Clip::DESTINATION_FIELD,
-                   conversation_id: nil, **html_attributes)
+                   conversation_id: nil, enabled: true, **html_attributes)
       @field_id = field_id
       @layout = layout.to_sym
       @destination = SpeechToText::Clip.normalize_destination(destination)
       @conversation_id = conversation_id
+      @enabled = enabled
       @html_attributes = html_attributes
     end
 
@@ -123,6 +126,7 @@ module SpeechToText
     private
 
     def widget_eligible?
+      return false unless @enabled
       return false unless safe_current_user&.admin_or_owner?
 
       cid = safe_customer_id

@@ -572,7 +572,7 @@ In the assistant, `Tools::Session::MAX_ATTEMPTS` (3) counts rejected calls of an
 :::
 
 :::attention
-Tenant admins read what the model repeats from `set_page_processing`, `start_subsystem_build` and `list_catalog`, so their summaries, contracts and violation messages never say "flowchart". Shared defs count: `entity.defs.json` is part of `create_entity`. `spec/services/ai_assistant/assistant/tools/session_spec.rb` fails if any tool a tenant admin receives contains the word, and `prompt_builder_spec.rb` fails if their entity prompt does. Detailed binding reasons go to the platform owner only.
+Tenant admins read what the model repeats from `start_subsystem_build`, the only tool their chat offers (`AiAssistant::Assistant::Capabilities::CUSTOMER_TOOLS`), and their builds run `set_page_processing`'s binding contract in the background, so these summaries, contracts and violation messages never say "flowchart". The chat narrowing is not an `available?` change: the build still calls the entity, domain and journey operations as the tenant admin. Shared defs count: `entity.defs.json` is part of `create_entity`. `spec/services/ai_assistant/assistant/tools/session_spec.rb` fails if any tool a tenant admin receives contains the word, and `prompt_builder_spec.rb` fails if their entity prompt does. Detailed binding reasons go to the platform owner only.
 :::
 
 ## Key code

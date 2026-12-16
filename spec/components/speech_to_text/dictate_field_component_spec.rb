@@ -88,6 +88,13 @@ RSpec.describe SpeechToText::DictateFieldComponent, type: :component do
       enable_widget!(transcribe: false, generation: true)
       expect(component.render?).to be(false)
     end
+
+    it "is false when switched off, however the module and provider are set" do
+      disabled = described_class.new(field_id: "field_name", enabled: false)
+      allow(disabled).to receive(:helpers).and_return(stub_view_helpers(current_user: user))
+      enable_widget!
+      expect(disabled.render?).to be(false)
+    end
   end
 
   describe "rendering" do
@@ -141,6 +148,21 @@ RSpec.describe SpeechToText::DictateFieldComponent, type: :component do
       expect(page).not_to have_css("button.absolute")
     ensure
       Current.customer = previous_customer
+    end
+
+    it "keeps the field and trailing actions but no mic when switched off" do
+      allow_any_instance_of(described_class).to receive(:helpers).and_return(stub_view_helpers(current_user: user))
+      enable_widget!
+
+      render_inline(described_class.new(field_id: "field_name", layout: :composer, enabled: false)) do |field|
+        field.with_trailing_actions { "<button type='button'>Send</button>".html_safe }
+        input_html
+      end
+
+      expect(page).to have_css("input#field_name")
+      expect(page).to have_button("Send")
+      expect(page).not_to have_css("[data-controller='speech-to-text']")
+      expect(page).not_to have_css("button[data-speech-to-text-target='button']")
     end
   end
 

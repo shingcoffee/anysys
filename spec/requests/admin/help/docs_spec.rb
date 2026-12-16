@@ -599,7 +599,7 @@ RSpec.describe "Admin::Help::Docs", type: :request do
 
         next_link = document.at_css("[data-docs-footer-sequence] a:last-child")
         get next_link["href"]
-        expect_chinese_guide("将助手请求落实为已审核成果")
+        expect_chinese_guide("借助助手搭建系统或网站")
 
         previous_link = document.at_css("[data-docs-footer-sequence] a:first-child")
         get previous_link["href"]

@@ -4,7 +4,8 @@ require "rails_helper"
 
 RSpec.describe "Operations API assistant clarification" do
   let(:customer) { create(:customer) }
-  let(:admin) { create(:user, :admin, customer: customer) }
+  # Entity create/update through chat is the platform owner's builder work.
+  let(:admin) { find_or_create_platform_owner }
   let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: admin) }
   let(:user_message) do
     create(:ai_assistant_message, customer: customer, conversation: conversation, role: "user", body: "Build Opportunity.")
@@ -173,6 +174,9 @@ RSpec.describe "Operations API assistant clarification" do
     )
     run_reply
 
+    allow(FlowchartDefinitions::Assistant::Processor).to receive(:call).and_return(
+      FlowchartDefinitions::Assistant::Processor::Message.new(body: "", status: "complete")
+    )
     stub_vendor_chat(create_tool("Opportunity"), envelope("Created Opportunity."))
     user_turn!("Which stages?\nQualification, Won")
 
@@ -211,7 +215,7 @@ RSpec.describe "Operations API assistant clarification" do
   end
 
   it "persists the zh-CN declined body when a zh-CN admin types no through ReplyJob" do
-    zh_admin = create(:user, :admin, customer: customer, locale: "zh-CN")
+    zh_admin = find_or_create_platform_owner.tap { |owner| owner.update!(locale: "zh-CN") }
     zh_conversation = create(:ai_assistant_conversation, customer: customer, user: zh_admin)
     create(:entity, :with_name_status_schema, customer: customer, name: "Student")
     park_message = create(

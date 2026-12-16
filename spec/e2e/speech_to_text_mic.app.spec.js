@@ -12,6 +12,7 @@ test.use({ ignoreHTTPSErrors: true })
 
 test.describe("assistant microphone", () => {
   test.skip(!BASE, "set APP_BASE_URL to run app-backed e2e (see spec/e2e/README.md)")
+  test.skip(true, "the assistant mic is hidden while AiAssistant::AssistantPanelComponent::DICTATION_ENABLED is false")
 
   test("clicking the mic starts recording", async ({ page, assistantThread }) => {
     test.setTimeout(90000)

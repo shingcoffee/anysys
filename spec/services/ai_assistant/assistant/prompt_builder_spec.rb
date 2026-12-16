@@ -4,7 +4,10 @@ require "rails_helper"
 
 RSpec.describe AiAssistant::Assistant::PromptBuilder do
   let(:customer) { create(:customer) }
-  let(:conversation) { create(:ai_assistant_conversation, customer: customer) }
+  # The entity prompt is the platform owner's builder chat; a customer admin
+  # gets the customer outline.
+  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: find_or_create_platform_owner) }
+  let(:tenant_admin) { create(:user, :admin, customer: customer) }
 
   def system_content(mode: :entity)
     described_class.call(conversation: conversation.reload, mode: mode).first[:content]
@@ -43,6 +46,8 @@ RSpec.describe AiAssistant::Assistant::PromptBuilder do
         "Worked examples",
         "What happens when a form is submitted",
         "Finishing a sub-system in the background",
+        "Handing a turn to the flowchart designer",
+        "Help guides",
         "This workspace's entities"
       ]
     )
@@ -111,22 +116,25 @@ RSpec.describe AiAssistant::Assistant::PromptBuilder do
       expect(content).to include("work_email")
     end
 
-    it "does not teach flowcharts in the entity platform section for a tenant admin" do
-      expect(system_content).not_to include("**Flowcharts.**")
-      expect(system_content).not_to include("This workspace's flowcharts")
-    end
-
-    it "teaches a tenant admin form processing and background builds without ever saying flowchart" do
+    it "teaches a customer admin background builds and help guides without ever saying flowchart" do
+      conversation.update!(user: tenant_admin)
+      enable_module!("website", customer)
       content = system_content
 
-      expect(content).to include("## What happens when a form is submitted")
-      expect(content).to include("## Finishing a sub-system in the background")
+      expect(content).to include("## Finishing a sub-system in the background", "## Help guides", "## How to build website pages")
+      expect(content).not_to include("**Flowcharts.**", "This workspace's flowcharts", "## What happens when a form is submitted")
       expect(content).not_to match(/flowchart|流程图/i)
     end
 
-    it "teaches flowcharts when the viewer is the platform owner" do
-      conversation.update!(user: find_or_create_platform_owner)
+    it "keeps a pinned entity or page out of a customer admin's prompt" do
+      conversation.update!(user: tenant_admin)
+      entity = create(:entity, customer: customer, name: "Employee")
+      AiAssistant::Assistant::Artifact.assign_record!(conversation, record: entity)
 
+      expect(system_content).not_to include("Entity currently open in the workspace", "Employee")
+    end
+
+    it "teaches flowcharts when the viewer is the platform owner" do
       expect(system_content).to include("**Flowcharts.**")
     end
 
@@ -149,19 +157,24 @@ RSpec.describe AiAssistant::Assistant::PromptBuilder do
 
     it "names mentioned entities and tells the model to update them" do
       invoice = create(:entity, customer: customer, name: "Invoice")
-      create(:flowchart, customer: customer, name: "Issue invoice")
-      user_says("@Invoice needs a due date and @Issue invoice should email it")
+      user_says("@Invoice needs a due date")
 
       content = system_content
 
       expect(content).to include("Artifacts the admin pointed at")
       expect(content).to include("`Invoice` (existing entity, id #{invoice.id})")
-      expect(content).not_to include("`Issue invoice` (existing flowchart")
       expect(content).to include("Strip the `@`")
     end
 
+    it "names nothing for a customer admin, whose @ is plain text" do
+      conversation.update!(user: tenant_admin)
+      create(:entity, customer: customer, name: "Invoice")
+      user_says("@Invoice needs a due date")
+
+      expect(system_content).not_to include("Artifacts the admin pointed at", "existing entity")
+    end
+
     it "names a mentioned flowchart for the platform owner" do
-      conversation.update!(user: find_or_create_platform_owner)
       invoice = create(:entity, customer: customer, name: "Invoice")
       issue = create(:flowchart, customer: customer, name: "Issue invoice")
       user_says("@Invoice needs a due date and @Issue invoice should email it")
@@ -425,9 +438,11 @@ RSpec.describe AiAssistant::Assistant::PromptBuilder do
           "Worked examples",
           "What happens when a form is submitted",
           "Finishing a sub-system in the background",
+          "Handing a turn to the flowchart designer",
           "Website section kit (authoritative, generated from the live registries)",
           "Website output contract",
           "How to build website pages",
+          "Help guides",
           "This workspace's entities",
           "This workspace's website"
         ]

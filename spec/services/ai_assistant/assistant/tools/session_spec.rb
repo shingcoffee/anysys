@@ -4,9 +4,16 @@ require "rails_helper"
 
 RSpec.describe AiAssistant::Assistant::Tools::Session do
   let(:customer) { create(:customer) }
-  let(:admin) { create(:user, :admin, customer: customer) }
-  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: admin) }
-  let(:session) { described_class.new(customer: customer, viewer: admin, conversation: conversation) }
+  # The builder tools belong to the platform owner's chat; a customer admin's
+  # session is covered on its own below.
+  let(:owner) { find_or_create_platform_owner }
+  let(:tenant_admin) { create(:user, :admin, customer: customer) }
+  let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: owner) }
+  let(:session) { described_class.new(customer: customer, viewer: owner, conversation: conversation) }
+  let(:tenant_session) do
+    described_class.new(customer: customer, viewer: tenant_admin,
+                        conversation: create(:ai_assistant_conversation, customer: customer, user: tenant_admin))
+  end
   let!(:domain) { create(:entity_domain, customer: customer, name: "Academics") }
 
   def create_input(name)
@@ -38,31 +45,47 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     expect(session.effects).to be_empty
   end
 
-  it "offers a tenant admin page processing and builds through tools that never say flowchart" do
-    tools = session.native_tools
+  it "offers a customer admin only the sub-system build, in words that never say flowchart" do
+    tools = tenant_session.native_tools
     definitions = tools.map do |tool|
       { name: tool.name, description: tool.description, schema: tool.respond_to?(:params_schema) ? tool.params_schema : nil }
     end
 
-    expect(tools.map(&:name)).to include("set_page_processing", "start_subsystem_build")
+    expect(tools.map(&:name)).to eq(["start_subsystem_build"])
     expect(definitions.to_json).not_to match(/flowchart/i)
   end
 
-  it "lists the form processing pages can use, each with its id, under a neutral key for every admin" do
+  it "refuses a customer admin every builder tool, even named in text, without touching their data" do
+    student = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
+    calls = {
+      "list_catalog" => {}, "generate_page" => { "entity_id" => student.id },
+      "verify_artifact" => { "kind" => "entity", "id" => student.id },
+      "create_domain" => { "name" => "Ticketing", "color" => "teal" }, "create_entity" => create_input("Course"),
+      "get_entity" => { "entity_id" => student.id }, "update_entity" => update_input(student)
+    }
+    expect(Operations::Activities::Execute).not_to receive(:call)
+
+    calls.each do |name, args|
+      expect(tenant_session.call(name, args))
+        .to eq("ok" => false, "error" => I18n.t("ai_assistant.assistant.tools.unknown", name: name, locale: :en))
+    end
+    expect(Page.where(customer_id: customer.id)).to be_empty
+    expect(EntityDomain.find_by_name(customer.id, "Ticketing")).to be_nil
+    expect(tenant_session.operation_outcomes).to be_empty
+    expect(tenant_session.pending_proposal).to be_nil
+  end
+
+  it "lists the form processing pages can use, each with its id, under a neutral key" do
     notify = create(:flowchart, customer: customer, name: "Notify registrar", description: "Emails the registrar")
     twin = create(:flowchart, customer: customer, name: "Notify registrar", description: "Emails the dean")
     shared = Flowcharts::DefaultPageFlowchart.fetch
     create(:flowchart, customer: create(:customer), name: "Theirs")
 
     result = session.call("list_catalog")
-    owner_result = described_class.new(customer: customer, viewer: find_or_create_platform_owner).call("list_catalog")
 
-    [result, owner_result].each do |payload|
-      expect(payload).not_to have_key("flowcharts")
-      expect(payload["processing"].map { |row| [row["id"], row["name"]] })
-        .to eq([[notify.id, "Notify registrar"], [twin.id, "Notify registrar"], [shared.id, shared.name]])
-    end
-    expect(result.to_json).not_to match(/flowchart/i)
+    expect(result).not_to have_key("flowcharts")
+    expect(result["processing"].map { |row| [row["id"], row["name"]] })
+      .to eq([[notify.id, "Notify registrar"], [twin.id, "Notify registrar"], [shared.id, shared.name]])
   end
 
   it "lists the workspace's own launched record pages by the key set_page_processing takes, with entity and processing ids" do
@@ -128,13 +151,10 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
   it "does not verify a flowchart unless the viewer is the platform owner" do
     flowchart = create(:flowchart, :simple, customer: customer)
 
-    denied = session.call("verify_artifact", "kind" => "flowchart", "id" => flowchart.id)
+    denied = tenant_session.call("verify_artifact", "kind" => "flowchart", "id" => flowchart.id)
     expect(denied["ok"]).to eq(false)
 
-    allowed = described_class.new(
-      customer: customer,
-      viewer: find_or_create_platform_owner
-    ).call("verify_artifact", "kind" => "flowchart", "id" => flowchart.id)
+    allowed = session.call("verify_artifact", "kind" => "flowchart", "id" => flowchart.id)
     expect(allowed["ok"]).to eq(true)
   end
 
@@ -214,8 +234,6 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
 
   it "refuses a page write after its generation is superseded" do
     entity = create(:entity, :with_name_status_schema, customer: customer, name: "Student")
-    user = create(:user, :admin, customer: customer)
-    conversation = create(:ai_assistant_conversation, customer: customer, user: user)
     message = create(:ai_assistant_message, customer: customer, conversation: conversation)
     generation = AiAssistant::Assistant::GenerationLifecycle.start!(
       conversation: conversation,
@@ -224,6 +242,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     AiAssistant::Assistant::GenerationLifecycle.claim!(generation)
     guarded_session = described_class.new(
       customer: customer,
+      viewer: owner,
       write_guard: AiAssistant::Assistant::GenerationWriteGuard.new(generation: generation)
     )
     newer_message = create(
@@ -288,7 +307,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     )
     guarded = described_class.new(
       customer: customer,
-      viewer: admin,
+      viewer: owner,
       conversation: conversation,
       generation: generation
     )
@@ -351,7 +370,7 @@ RSpec.describe AiAssistant::Assistant::Tools::Session do
     AiAssistant::Assistant::GenerationLifecycle.claim!(generation)
     guarded = described_class.new(
       customer: customer,
-      viewer: admin,
+      viewer: owner,
       conversation: conversation,
       generation: generation,
       write_guard: AiAssistant::Assistant::GenerationWriteGuard.new(generation: generation)

@@ -56,6 +56,9 @@ class Customer < ApplicationRecord
                                       foreign_key: :customer_id
   has_many :feature_modules, through: :customer_feature_modules
   has_many :users, class_name: "Authentication::User", dependent: :destroy
+  # The first account created for the tenant: the public sign-up founder, or
+  # the admin the Authentication provisioner seeded for an owner-created tenant.
+  has_one :founding_user, -> { order(:created_at, :id) }, class_name: "Authentication::User"
 
   # ==========================================================================
   # Validations
@@ -125,6 +128,38 @@ class Customer < ApplicationRecord
 
   default_scope { visible }
 
+  SIGNUP_EMAIL_SQL = "(SELECT users.email FROM users WHERE users.customer_id = customers.id " \
+                     "ORDER BY users.created_at, users.id LIMIT 1)"
+  USERS_COUNT_SQL = "(SELECT COUNT(*) FROM users WHERE users.customer_id = customers.id)"
+  LAST_SIGN_IN_SQL = "(SELECT MAX(users.last_sign_in_at) FROM users WHERE users.customer_id = customers.id)"
+
+  # The live subscription when there is one, otherwise the latest ended one
+  # (the same pick as Customers::Overview).
+  def self.current_subscription_sql(expression)
+    live = Billing::Subscription::LIVE_STATUSES.map { |status| "'#{status}'" }.join(", ")
+    "(SELECT #{expression} FROM billing_subscriptions " \
+      "JOIN billing_plans ON billing_plans.id = billing_subscriptions.billing_plan_id " \
+      "WHERE billing_subscriptions.customer_id = customers.id " \
+      "ORDER BY CASE WHEN billing_subscriptions.status IN (#{live}) THEN 0 ELSE 1 END, " \
+      "billing_subscriptions.created_at DESC, billing_subscriptions.id DESC LIMIT 1)"
+  end
+
+  SUBSCRIPTION_PLAN_SQL = current_subscription_sql(
+    "COALESCE(NULLIF(json_extract(billing_subscriptions.plan_snapshot, '$.name'), ''), billing_plans.name)"
+  )
+  SUBSCRIPTION_STATUS_SQL = current_subscription_sql("billing_subscriptions.status")
+
+  # Adds per-row list facts as subqueries, so a list page never loads every
+  # tenant's users or subscriptions to show one address, a count, or a plan.
+  scope :with_list_summary, -> {
+    select(arel_table[Arel.star],
+           Arel.sql("#{SIGNUP_EMAIL_SQL} AS signup_email"),
+           Arel.sql("#{USERS_COUNT_SQL} AS users_count"),
+           Arel.sql("#{LAST_SIGN_IN_SQL} AS last_signed_in_at"),
+           Arel.sql("#{SUBSCRIPTION_PLAN_SQL} AS subscription_plan"),
+           Arel.sql("#{SUBSCRIPTION_STATUS_SQL} AS subscription_status"))
+  }
+
   INDUSTRY_GROUPS = INDUSTRY_TAXONOMY.to_h { |g| [g["name"], g["industries"].keys.map(&:to_sym)] }.freeze
 
   def self.grouped_industry_options
@@ -148,6 +183,17 @@ class Customer < ApplicationRecord
 
   def industry_label
     self.class.industry_label_for(industry)
+  end
+
+  def signup_email
+    has_attribute?(:signup_email) ? self[:signup_email] : founding_user&.email
+  end
+
+  # Most recent sign-in by any of the tenant's users. Read from
+  # .with_list_summary, where SQLite returns the aggregate untyped.
+  def last_signed_in_at
+    value = has_attribute?(:last_signed_in_at) ? self[:last_signed_in_at] : users.maximum(:last_sign_in_at)
+    ActiveRecord::Type.lookup(:datetime).deserialize(value)&.in_time_zone
   end
 
   def self.domain_owner_id(domain)

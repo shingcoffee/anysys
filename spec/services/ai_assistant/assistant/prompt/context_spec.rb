@@ -198,7 +198,8 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
   describe "in chat, on the domain the conversation works on" do
     subject(:chat) { described_class.new(conversation: conversation.reload, mode: :entity) }
 
-    let(:admin) { create(:user, :admin, customer: customer) }
+    # Entity mentions are part of the platform owner's builder chat.
+    let(:admin) { find_or_create_platform_owner }
     let(:conversation) { create(:ai_assistant_conversation, customer: customer, user: admin) }
     let(:academics) { create(:entity_domain, customer: customer, name: "Academics") }
     let(:facilities) { create(:entity_domain, customer: customer, name: "Facilities") }
@@ -377,6 +378,49 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
       park!("kind" => "operation", "invocation_id" => invocation.id, "customer_id" => customer.id)
 
       expect(context.pending_operation_proposal).to be_nil
+    end
+  end
+
+  describe "#builder? and #tool?" do
+    it "gives the platform owner the builder and every tool" do
+      conversation.update!(user: find_or_create_platform_owner)
+
+      expect(context.builder?).to be(true)
+      expect(context.tool?("create_entity")).to be(true)
+    end
+
+    it "gives a customer admin the sub-system build only" do
+      expect(context.builder?).to be(false)
+      expect(context.tool?("start_subsystem_build")).to be(true)
+      expect(context.tool?("create_entity")).to be(false)
+      expect(context.tool?(:list_catalog)).to be(false)
+    end
+  end
+
+  describe "#subsystems" do
+    it "lists this tenant's domains by name and description only" do
+      create(:entity_domain, customer: customer, name: "venues", description: "Court bookings")
+      create(:entity_domain, customer: customer, name: "Academics", description: nil)
+      create(:entity_domain, customer: create(:customer), name: "Theirs")
+
+      expect(context.subsystems).to eq([
+        { "name" => "Academics", "description" => nil },
+        { "name" => "venues", "description" => "Court bookings" }
+      ])
+    end
+  end
+
+  describe "#help_guides" do
+    it "lists every customer guide but the home page in both locales, at this tenant's paths" do
+      guides = context.help_guides
+      slugs = CustomerDocs::Catalog.slugs - [CustomerDocs::Catalog::HOME_SLUG]
+
+      expect(guides.keys).to eq(%w[en zh-CN])
+      expect(guides["en"].map(&:slug)).to eq(slugs)
+      expect(guides["zh-CN"].map(&:slug)).to eq(slugs)
+      expect(guides["en"].find { |guide| guide.slug == "users" }.path).to eq("/#{customer.id}/admin/help/docs/users?locale=en")
+      expect(guides["zh-CN"].find { |guide| guide.slug == "users" }.path).to eq("/#{customer.id}/admin/help/docs/users?locale=zh-CN")
+      expect(context.help_home_path("en")).to eq("/#{customer.id}/admin/help/docs?locale=en")
     end
   end
 end

@@ -27,8 +27,9 @@ module AiAssistant
       SIGIL = "@"
       MAX_PICKS = 20
 
-      # Mentionable kinds, in menu order. Flowcharts are owner-only; Mentions.kinds_for
-      # drops that key unless FlowchartVisibility.allowed?(viewer).
+      # Mentionable kinds, in menu order. Mentions belong to the owner's builder
+      # chat (Capabilities#builder?), and flowcharts additionally need
+      # FlowchartVisibility.allowed?(viewer); Mentions.kinds_for applies both.
       MODELS = {
         "entity" => ->(customer_id) { Entity.where(customer_id: customer_id).non_bridge.by_name },
         "flowchart" => ->(customer_id) { Flowchart.where(customer_id: customer_id).by_name }
@@ -59,6 +60,8 @@ module AiAssistant
         end
 
         def kinds_for(viewer:)
+          return [] unless Capabilities.for(viewer).builder?
+
           MODELS.keys.reject { |kind| kind == "flowchart" && !FlowchartVisibility.allowed?(viewer) }
         end
 

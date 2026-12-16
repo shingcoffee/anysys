@@ -67,7 +67,7 @@ module Platform
 
     def show
       respond_to do |format|
-        format.html
+        format.html { @overview = ::Customers::Overview.call(customer: @customer) }
         format.json { render json: @customer }
       end
     end
@@ -160,7 +160,7 @@ module Platform
       @table_context = params.permit(:q, :sort, :dir, :page).to_h.select do |_, value|
         value.is_a?(String) || value.is_a?(Numeric) || value == true || value == false
       end
-      scope = Customer.includes(:users, :feature_modules).order(:name)
+      scope = Customer.with_list_summary.order(:name)
       result = ModuleEntriesResolver.call(
         scope: scope, columns: @columns,
         params: @table_context.slice("q", "sort", "dir", "page").symbolize_keys
@@ -173,39 +173,55 @@ module Platform
     def customer_index_columns
       [
         {
-          key: :name, label: I18n.t("common.labels.customer"), sortable: true, searchable: true,
-          width: "min-w-56",
-          subtitle: ->(customer) { customer.alias.presence },
-          leading: ->(_customer) { { icon: :building, tone: :accent } }
-        },
-        {
           key: :id, label: I18n.t("chrome.customer_form.customer_id"), sortable: true, searchable: true,
-          mono: true, nowrap: true, width: "w-36",
+          mono: true, nowrap: true, width: "w-32", link: true,
           sql: "CAST(customers.id AS TEXT)"
         },
         {
-          key: :domain, label: I18n.t("chrome.customer_form.domain"), sortable: true, searchable: true,
-          mono: true, break: true, width: "min-w-48",
-          cell: ->(customer) { customer.domain.presence || I18n.t("common.labels.em_dash") }
+          key: :name, label: I18n.t("common.labels.customer"), sortable: true, searchable: true,
+          width: "min-w-44", link: true,
+          subtitle: ->(customer) { [customer.alias, customer.domain].compact_blank.join(" · ") }
+        },
+        {
+          key: :signup_email, label: I18n.t("maint_platform.customers.index.signup_email"),
+          sortable: true, searchable: true, break: true, width: "min-w-52",
+          sql: Customer::SIGNUP_EMAIL_SQL,
+          cell: ->(customer) { customer.signup_email.presence || I18n.t("common.labels.em_dash") }
+        },
+        {
+          key: :subscription_plan, label: I18n.t("maint_platform.customers.show.subscription.plan"),
+          sortable: true, searchable: true, nowrap: true, mobile: true,
+          sql: Customer::SUBSCRIPTION_PLAN_SQL,
+          cell: ->(customer) { subscription_plan_label(customer) }
+        },
+        {
+          key: :last_signed_in_at, label: I18n.t("maint_platform.customers.show.signup.last_sign_in"),
+          type: :datetime, relative: true, sortable: true, searchable: false, nowrap: true, mobile: true,
+          sql: Customer::LAST_SIGN_IN_SQL,
+          cell: ->(customer) { customer.last_signed_in_at }
         },
         {
           key: :users_count, label: I18n.t("common.labels.users"), type: :number, align: :right,
-          sortable: false, searchable: false, width: "w-24",
-          cell: ->(customer) { customer.users.size }
-        },
-        {
-          key: :modules_count, label: I18n.t("common.labels.modules"), type: :number, align: :right,
-          sortable: false, searchable: false, width: "w-28",
-          cell: ->(customer) { customer.feature_modules.size }
+          sortable: true, searchable: false, width: "w-20",
+          sql: Customer::USERS_COUNT_SQL
         },
         {
           key: :created_at, label: I18n.t("common.labels.created_at"), type: :datetime, relative: true,
           sortable: true, searchable: false, nowrap: true
         },
-        {
-          key: :alias, label: I18n.t("chrome.customer_form.alias"), sortable: false, searchable: true, display: false
-        }
+        { key: :alias, label: I18n.t("chrome.customer_form.alias"), sortable: false, searchable: true, display: false },
+        { key: :domain, label: I18n.t("chrome.customer_form.domain"), sortable: false, searchable: true, display: false }
       ]
+    end
+
+    # "Free · Trialing" while the subscription is anything but active.
+    def subscription_plan_label(customer)
+      plan = customer.subscription_plan.presence
+      return I18n.t("common.labels.em_dash") unless plan
+      return plan if customer.subscription_status.in?([nil, "active"])
+
+      I18n.t("maint_platform.customers.index.plan_with_status",
+             plan: plan, status: I18n.t("comp_billing.subscription_summary.statuses.#{customer.subscription_status}"))
     end
   end
 end

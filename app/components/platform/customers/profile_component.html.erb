@@ -8,8 +8,13 @@
     </div>
   <% end %>
 
+  <%= render Platform::Customers::StatsComponent.new(overview: overview) %>
+
   <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
     <div class="min-w-0 space-y-6 xl:col-span-2">
+      <%= render Platform::Customers::SignupComponent.new(founder: overview.founder) %>
+      <%= render Platform::Customers::TeamComponent.new(overview: overview) %>
+
       <section class="card overflow-hidden" aria-labelledby="customer-organization-title">
         <div class="card-header">
           <h2 id="customer-organization-title" class="section-header"><%= t("chrome.customer_form.sections.organization") %></h2>
@@ -76,48 +81,68 @@
             </div>
             <div class="min-w-0 sm:col-span-2">
               <dt class="text-label"><%= t("chrome.customer_form.address") %></dt>
-              <dd class="mt-1.5 whitespace-pre-wrap break-words text-sm text-text-primary [overflow-wrap:anywhere]">
-                <%= customer.address.present? ? customer.address : blank_value %>
-              </dd>
+              <dd class="mt-1.5 whitespace-pre-wrap break-words text-sm text-text-primary [overflow-wrap:anywhere]"><%= customer.address.present? ? customer.address : blank_value %></dd>
             </div>
           </dl>
         </div>
       </section>
     </div>
 
-    <section class="card min-w-0 overflow-hidden" aria-labelledby="customer-account-title">
-      <div class="card-header">
-        <h2 id="customer-account-title" class="section-header"><%= t("maint_platform.customers.show.account") %></h2>
-        <p class="mt-1 text-body-sm"><%= t("maint_platform.customers.show.account_hint") %></p>
-      </div>
-      <dl class="divide-y divide-border-subtle">
-        <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
-          <dt class="text-label shrink-0"><%= t("chrome.customer_form.customer_id") %></dt>
-          <dd class="min-w-0 font-mono text-sm text-text-primary sm:text-right"><%= customer.id %></dd>
+    <div class="min-w-0 space-y-6">
+      <section class="card min-w-0 overflow-hidden" aria-labelledby="customer-account-title">
+        <div class="card-header">
+          <h2 id="customer-account-title" class="section-header"><%= t("maint_platform.customers.show.account") %></h2>
+          <p class="mt-1 text-body-sm"><%= t("maint_platform.customers.show.account_hint") %></p>
         </div>
-        <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
-          <dt class="text-label shrink-0"><%= t("common.labels.status") %></dt>
-          <dd>
-            <% if active? %>
-              <%= render BadgeComponent.new(variant: :success, size: :sm) do %><%= t("common.status.active") %><% end %>
-            <% else %>
-              <%= render BadgeComponent.new(variant: :default, size: :sm) do %><%= status_label %><% end %>
-            <% end %>
-          </dd>
+        <dl class="divide-y divide-border-subtle">
+          <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
+            <dt class="text-label shrink-0"><%= t("chrome.customer_form.customer_id") %></dt>
+            <dd class="min-w-0 font-mono text-sm text-text-primary sm:text-right"><%= customer.id %></dd>
+          </div>
+          <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+            <dt class="text-label shrink-0"><%= t("common.labels.status") %></dt>
+            <dd>
+              <% if active? %>
+                <%= render BadgeComponent.new(variant: :success, size: :sm) do %><%= t("common.status.active") %><% end %>
+              <% else %>
+                <%= render BadgeComponent.new(variant: :default, size: :sm) do %><%= status_label %><% end %>
+              <% end %>
+            </dd>
+          </div>
+          <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+            <dt class="text-label shrink-0"><%= t("chrome.customer_form.sections.plan") %></dt>
+            <dd><%= render TierBadgeComponent.new(tier: customer.tier) %></dd>
+          </div>
+          <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
+            <dt class="text-label shrink-0"><%= t("common.labels.created_at") %></dt>
+            <dd class="text-sm text-text-primary sm:text-right"><%= formatted_time(customer.created_at) %></dd>
+          </div>
+          <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
+            <dt class="text-label shrink-0"><%= t("common.labels.updated_at") %></dt>
+            <dd class="text-sm text-text-primary sm:text-right"><%= formatted_time(customer.updated_at) %></dd>
+          </div>
+        </dl>
+      </section>
+
+      <%= render Platform::Customers::SubscriptionComponent.new(subscription: overview.subscription, platform_customer_id: platform_customer_id) %>
+
+      <section class="card min-w-0 overflow-hidden" aria-labelledby="customer-modules-title">
+        <div class="card-header">
+          <h2 id="customer-modules-title" class="section-header"><%= t("maint_platform.customers.show.modules.title") %></h2>
+          <p class="mt-1 text-body-sm"><%= t("maint_platform.customers.show.modules.hint") %></p>
         </div>
-        <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
-          <dt class="text-label shrink-0"><%= t("chrome.customer_form.sections.plan") %></dt>
-          <dd><%= render TierBadgeComponent.new(tier: customer.tier) %></dd>
+        <div class="p-4 sm:p-6">
+          <% if overview.enabled_modules.any? %>
+            <ul class="flex flex-wrap gap-2">
+              <% overview.enabled_modules.each do |feature_module| %>
+                <li class="rounded-md border border-border-subtle bg-surface-active/60 px-2 py-1 text-xs font-medium text-text-secondary"><%= feature_module.display_name %></li>
+              <% end %>
+            </ul>
+          <% else %>
+            <p class="text-body-sm text-text-muted"><%= t("maint_platform.customers.show.modules.empty") %></p>
+          <% end %>
         </div>
-        <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
-          <dt class="text-label shrink-0"><%= t("common.labels.created_at") %></dt>
-          <dd class="text-sm text-text-primary sm:text-right"><%= formatted_time(customer.created_at) %></dd>
-        </div>
-        <div class="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 sm:px-6">
-          <dt class="text-label shrink-0"><%= t("common.labels.updated_at") %></dt>
-          <dd class="text-sm text-text-primary sm:text-right"><%= formatted_time(customer.updated_at) %></dd>
-        </div>
-      </dl>
-    </section>
+      </section>
+    </div>
   </div>
 </div>

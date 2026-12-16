@@ -423,6 +423,72 @@ RSpec.describe Customer, type: :model do
     end
   end
 
+  describe "sign-up email" do
+    let(:customer) { create(:customer) }
+
+    before do
+      Authentication::User.where(customer_id: customer.id).destroy_all
+      create(:user, customer: customer, email: "second@signup.test", created_at: 1.day.ago)
+      create(:user, customer: customer, email: "first@signup.test", created_at: 2.days.ago)
+      create(:user, email: "elsewhere@signup.test", created_at: 3.days.ago)
+    end
+
+    it "is the tenant's earliest user" do
+      expect(customer.signup_email).to eq("first@signup.test")
+      expect(customer.founding_user.email).to eq("first@signup.test")
+    end
+
+    it "is selected with the user count and latest sign-in by .with_list_summary" do
+      signed_in_at = Time.zone.parse("2026-12-01 08:30:15")
+      customer.users.order(:created_at).last.update_columns(last_sign_in_at: signed_in_at)
+      row = described_class.with_list_summary.find(customer.id)
+
+      expect(row.signup_email).to eq("first@signup.test")
+      expect(row.users_count).to eq(2)
+      expect(row.last_signed_in_at).to eq(signed_in_at)
+      expect(row.last_signed_in_at.time_zone).to eq(Time.zone)
+      expect(customer.last_signed_in_at).to eq(signed_in_at)
+    end
+
+    it "is nil for a tenant without users" do
+      Authentication::User.where(customer_id: customer.id).destroy_all
+
+      row = described_class.with_list_summary.find(customer.id)
+      expect(row.signup_email).to be_nil
+      expect(row.last_signed_in_at).to be_nil
+      expect(customer.reload.signup_email).to be_nil
+    end
+  end
+
+  describe ".with_list_summary subscription" do
+    let(:customer) { create(:customer) }
+
+    before { Billing::Subscription.where(customer_id: customer.id).delete_all }
+
+    it "names the live subscription's plan before a newer ended one" do
+      create(:billing_subscription, customer: customer, status: "past_due", created_at: 2.days.ago,
+                                    plan: create(:billing_plan, name: "Growth"))
+      create(:billing_subscription, customer: customer, status: "cancelled", created_at: 1.day.ago)
+
+      row = described_class.with_list_summary.find(customer.id)
+      expect(row.subscription_plan).to eq("Growth")
+      expect(row.subscription_status).to eq("past_due")
+    end
+
+    it "prefers the plan name recorded on the subscription" do
+      plan = create(:billing_plan, name: "Renamed")
+      create(:billing_subscription, customer: customer, plan: plan, plan_snapshot: { "name" => "Original" })
+
+      expect(described_class.with_list_summary.find(customer.id).subscription_plan).to eq("Original")
+    end
+
+    it "is nil without a subscription" do
+      row = described_class.with_list_summary.find(customer.id)
+      expect(row.subscription_plan).to be_nil
+      expect(row.subscription_status).to be_nil
+    end
+  end
+
   describe 'soft delete' do
     let(:customer) { create_customer }
 

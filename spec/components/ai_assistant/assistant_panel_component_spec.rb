@@ -27,7 +27,8 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
     expect(page).to have_css("h2#ai-assistant-title", text: I18n.t("ai_assistant.assistant.title"), visible: :all)
     expect(page).not_to have_text(I18n.t("ai_assistant.assistant.subtitle"))
     expect(page).not_to have_text(I18n.t("ai_assistant.assistant.what"))
-    expect(page).to have_text(I18n.t("ai_assistant.assistant.how"))
+    expect(page).to have_text(I18n.t("ai_assistant.assistant.how_typed"))
+    expect(page).not_to have_text(I18n.t("ai_assistant.assistant.how"))
     expect(page).to have_text(I18n.t("ai_assistant.assistant.try"))
     expect(page).to have_text(I18n.t("ai_assistant.assistant.greeting", name: "Ada"))
     expect(page).to have_css("##{AiAssistant::Stream::EMPTY_ID}")
@@ -49,7 +50,7 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
     expect(page).to have_css("##{AiAssistant::Stream::STATUS_ID}[role='status'][aria-live='polite']")
     expect(page).to have_css("##{AiAssistant::Stream::RUNNING_ID}", visible: :hidden)
     expect(rendered_content).to include("/#{customer_id}/admin/modules/ai_assistant/messages/stop")
-    %w[create_entity new_page enable_module].each do |key|
+    %w[build_system find_guide].each do |key|
       prompt = I18n.t("ai_assistant.assistant.prompts.#{key}")
       label = I18n.t("ai_assistant.assistant.prompt_labels.#{key}")
       expect(page).to have_css("button[data-prompt='#{prompt}']", text: label)
@@ -83,11 +84,46 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
     expect(page).to have_css("[data-speech-to-text-conversation-id-value='#{conversation_id}'][data-speech-to-text-destination-value='assistant']")
   end
 
-  it "offers the flowchart starter prompt to the platform owner" do
+  it "switches the microphone off while dictation is disabled" do
+    stub_const("#{described_class}::DICTATION_ENABLED", false)
+    allow(SpeechToText::DictateFieldComponent).to receive(:new).and_call_original
+
+    render_panel
+
+    expect(SpeechToText::DictateFieldComponent).to have_received(:new).with(hash_including(enabled: false))
+    expect(page).to have_text(I18n.t("ai_assistant.assistant.how_typed"))
+  end
+
+  it "mentions the microphone in the hint once dictation is back" do
+    stub_const("#{described_class}::DICTATION_ENABLED", true)
+    allow(SpeechToText::DictateFieldComponent).to receive(:new).and_call_original
+
+    render_panel
+
+    expect(SpeechToText::DictateFieldComponent).to have_received(:new).with(hash_including(enabled: true))
+    expect(page).to have_text(I18n.t("ai_assistant.assistant.how"))
+  end
+
+  it "offers the builder starter prompts, including the flowchart one, to the platform owner" do
     render_panel(viewer: find_or_create_platform_owner)
-    prompt = I18n.t("ai_assistant.assistant.prompts.create_flowchart")
-    label = I18n.t("ai_assistant.assistant.prompt_labels.create_flowchart")
-    expect(page).to have_css("button[data-prompt='#{prompt}']", text: label)
+    %w[create_entity create_flowchart new_page enable_module].each do |key|
+      prompt = I18n.t("ai_assistant.assistant.prompts.#{key}")
+      label = I18n.t("ai_assistant.assistant.prompt_labels.#{key}")
+      expect(page).to have_css("button[data-prompt='#{prompt}']", text: label)
+    end
+    expect(page).not_to have_css("button[data-prompt='#{I18n.t("ai_assistant.assistant.prompts.find_guide")}']")
+  end
+
+  it "gives a customer admin a plain composer with no mention menu" do
+    render_panel(viewer: create(:user, :admin, customer: create(:customer)))
+
+    expect(page).not_to have_css("[data-ai-assistant-target='mentionMenu']", visible: :all)
+    expect(page).not_to have_css("textarea#ai_assistant_composer[role='combobox']")
+    expect(page).not_to have_css("textarea#ai_assistant_composer[aria-controls]")
+    expect(page).not_to have_css("textarea#ai_assistant_composer[aria-expanded]")
+    expect(page).to have_css("[data-ai-assistant-mentions-url-value='']", visible: :all)
+    expect(page).not_to have_text(I18n.t("ai_assistant.assistant.mention_hint"))
+    expect(page).not_to have_text(I18n.t("ai_assistant.assistant.mention_hint_without_flowchart"))
   end
 
   describe "the website starter prompt" do
@@ -110,10 +146,10 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
       render_panel
 
       expect(page).not_to have_css(%(button[data-prompt="#{website_prompt}"]))
-      expect(card_keys).to eq(%w[create_entity new_page enable_module])
+      expect(card_keys).to eq(%w[build_system find_guide])
     end
 
-    it "follows the entity prompt when the Website module is enabled" do
+    it "sits between the system and help prompts for a customer admin when the Website module is enabled" do
       enable_module!("website", customer)
       render_panel
 
@@ -122,7 +158,7 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
         text: I18n.t("ai_assistant.assistant.prompt_labels.create_website")
       )
       expect(page).to have_css(%(button[data-prompt="#{website_prompt}"]), text: website_prompt)
-      expect(card_keys).to eq(%w[create_entity create_website new_page enable_module])
+      expect(card_keys).to eq(%w[build_system create_website find_guide])
     end
 
     it "follows the flowchart prompt for the platform owner and spans an odd trailing card" do
@@ -317,14 +353,14 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
 
   describe "@ mention menu" do
     it "renders the listbox the composer completes into" do
-      render_panel
+      render_panel(viewer: find_or_create_platform_owner)
 
       expect(page).to have_css(
         "[data-ai-assistant-target='mentionMenu']##{described_class::MENTION_MENU_ID}[role='listbox'].hidden",
         visible: :all
       )
       expect(page).to have_css(
-        "[data-ai-assistant-target='mentionMenu'][aria-label='#{I18n.t("ai_assistant.assistant.mention_hint_without_flowchart")}']",
+        "[data-ai-assistant-target='mentionMenu'][aria-label='#{I18n.t("ai_assistant.assistant.mention_hint")}']",
         visible: :all
       )
       expect(page).to have_css("[data-ai-assistant-target='mentionList']", visible: :all)
@@ -348,7 +384,7 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
     end
 
     it "exposes the endpoint and the translated labels the rows are built from" do
-      render_panel
+      render_panel(viewer: find_or_create_platform_owner)
 
       expect(page).to have_css(
         "[data-ai-assistant-mentions-url-value='/#{customer_id}/admin/modules/ai_assistant/messages/mentions']"
@@ -356,13 +392,14 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
       expect(page).to have_css(
         "[data-ai-assistant-mention-empty-label-value='#{I18n.t("ai_assistant.assistant.mention_empty")}']"
       )
-      expect(page).to have_text(I18n.t("ai_assistant.assistant.mention_hint_without_flowchart"))
-      expect(page).not_to have_text(I18n.t("ai_assistant.assistant.mention_hint"))
+      expect(page).to have_text(I18n.t("ai_assistant.assistant.mention_hint"))
+    end
+
+    it "exposes no mention kinds to a customer admin" do
+      render_panel(viewer: create(:user, :admin, customer: create(:customer)))
 
       kinds = JSON.parse(page.find("[data-ai-assistant-mention-kinds-value]", visible: :all)["data-ai-assistant-mention-kinds-value"])
-      expect(kinds).to eq(
-        "entity" => I18n.t("ai_assistant.assistant.mention_kinds.entity")
-      )
+      expect(kinds).to eq({})
     end
 
     it "exposes flowchart mention kinds to the platform owner" do
@@ -402,7 +439,7 @@ RSpec.describe AiAssistant::AssistantPanelComponent, type: :component do
   # The menu's padding and scrollbar are part of it too: letting mousedown
   # through there blurs the composer and closes the menu mid-drag.
   it "suppresses blur across the whole mention menu, not just its rows" do
-    render_panel
+    render_panel(viewer: find_or_create_platform_owner)
 
     expect(page).to have_css(
       "[data-ai-assistant-target='mentionMenu'][data-action='mousedown->ai-assistant#preventBlur pointerdown->ai-assistant#preventBlur']",

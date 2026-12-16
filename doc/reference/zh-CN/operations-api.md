@@ -572,7 +572,7 @@ Operations::Activities::Confirm.call(invocation:, context:)
 :::
 
 :::attention
-模型从 `set_page_processing`、`start_subsystem_build` 和 `list_catalog` 转述的内容会被租户管理员看到，因此它们的摘要、契约和违规消息从不出现“flowchart”。共享定义同样算数：`entity.defs.json` 是 `create_entity` 的一部分。租户管理员拿到的任何工具含有该词时，`spec/services/ai_assistant/assistant/tools/session_spec.rb` 会失败；其实体提示词含有该词时，`prompt_builder_spec.rb` 会失败。详细的绑定原因只给平台所有者。
+租户管理员的对话只提供 `start_subsystem_build`（`AiAssistant::Assistant::Capabilities::CUSTOMER_TOOLS`），模型转述的内容会被他们看到；他们的构建还会在后台执行 `set_page_processing` 的绑定契约。因此这些摘要、契约和违规消息从不出现“flowchart”。对话收窄并不改变 `available?`：构建仍以租户管理员身份调用实体、业务域和流程操作。共享定义同样算数：`entity.defs.json` 是 `create_entity` 的一部分。租户管理员拿到的任何工具含有该词时，`spec/services/ai_assistant/assistant/tools/session_spec.rb` 会失败；其实体提示词含有该词时，`prompt_builder_spec.rb` 会失败。详细的绑定原因只给平台所有者。
 :::
 
 ## 关键代码
