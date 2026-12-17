@@ -42,9 +42,15 @@ test.describe("tenant-aware top navigation", () => {
         const trigger = await summary.boundingBox()
         expect(box.width).toBeGreaterThanOrEqual(160)
         expect(box.y).toBeGreaterThanOrEqual(trigger.y + trigger.height)
-        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(Math.abs(box.x - trigger.x)).toBeLessThanOrEqual(1)
         expect(box.x + box.width).toBeLessThanOrEqual(width)
         await screenshot(page, `top-navigation-${locale}-${width}`)
+
+        await page.keyboard.press("Escape")
+        await expect(communication).not.toHaveAttribute("open", "")
+        await expect(summary).toBeFocused()
+        await summary.press("Enter")
+        await expect(communication).toHaveAttribute("open", "")
 
         const destination = `${ROOT}/modules/emails/send_activities`
         const [navigation] = await Promise.all([
@@ -62,7 +68,65 @@ test.describe("tenant-aware top navigation", () => {
           .toHaveAttribute("aria-current", "page")
         await expect(nav.locator("details[data-menu-item-key='communication'] a[aria-current='page']"))
           .toHaveAttribute("href", `${ROOT}/modules/emails/send_activities`)
-        await expect(nav.locator("a[data-menu-item-key='modules']")).not.toHaveAttribute("aria-current", "page")
+      })
+    }
+
+    test(`no destination is clipped at 768px ${locale}`, async ({ page }) => {
+      await page.setViewportSize({ width: 768, height: 900 })
+      const response = await page.goto(`${BASE}${ROOT}/domains?locale=${locale}`)
+      expect(response?.status()).toBe(200)
+      await page.waitForLoadState("networkidle")
+      await page.evaluate(() => document.fonts.ready)
+
+      const strip = page.locator("nav[data-menu-bar] [data-controller='menu-overflow']")
+      const layout = await strip.evaluate((element) => {
+        const right = element.getBoundingClientRect().right
+        const items = [...element.querySelectorAll("[data-menu-overflow-target='item']")]
+        const entries = [...element.querySelectorAll("[data-menu-overflow-target='overflowItem']")]
+        return {
+          clipped: [...items, element.querySelector("[data-menu-bar-more]")]
+            .some((el) => !el.hidden && el.getBoundingClientRect().right > right + 0.5),
+          mirrored: items.every((item, index) => item.hidden !== entries[index].hidden)
+        }
+      })
+      expect(layout).toEqual({ clipped: false, mirrored: true })
+    })
+
+    if (locale === "en") {
+      test("overflowing destinations move into More at 768px", async ({ page }) => {
+        await page.setViewportSize({ width: 768, height: 900 })
+        const response = await page.goto(`${BASE}${ROOT}/domains?locale=en`)
+        expect(response?.status()).toBe(200)
+        await page.waitForLoadState("networkidle")
+        await page.evaluate(() => document.fonts.ready)
+
+        const more = page.locator("nav[data-menu-bar] details[data-menu-bar-more]")
+        await expect(more).toBeVisible()
+        await expect(page.locator("nav[data-menu-bar] a[data-menu-item-key='entities']")).toBeHidden()
+        const summary = more.locator("summary")
+        await expect(summary).toHaveText("More")
+        // The current page (Domains) sits in More, so More carries the active indicator.
+        await expect(summary).toHaveAttribute("aria-current", "page")
+
+        await page.waitForFunction(() => window.Stimulus?.getControllerForElementAndIdentifier(
+          document.querySelector("details[data-menu-bar-more]"), "menu-placement"
+        ))
+        await summary.click()
+        const panel = more.locator("[data-menu-placement-target='panel']")
+        await expect(panel).toHaveCSS("position", "fixed")
+        await expect(panel.locator("a[aria-current='page']")).toHaveAttribute("href", `${ROOT}/domains`)
+        const box = await panel.boundingBox()
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(768)
+        await screenshot(page, "top-navigation-more-en-768")
+
+        await page.keyboard.press("Escape")
+        await expect(more).not.toHaveAttribute("open", "")
+        await expect(summary).toBeFocused()
+
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await expect(more).toBeHidden()
+        await expect(page.locator("nav[data-menu-bar] a[data-menu-item-key='entities']")).toBeVisible()
       })
     }
 
@@ -73,8 +137,8 @@ test.describe("tenant-aware top navigation", () => {
       await page.waitForLoadState("networkidle")
       await page.locator("button[data-action='click->drawer#open']").click()
       const drawer = page.locator("[data-drawer-target='panel']")
-      await expect(drawer.locator("a[data-menu-item='users']")).toHaveAttribute("href", `${ROOT}/modules/authentication/users`)
-      await expect(drawer.locator("a[data-menu-item='payments']")).toHaveAttribute("href", `${ROOT}/modules/payments/transactions`)
+      await expect(drawer.locator("details[data-menu-item='users'] > a")).toHaveAttribute("href", `${ROOT}/modules/authentication/users`)
+      await expect(drawer.locator("details[data-menu-item='payments'] > a")).toHaveAttribute("href", `${ROOT}/modules/payments/transactions`)
       const communication = drawer.locator("details[data-menu-item='communication']")
       await communication.locator("summary").click()
       await expect(communication.locator("a")).toHaveCount(2)

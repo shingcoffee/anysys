@@ -31,6 +31,9 @@ describe("menu-placement controller", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    // Application#stop does not disconnect controllers, so an open menu would
+    // leave its document listeners attached for the next test.
+    controllerFor(application, details, "menu-placement")?.disconnect()
     application?.stop()
   })
 
@@ -177,6 +180,99 @@ describe("menu-placement controller", () => {
   it("disconnects cleanly when never opened", async () => {
     const controller = controllerFor(application, details, "menu-placement")
     expect(() => controller.disconnect()).not.toThrow()
+  })
+
+  it("lines the panel up with the trigger's left edge when aligned to start", async () => {
+    details.setAttribute("data-menu-placement-align-value", "start")
+    stubRect(summary, { top: 100, bottom: 148, right: 420, left: 300, width: 120, height: 48 })
+    stubRect(panel, { top: 152, bottom: 252, height: 100, width: 288, left: 132, right: 420 })
+
+    await toggle(true)
+
+    expect(panel.style.left).toBe("300px")
+    expect(panel.style.right).toBe("auto")
+    expect(panel.style.top).toBe("152px")
+  })
+
+  it("falls back to the trigger's right edge when a start-aligned panel would leave the viewport", async () => {
+    details.setAttribute("data-menu-placement-align-value", "start")
+    stubRect(summary, { top: 100, bottom: 148, right: 1100, left: 1000, width: 100, height: 48 })
+    stubRect(panel, { top: 152, bottom: 252, height: 100, width: 288, left: 812, right: 1100 })
+
+    await toggle(true)
+
+    expect(panel.style.left).toBe("auto")
+    expect(panel.style.right).toBe("100px")
+  })
+
+  it("consumes Escape and returns focus to the trigger when focus was inside", async () => {
+    stubRect(summary, { top: 100, bottom: 132, right: 1100, left: 1068, width: 32, height: 32 })
+    stubRect(panel, { top: 136, bottom: 216, height: 80, width: 176, left: 924, right: 1100 })
+    await toggle(true)
+    const link = panel.querySelector("a")
+    link.focus()
+    const outer = vi.fn()
+    document.addEventListener("keydown", outer)
+
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+    document.removeEventListener("keydown", outer)
+
+    expect(details.open).toBe(false)
+    expect(event.defaultPrevented).toBe(true)
+    expect(outer).not.toHaveBeenCalled()
+    expect(panel.style.position).toBe("")
+    expect(document.activeElement).toBe(summary)
+  })
+
+  it("closes on Escape without moving focus when nothing has focus", async () => {
+    stubRect(summary, { top: 100, bottom: 132, right: 1100, left: 1068, width: 32, height: 32 })
+    stubRect(panel, { top: 136, bottom: 216, height: 80, width: 176, left: 924, right: 1100 })
+    await toggle(true)
+    document.activeElement.blur()
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+
+    expect(details.open).toBe(false)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("leaves Escape to another focused surface", async () => {
+    document.body.insertAdjacentHTML("beforeend", `<input id="elsewhere">`)
+    const elsewhere = document.getElementById("elsewhere")
+    stubRect(summary, { top: 100, bottom: 132, right: 1100, left: 1068, width: 32, height: 32 })
+    stubRect(panel, { top: 136, bottom: 216, height: 80, width: 176, left: 924, right: 1100 })
+    await toggle(true)
+    elsewhere.focus()
+
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    elsewhere.dispatchEvent(event)
+
+    expect(details.open).toBe(true)
+    expect(event.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it("ignores other keys while open", async () => {
+    stubRect(summary, { top: 100, bottom: 132, right: 1100, left: 1068, width: 32, height: 32 })
+    stubRect(panel, { top: 136, bottom: 216, height: 80, width: 176, left: 924, right: 1100 })
+    await toggle(true)
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
+
+    expect(details.open).toBe(true)
+  })
+
+  it("stops listening for Escape once closed", async () => {
+    stubRect(summary, { top: 100, bottom: 132, right: 1100, left: 1068, width: 32, height: 32 })
+    stubRect(panel, { top: 136, bottom: 216, height: 80, width: 176, left: 924, right: 1100 })
+    await toggle(true)
+    await toggle(false)
+
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    document.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it("anchors to the details element when summary is absent", async () => {

@@ -2,64 +2,84 @@
      aria-label="<%= t("chrome.menu_bar.dashboard_menu") %>"
      data-menu-bar>
   <div class="mx-auto flex max-w-[1920px] items-center gap-2 px-2.5 sm:px-4 lg:px-6">
-    <div class="relative min-w-0 flex-1">
-      <div class="overflow-x-auto scrollbar-none">
-        <ul class="flex min-w-max items-center pr-8 xl:pr-0">
-          <% primary_items.each do |item| %>
-            <li>
-              <% if item.dropdown? %>
-                <% active_child = item.active_child_for(customer, current_path) %>
-                <details class="group relative" data-controller="menu-placement" data-action="toggle->menu-placement#reposition" data-menu-item-key="<%= item.key %>">
-                  <summary class="<%= tab_classes(item) %>" <% if active_item?(item) %>aria-current="page"<% end %>>
-                    <span class="<%= label_classes(item) %>">
-                      <%= render MenuIconComponent.new(key: item.key) %>
-                      <%= item.label %>
-                      <svg class="size-3.5 text-text-muted transition-transform duration-200 group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" /></svg>
-                    </span>
-                  </summary>
-                  <div class="absolute right-0 z-20 mt-1 w-72 rounded-xl border border-border-subtle bg-surface p-1.5 shadow-float" data-menu-placement-target="panel">
-                    <% item.children.each do |child| %>
-                      <% active = child == active_child %>
-                      <%= link_to path_for(child), class: child_classes(active), "aria-current": (active ? "page" : nil) do %>
-                        <span class="<%= child_icon_classes(active) %>"><%= render MenuIconComponent.new(key: child.key) %></span>
-                        <span class="min-w-0 flex-1 pt-px">
-                          <span class="<%= child_label_classes(active) %>"><%= child.label %></span>
-                          <% if child.description %>
-                            <span class="mt-0.5 block text-xs leading-snug text-text-muted"><%= child.description %></span>
-                          <% end %>
-                        </span>
-                      <% end %>
-                    <% end %>
-                  </div>
-                </details>
-              <% else %>
-                <%= link_to path_for(item), class: tab_classes(item),
-                            "aria-current": (active_item?(item) ? "page" : nil),
-                            data: { menu_item_key: item.key } do %>
+    <%# Destinations that do not fit move into the More menu, so every
+        destination stays one click away at any width. %>
+    <div class="min-w-0 flex-1 overflow-hidden" data-controller="menu-overflow">
+      <ul class="flex items-center">
+        <% primary_items.each do |item| %>
+          <li class="shrink-0" data-menu-overflow-target="item">
+            <% if item.dropdown? %>
+              <% active_child = item.active_child_for(customer, current_path) %>
+              <details class="group relative" data-controller="menu-placement" data-menu-placement-align-value="start"
+                       data-action="toggle->menu-placement#reposition" data-menu-item-key="<%= item.key %>">
+                <summary class="<%= tab_classes(item) %>" <% if active_item?(item) %>aria-current="page"<% end %>>
                   <span class="<%= label_classes(item) %>">
                     <%= render MenuIconComponent.new(key: item.key) %>
                     <%= item.label %>
+                    <%= chevron %>
                   </span>
-                <% end %>
+                </summary>
+                <div class="<%= PANEL %>" data-menu-placement-target="panel">
+                  <% item.children.each do |child| %>
+                    <%= render MenuBar::DestinationComponent.new(item: child, path: path_for(child), active: child == active_child) %>
+                  <% end %>
+                </div>
+              </details>
+            <% else %>
+              <%= link_to path_for(item), class: tab_classes(item),
+                          "aria-current": (active_item?(item) ? "page" : nil),
+                          data: { menu_item_key: item.key } do %>
+                <span class="<%= label_classes(item) %>">
+                  <%= render MenuIconComponent.new(key: item.key) %>
+                  <%= item.label %>
+                </span>
               <% end %>
-            </li>
-          <% end %>
-        </ul>
-      </div>
-      <div class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l from-surface xl:hidden" aria-hidden="true"></div>
+            <% end %>
+          </li>
+        <% end %>
+        <li class="shrink-0">
+          <details class="group relative" hidden data-menu-overflow-target="more" data-menu-bar-more
+                   data-controller="menu-placement" data-menu-placement-align-value="start"
+                   data-action="toggle->menu-placement#reposition">
+            <summary class="<%= MORE_TAB %>">
+              <span class="<%= MORE_LABEL %>">
+                <%= render MenuIconComponent.new(key: :more) %>
+                <%= t("chrome.menu_bar.more") %>
+                <%= chevron %>
+              </span>
+            </summary>
+            <div class="<%= PANEL %> max-h-[calc(100dvh-8rem)] overflow-y-auto" data-menu-placement-target="panel">
+              <% primary_items.each do |item| %>
+                <div data-menu-overflow-target="overflowItem" hidden>
+                  <% if item.dropdown? %>
+                    <% active_child = item.active_child_for(customer, current_path) %>
+                    <p class="px-2.5 pb-1 pt-2 text-xs font-medium text-text-muted"><%= item.label %></p>
+                    <% item.children.each do |child| %>
+                      <%= render MenuBar::DestinationComponent.new(item: child, path: path_for(child), active: child == active_child) %>
+                    <% end %>
+                  <% else %>
+                    <%= render MenuBar::DestinationComponent.new(item: item, path: path_for(item), active: active_item?(item)) %>
+                  <% end %>
+                </div>
+              <% end %>
+            </div>
+          </details>
+        </li>
+      </ul>
     </div>
 
     <% if utility_items.any? %>
       <ul class="flex shrink-0 items-center gap-0.5 before:mr-1 before:h-5 before:w-px before:bg-border" data-menu-bar-utility>
         <% utility_items.each do |item| %>
           <li>
-            <%= link_to path_for(item), class: tab_classes(item), title: item.label,
+            <%= link_to path_for(item), class: tab_classes(item),
                         "aria-current": (active_item?(item) ? "page" : nil),
                         data: { menu_item_key: item.key } do %>
               <span class="<%= label_classes(item) %>">
                 <%= render MenuIconComponent.new(key: item.key) %>
                 <span class="sr-only xl:not-sr-only"><%= item.label %></span>
               </span>
+              <span class="<%= TOOLTIP %>" aria-hidden="true"><%= item.label %></span>
             <% end %>
           </li>
         <% end %>

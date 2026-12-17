@@ -228,6 +228,7 @@
 
     menu_bar:
       dashboard_menu: "仪表板菜单"
+      more: "更多"
       items:
         home: "首页"
         assistant: "AI 助手"

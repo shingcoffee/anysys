@@ -42,12 +42,53 @@ RSpec.describe MenuBarComponent, type: :component do
     expect(utility).to have_css("a[data-menu-item-key='maintenance'][aria-current='page']")
   end
 
-  it "keeps utility labels accessible while showing them as icons below xl" do
+  it "keeps utility labels accessible while showing them as icons with a tooltip below xl" do
     render_inline described_class.new(customer: customer, items: items, current_menu_item: :home)
 
     settings = page.find("[data-menu-bar-utility] a[data-menu-item-key='settings']")
-    expect(settings["title"]).to eq("Settings")
+    expect(settings["title"]).to be_nil
     expect(settings).to have_css("span.sr-only.xl\\:not-sr-only", text: "Settings")
+    expect(settings).to have_css("span[aria-hidden='true'].xl\\:hidden.group-hover\\/tab\\:opacity-100", text: "Settings")
+  end
+
+  it "keeps the menu on one row by mirroring every destination into a hidden More menu" do
+    enabled_customer = create(:customer)
+    %w[authentication email sms].each { |key| enable_module!(key, enabled_customer) }
+    visible_items = MenuRegistry.for(double(admin_or_owner?: true), customer: enabled_customer)
+
+    render_inline described_class.new(customer: enabled_customer, items: visible_items, current_menu_item: :entities)
+
+    strip = page.find("nav[data-menu-bar] [data-controller='menu-overflow']")
+    expect(strip.all("[data-menu-overflow-target='item']").size).to eq(5)
+    more = strip.find("details[data-menu-bar-more][hidden]", visible: :all)
+    expect(more["data-menu-overflow-target"]).to eq("more")
+    expect(more["data-controller"]).to eq("menu-placement")
+    expect(more["data-menu-placement-align-value"]).to eq("start")
+    expect(more).to have_css("summary", text: "More", visible: :all)
+
+    entries = more.all("[data-menu-overflow-target='overflowItem'][hidden]", visible: :all)
+    expect(entries.map { |entry| entry.text(:all).squish })
+      .to eq(["Home", "AI Assistant", "Users", "Communication Email Send emails and track delivery SMS Run text message campaigns", "Domains"])
+    expect(entries.last).to have_css("a[aria-current='page'][href='/#{enabled_customer.id}/admin/domains']", visible: :all)
+    expect(entries.first).not_to have_css("a[aria-current]", visible: :all)
+    expect(more).not_to have_css("[data-menu-item-key]", visible: :all)
+
+    I18n.with_locale(:"zh-CN") do
+      render_inline described_class.new(customer: enabled_customer, items: visible_items, current_menu_item: :home)
+      expect(page).to have_css("details[data-menu-bar-more] summary", text: "更多", visible: :all)
+    end
+  end
+
+  it "opens dropdowns under their own label" do
+    enabled_customer = create(:customer)
+    enable_module!("email", enabled_customer)
+    visible_items = MenuRegistry.for(double(admin_or_owner?: true), customer: enabled_customer)
+
+    render_inline described_class.new(customer: enabled_customer, items: visible_items, current_menu_item: :home)
+
+    communication = page.find("details[data-menu-item-key='communication']")
+    expect(communication["data-menu-placement-align-value"]).to eq("start")
+    expect(communication).to have_css("[data-menu-placement-target='panel'].left-0", visible: :all)
   end
 
   it "describes each dropdown destination with an icon tile and translated summary" do

@@ -23,14 +23,19 @@ RSpec.describe "Dashboard responsive drawer", :js, type: :system do
     expect(page).not_to have_link("Maintenance")
   end
 
-  it "keeps Settings visible alongside the scrollable primary menu on tablets" do
+  it "keeps Settings visible and never clips a primary destination on tablets" do
     page.current_window.resize_to(800, 900)
     visit "/#{customer.id}/admin/dashboard"
 
     settings = find("nav[aria-label='Dashboard menu'] a[data-menu-item-key='settings']")
     expect(settings.evaluate_script("this.getBoundingClientRect().right"))
       .to be <= page.evaluate_script("window.innerWidth")
-    expect(page).to have_css("nav[aria-label='Dashboard menu'] .overflow-x-auto", visible: :all)
+    strip = find("nav[aria-label='Dashboard menu'] [data-controller='menu-overflow']")
+    clipped = strip.evaluate_script(
+      "[...this.querySelectorAll(\"[data-menu-overflow-target='item'], [data-menu-bar-more]\")]" \
+      ".some((el) => !el.hidden && el.getBoundingClientRect().right > this.getBoundingClientRect().right + 0.5)"
+    )
+    expect(clipped).to be(false)
   end
 
   it "closes the drawer when the backdrop is clicked" do

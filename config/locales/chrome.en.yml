@@ -228,6 +228,7 @@ en:
 
     menu_bar:
       dashboard_menu: "Dashboard menu"
+      more: "More"
       items:
         home: "Home"
         assistant: "AI Assistant"
