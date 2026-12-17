@@ -54,6 +54,13 @@ module People
         return unless payload.is_a?(Hash)
 
         data = payload.stringify_keys
+        journey_key = data["journey_key"].to_s
+        if journey_key.match?(PageVisibility::ACTION_KEY)
+          return Rails.application.routes.url_helpers.journey_start_path(
+            customer_id: user.customer_id, key: journey_key
+          )
+        end
+
         action_key = data["action_key"].to_s
         return unless action_key.match?(PageVisibility::ACTION_KEY)
 

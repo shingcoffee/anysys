@@ -5,7 +5,9 @@ require "rails_helper"
 RSpec.describe AiAssistant::Subsystems::Flows do
   let(:brief) { AiAssistant::Subsystems::Brief.new(venue_brief) }
 
-  def check(raw, with_brief: brief) = AiAssistant::Subsystems::FlowCheck.call(flows: AiAssistant::Subsystems::Flows.new(raw), brief: with_brief)
+  def check(raw, with_brief: brief, existing: {})
+    AiAssistant::Subsystems::FlowCheck.call(flows: AiAssistant::Subsystems::Flows.new(raw), brief: with_brief, existing: existing)
+  end
 
   def walk(node, path, &block)
     return unless node.is_a?(Hash)
@@ -78,15 +80,19 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       expect(check(flows)).to eq(["Journey record_booking step booking: a step that takes a payment ends its journey."])
     end
 
-    it "keeps member and public journeys to people who sign in" do
+    it "keeps member journeys to people who sign in, and only public sign-up journeys continuing on" do
       flows = venue_flows.deep_dup
       flows["journeys"].first["audience"] = "member"
       flows["journeys"] << { "key" => "join", "name" => "Join", "audience" => "public", "continues_to" => "review_booking",
                              "steps" => [{ "key" => "me", "kind" => "create", "object" => "Venue", "label" => "Me", "fields" => ["Name"] }] }
 
-      expect(check(flows)).to include(
+      problems = check(flows)
+      expect(problems).to include(
         "Journey record_booking: member journeys need people who sign in; the brief says they never do.",
         "Journey record_booking: member journeys need a person object.",
+        "Journey join: only public sign-up journeys continue to another journey."
+      )
+      expect(problems).not_to include(
         "Journey join: public journeys only sign people up, so the brief must allow sign-up.",
         "Journey join: a public journey's first step creates the person object.",
         "Journey join: continues_to review_booking is not a member journey."
@@ -114,10 +120,230 @@ RSpec.describe AiAssistant::Subsystems::Flows do
 
     it "keeps public sign-up steps from deciding which steps are left out" do
       flows = venue_flows.deep_dup
-      flows["journeys"].first["steps"].second["skip"] = { "by" => "booking", "when" => "the booking has no guests" }
-      flows["journeys"].first["audience"] = "public"
+      flows["objects"] << { "name" => "Member", "purpose" => "A person who signs up.", "person" => true }
+      flows["journeys"] << { "key" => "join", "name" => "Join", "audience" => "public",
+                             "steps" => [
+                               { "key" => "me", "kind" => "create", "object" => "Member", "label" => "Your details", "fields" => ["Phone"] },
+                               { "key" => "venue", "kind" => "create", "object" => "Venue", "label" => "Your venue", "fields" => ["Name"],
+                                 "skip" => { "by" => "me", "when" => "they already have a venue" } }
+                             ] }
+      people = [{ "name" => "Bookings staff", "audience" => "admin", "description" => "Record bookings." },
+                { "name" => "Member", "audience" => "member", "sign_in" => "self_signup", "description" => "Signs up." }]
 
-      expect(check(flows)).to include("Journey record_booking step guests: a public sign-up step can't decide which steps are skipped.")
+      expect(check(flows, with_brief: AiAssistant::Subsystems::Brief.new(venue_brief("people" => people))))
+        .to include("Journey join step venue: a public sign-up step can't decide which steps are skipped.")
+    end
+
+    it "lets a guest journey decide which later steps are left out" do
+      flows = venue_flows.deep_dup
+      flows["journeys"].first["audience"] = "public"
+      flows["journeys"].first["steps"].second["skip"] = { "by" => "booking", "when" => "the booking has no guests" }
+
+      expect(check(flows)).to eq([])
+    end
+
+    it "accepts a charity where visitors give to a campaign without an account" do
+      expect(check(charity_flows, with_brief: AiAssistant::Subsystems::Brief.new(charity_brief))).to eq([])
+      expect(AiAssistant::Subsystems::Flows.schema_errors(charity_flows)).to eq([])
+    end
+
+    it "asks the brief to allow sign-up when a public journey creates the person" do
+      flows = venue_flows.deep_dup
+      flows["objects"] << { "name" => "Member", "purpose" => "A club member.", "person" => true }
+      flows["journeys"] << { "key" => "join", "name" => "Join", "audience" => "public",
+                             "steps" => [{ "key" => "me", "kind" => "create", "object" => "Member", "label" => "Your details",
+                                           "fields" => ["Phone"] }] }
+
+      expect(check(flows)).to include(
+        "Journey join: a public journey whose first step creates the person signs them up, so the brief must allow sign-up."
+      )
+    end
+
+    it "keeps public sign-up steps from taking a payment" do
+      flows = venue_flows.deep_dup
+      flows["objects"] << { "name" => "Member", "purpose" => "A club member.", "person" => true,
+                            "status" => { "field" => "Member status", "states" => %w[Open Paid], "initial" => "Open" } }
+      flows["journeys"] << { "key" => "join", "name" => "Join", "audience" => "public",
+                             "steps" => [{ "key" => "me", "kind" => "create", "object" => "Member", "label" => "Your details",
+                                           "fields" => ["Phone"], "paid_status" => "Paid" }] }
+      people = [{ "name" => "Member", "audience" => "member", "sign_in" => "self_signup" }]
+
+      expect(check(flows, with_brief: AiAssistant::Subsystems::Brief.new(venue_brief("people" => people))))
+        .to include("Journey join step me: public sign-up steps can't take a payment.")
+    end
+
+    it "keeps an add step from taking a payment in any audience" do
+      flows = venue_flows.deep_dup
+      flows["objects"].third["status"] = { "field" => "Guest status", "states" => %w[Listed Paid], "initial" => "Listed" }
+      flows["journeys"].first["steps"].second["paid_status"] = "Paid"
+
+      expect(check(flows)).to include(
+        "Journey record_booking step guests: an add step can't take a payment: people may add another row, so it never ends the journey."
+      )
+    end
+
+    context "guest public journeys" do
+      let(:signed_in) do
+        AiAssistant::Subsystems::Brief.new(venue_brief("people" => [
+          { "name" => "Staff", "audience" => "admin", "description" => "Staff." },
+          { "name" => "Member", "audience" => "member", "sign_in" => "self_signup", "description" => "Signs in." }
+        ]))
+      end
+
+      def guest_flows
+        charity_flows.deep_dup.tap do |raw|
+          raw["objects"] << { "name" => "Member", "purpose" => "A person who signs in.", "person" => true }
+          raw["objects"] << { "name" => "Pledge", "purpose" => "A member's pledge." }
+          raw["objects"] << { "name" => "Pledge line", "purpose" => "One row on a pledge." }
+          raw["journeys"] << { "key" => "make_pledge", "name" => "Make a pledge", "audience" => "member",
+                               "steps" => [
+                                 { "key" => "pledge", "kind" => "create", "object" => "Pledge", "label" => "Pledge details",
+                                   "fields" => ["Notes"] },
+                                 { "key" => "lines", "kind" => "add", "object" => "Pledge line", "label" => "Pledge items",
+                                   "parent" => "pledge", "fields" => ["Quantity"] }
+                               ] }
+        end
+      end
+
+      def give(raw = guest_flows)
+        raw["journeys"].find { |journey| journey["key"] == "give_donation" }
+      end
+
+      it "refuses an update step" do
+        flows = guest_flows
+        give(flows).tap do |journey|
+          journey["steps"].first.delete("paid_status")
+          journey["steps"] << { "key" => "change", "kind" => "update", "object" => "Donation", "label" => "Change the gift",
+                                "edits" => "gift", "fields" => ["Message"] }
+        end
+
+        expect(check(flows, with_brief: signed_in)).to include(
+          "Journey give_donation step change: visitors have no record of their own to change, so a public journey only creates records and adds rows."
+        )
+      end
+
+      it "refuses a step on the person object" do
+        flows = guest_flows
+        give(flows).tap do |journey|
+          journey["steps"].first.delete("paid_status")
+          journey["steps"] << { "key" => "me", "kind" => "create", "object" => "Member", "label" => "Your details",
+                                "fields" => ["Phone"] }
+        end
+
+        expect(check(flows, with_brief: signed_in)).to include(
+          "Journey give_donation step me: visitors never sign in, so a public journey doesn't save the person; " \
+          "put the visitor's name and contact details on the record they submit."
+        )
+      end
+
+      it "refuses picking a person, a member-owned record, or one visitors create" do
+        flows = guest_flows
+        flows["objects"] << { "name" => "Thanks", "purpose" => "A note that names other records." }
+        flows["journeys"] << { "key" => "leave_thanks", "name" => "Leave thanks", "audience" => "public",
+                               "steps" => [{ "key" => "thanks", "kind" => "create", "object" => "Thanks", "label" => "Your thanks",
+                                             "fields" => %w[Member Pledge Donation] }] }
+
+        expect(check(flows, with_brief: signed_in)).to include(
+          "Journey leave_thanks step thanks: visitors would see every Member record in the Member list; a public step picks only records staff keep, such as a catalog.",
+          "Journey leave_thanks step thanks: visitors would see every Pledge record in the Pledge list; a public step picks only records staff keep, such as a catalog.",
+          "Journey leave_thanks step thanks: visitors would see every Donation record in the Donation list; a public step picks only records staff keep, such as a catalog."
+        )
+      end
+
+      it "refuses saving an object members also create" do
+        flows = guest_flows
+        flows["journeys"] << { "key" => "public_pledge", "name" => "Pledge in public", "audience" => "public",
+                               "steps" => [{ "key" => "pledge", "kind" => "create", "object" => "Pledge", "label" => "Pledge details",
+                                             "fields" => ["Notes"] }] }
+
+        expect(check(flows, with_brief: signed_in)).to include(
+          "Journey public_pledge step pledge: members own Pledge records, so visitors can't save them on a public form; give visitors' records their own object."
+        )
+      end
+
+      it "refuses rows nested under a record members own" do
+        flows = guest_flows
+        give(flows).tap do |journey|
+          journey["steps"].first.delete("paid_status")
+          journey["steps"] << { "key" => "lines", "kind" => "add", "object" => "Pledge line", "label" => "Pledge items",
+                                "parent" => "gift", "fields" => ["Quantity"] }
+        end
+
+        expect(check(flows, with_brief: signed_in)).to include(
+          "Journey give_donation step lines: members own Pledge line records, so visitors can't save them on a public form; give visitors' records their own object."
+        )
+      end
+
+      it "refuses continuing to another journey" do
+        flows = guest_flows
+        give(flows)["continues_to"] = "make_pledge"
+
+        expect(check(flows, with_brief: signed_in)).to include(
+          "Journey give_donation: only public sign-up journeys continue to another journey."
+        )
+      end
+
+      it "refuses picking a reused entity that has a launched public page" do
+        flows = charity_flows.deep_dup
+        flows["objects"] << { "name" => "Gift", "purpose" => "An earlier visitor gift.", "entity_id" => 8 }
+        give(flows)["steps"].first["fields"] << "Gift"
+
+        expect(check(flows, with_brief: AiAssistant::Subsystems::Brief.new(charity_brief),
+                            existing: { 8 => { kind: :open, visitor_written: true } })).to include(
+          "Journey give_donation step gift: visitors would see every Gift record in the Gift list; a public step picks only records staff keep, such as a catalog."
+        )
+      end
+
+      it "refuses picking a reused owned entity" do
+        flows = charity_flows.deep_dup
+        flows["objects"] << { "name" => "Pledge", "purpose" => "A member's pledge.", "entity_id" => 7 }
+        give(flows)["steps"].first["fields"] << "Pledge"
+
+        expect(check(flows, with_brief: AiAssistant::Subsystems::Brief.new(charity_brief),
+                            existing: { 7 => { kind: :owned, visitor_written: false } })).to include(
+          "Journey give_donation step gift: visitors would see every Pledge record in the Pledge list; a public step picks only records staff keep, such as a catalog."
+        )
+      end
+
+      it "refuses a guest step on a reused owned entity" do
+        flows = charity_flows.deep_dup
+        flows["objects"] << { "name" => "Pledge", "purpose" => "A member's pledge.", "entity_id" => 7 }
+        flows["journeys"] << { "key" => "public_pledge", "name" => "Pledge in public", "audience" => "public",
+                               "steps" => [{ "key" => "pledge", "kind" => "create", "object" => "Pledge", "label" => "Pledge details",
+                                             "fields" => ["Notes"] }] }
+
+        expect(check(flows, with_brief: AiAssistant::Subsystems::Brief.new(charity_brief),
+                            existing: { 7 => { kind: :owned, visitor_written: false } })).to include(
+          "Journey public_pledge step pledge: members own Pledge records, so visitors can't save them on a public form; give visitors' records their own object."
+        )
+      end
+
+      it "lets a public step pick a reused staff catalog" do
+        flows = charity_flows.deep_dup
+        flows["objects"].find { |object| object["name"] == "Campaign" }["entity_id"] = 9
+
+        expect(check(flows, with_brief: AiAssistant::Subsystems::Brief.new(charity_brief),
+                            existing: { 9 => { kind: :open, visitor_written: false } })).to eq([])
+      end
+    end
+
+    it "refuses an update step in a public sign-up journey once" do
+      flows = venue_flows.deep_dup
+      flows["objects"] << { "name" => "Member", "purpose" => "A club member.", "person" => true }
+      flows["journeys"] << { "key" => "join", "name" => "Join", "audience" => "public",
+                             "steps" => [
+                               { "key" => "me", "kind" => "create", "object" => "Member", "label" => "Your details",
+                                 "fields" => ["Phone"] },
+                               { "key" => "change", "kind" => "update", "object" => "Member", "label" => "Fix details",
+                                 "edits" => "me", "fields" => ["Phone"] }
+                             ] }
+      people = [{ "name" => "Bookings staff", "audience" => "admin", "description" => "Record bookings." },
+                { "name" => "Member", "audience" => "member", "sign_in" => "self_signup", "description" => "Signs up." }]
+      message = "Journey join step change: visitors have no record of their own to change, so a public journey only creates records and adds rows."
+
+      problems = check(flows, with_brief: AiAssistant::Subsystems::Brief.new(venue_brief("people" => people)))
+      expect(problems).to include(message)
+      expect(problems.count(message)).to eq(1)
     end
 
     it "wants a step for every state after the initial one, except on an existing entity" do
@@ -252,6 +478,81 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       needs = described_class.needs(flows: AiAssistant::Subsystems::Flows.new(raw), brief: brief, entities: {})
 
       expect(needs.pluck("name")).to eq([long.first(80), "#{long.first(76)} (2)"])
+    end
+
+    it "writes a public payment need for a guest journey and none for a sign-up journey" do
+      raw = charity_flows.deep_dup
+      raw["objects"] << { "name" => "Member", "purpose" => "A person who signs up.", "person" => true }
+      raw["journeys"] << { "key" => "join", "name" => "Join", "audience" => "public",
+                           "steps" => [{ "key" => "me", "kind" => "create", "object" => "Member", "label" => "Your details",
+                                         "fields" => ["Phone"], "processing" => "Send a welcome email." }] }
+      people = [{ "name" => "Staff", "audience" => "admin" },
+                { "name" => "Member", "audience" => "member", "sign_in" => "self_signup" }]
+      needs = described_class.needs(flows: AiAssistant::Subsystems::Flows.new(raw),
+                                    brief: AiAssistant::Subsystems::Brief.new(venue_brief("people" => people)),
+                                    entities: {})
+      gift = needs.find { |need| need["step"] == "gift" }
+
+      expect(needs.map { |need| need["journey"] }).to eq(["give_donation"])
+      expect(gift.fetch("audience")).to eq("public")
+      expect(gift.fetch("purpose")).to include(
+        "Payment: take the payment with request_payment on this record and put Donation status = Paid in its paidFields"
+      )
+    end
+  end
+
+  describe "signup, staff-kept, payment and build order" do
+    let(:flows) { described_class.new(charity_flows) }
+
+    it "treats only a public first step that creates the person as sign-up" do
+      expect(flows.signup?(flows.journey("give_donation"))).to be(false)
+      expect(flows.signup?(flows.journey("add_campaign"))).to be(false)
+
+      raw = charity_flows.deep_dup
+      raw["objects"] << { "name" => "Donor", "purpose" => "A person who gives.", "person" => true }
+      with_person = described_class.new(raw)
+      expect(with_person.signup?(with_person.journey("give_donation"))).to be(false)
+
+      raw["journeys"].unshift({ "key" => "join", "name" => "Join", "audience" => "public",
+                                "steps" => [{ "key" => "me", "kind" => "create", "object" => "Donor", "label" => "Your details",
+                                              "fields" => ["Email"] }] })
+      signed = described_class.new(raw)
+      expect(signed.signup?(signed.journey("join"))).to be(true)
+      expect(signed.signup?(signed.journey("give_donation"))).to be(false)
+    end
+
+    it "treats only staff catalog records as ones a public step may pick" do
+      expect(flows.staff_kept?(flows.object("Campaign"))).to be(true)
+      expect(flows.staff_kept?(flows.object("Donation"))).to be(false)
+
+      raw = charity_flows.deep_dup
+      raw["objects"] << { "name" => "Donor", "purpose" => "A person who gives.", "person" => true }
+      raw["objects"] << { "name" => "Pledge", "purpose" => "A member's pledge." }
+      raw["journeys"] << { "key" => "make_pledge", "name" => "Make a pledge", "audience" => "member",
+                           "steps" => [{ "key" => "pledge", "kind" => "create", "object" => "Pledge", "label" => "Pledge details",
+                                         "fields" => ["Notes"] }] }
+      owned = described_class.new(raw)
+
+      expect(owned.staff_kept?(owned.object("Donor"))).to be(false)
+      expect(owned.staff_kept?(owned.object("Pledge"))).to be(false)
+      expect(owned.staff_kept?(owned.object("Campaign"))).to be(true)
+    end
+
+    it "knows which journeys take a payment" do
+      expect(flows.pays?(flows.journey("give_donation"))).to be(true)
+      expect(flows.pays?(flows.journey("add_campaign"))).to be(false)
+    end
+
+    it "builds only sign-up journeys last, and leaves guest journeys in place" do
+      raw = charity_flows.deep_dup
+      raw["objects"] << { "name" => "Donor", "purpose" => "A person who gives.", "person" => true }
+      raw["journeys"].unshift({ "key" => "join", "name" => "Join", "audience" => "public",
+                                "steps" => [{ "key" => "me", "kind" => "create", "object" => "Donor", "label" => "Your details",
+                                              "fields" => ["Email"] }] })
+      ordered = described_class.new(raw)
+
+      expect(raw["journeys"].map { |journey| journey["key"] }).to eq(%w[join add_campaign give_donation])
+      expect(ordered.build_order.map { |journey| journey["key"] }).to eq(%w[add_campaign give_donation join])
     end
   end
 

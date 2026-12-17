@@ -16,8 +16,9 @@ module AiAssistant
     #   out (the processing itself carries the rule, ProcessingBrief);
     # - an update step that only confirms or takes a payment gets a page
     #   headed by the step's label, with no fields;
-    # - a public sign-up page carries the account fields and the sign-up
-    #   processing, and finishes on the member journey it continues to.
+    # - a public sign-up journey's page carries the account fields and the
+    #   sign-up processing, and finishes on the member journey it continues
+    #   to; guest public pages are plain create pages.
     # A key another domain's journey already has is prefixed with this
     # domain's name, so start addresses stay readable; the journey's pages
     # are named after the key it gets. Journeys line up in the flows' order,
@@ -139,8 +140,8 @@ module AiAssistant
 
       def page_for(step, index, last:)
         entity = entity_for(step["object"])
-        signup = index.zero? && @flows.public?(@journey) ? signup_flowchart : nil
-        return if index.zero? && @flows.public?(@journey) && signup.nil?
+        signup = index.zero? && @flows.signup?(@journey) ? signup_flowchart : nil
+        return if index.zero? && @flows.signup?(@journey) && signup.nil?
 
         inputs = step["kind"] == "add" ? [parent_input(step, entity)].compact : []
         if step["kind"] == "add" && inputs.empty?
@@ -149,6 +150,8 @@ module AiAssistant
         end
 
         only = kept(step, entity, inputs)
+        return if guest_journey? && refuse_visitor_lists?(entity, only - inputs.map { |input| input["field"].to_s })
+
         @factory.create(
           entity, "#{journey_key}_#{step['key']}".first(PAGE_KEY_LENGTH).delete_suffix("_"), audience,
           name: "#{@journey['name']}: #{step['label']}", inputs: inputs, drop: drops(entity), only: only,
@@ -216,6 +219,50 @@ module AiAssistant
         [People::Ownership.owner_reference(entity)&.slug].compact.map(&:to_s)
       end
 
+      def guest_journey? = @flows.public?(@journey) && !@flows.signup?(@journey)
+
+      # A public dropdown of visitor-written or member records lists every row;
+      # locked inputs are filled from an earlier step and never listed.
+      def refuse_visitor_lists?(entity, slugs)
+        schema(entity).each do |attribute|
+          next unless slugs.include?(attribute["name_slug"].to_s)
+
+          target_id = reference_target_id(attribute)
+          next if target_id.blank?
+
+          target = Entity.where(customer_id: [@customer.id, nil]).find_by(id: target_id)
+          next unless target
+          next unless visitor_written?(target) || unkept_object?(target)
+
+          @errors << I18n.t("journeys.generate.public_lists_records", form: @journey["name"],
+                                                                     records: target.display_label.presence || target.name)
+          return true
+        end
+        false
+      end
+
+      def reference_target_id(attribute)
+        return unless attribute.is_a?(Hash)
+
+        target =
+          if attribute["type"] == Entity::ENTITY_REFERENCE_TYPE
+            attribute["entity_id"]
+          elsif Entities::ReferenceLabels.reference?(attribute)
+            attribute.dig("config", "entity_id")
+          end
+        target.presence
+      end
+
+      def visitor_written?(entity)
+        Page.where(customer_id: @customer.id).launched.for_entity(entity.id).for_audience(PUBLIC).exists?
+      end
+
+      def unkept_object?(entity)
+        name = @entities.find { |_object, row| row["id"].to_s == entity.id.to_s }&.first
+        object = name && @flows.object(name)
+        object && !@flows.staff_kept?(object)
+      end
+
       # The step's fields, the locked input, and on a new record every other
       # field this audience must fill in. A new record starts what the page
       # leaves off at its default, so a required field with one (a status at
@@ -246,7 +293,7 @@ module AiAssistant
       end
 
       def finish(rows)
-        if @flows.public?(@journey) && (follow = @built.dig(@journey["continues_to"].to_s, "first_action_key"))
+        if @flows.signup?(@journey) && (follow = @built.dig(@journey["continues_to"].to_s, "first_action_key"))
           return { "key" => FINISH, "kind" => "finish", "target" => { "kind" => "page", "action_key" => follow } }
         end
 

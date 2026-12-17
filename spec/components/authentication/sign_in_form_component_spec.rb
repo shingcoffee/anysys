@@ -75,4 +75,24 @@ RSpec.describe Authentication::SignInFormComponent, type: :component do
     render_form
     expect(page).not_to have_css("input[name='captcha_verify_param']")
   end
+
+  it "links Create an account to the member sign-up path when given" do
+    render_form(member_signup_path: "/12345678/auth/sign_up")
+    expect(page).to have_link(I18n.t("auth.sessions.create_account_link"), href: "/12345678/auth/sign_up")
+    prompt = Regexp.escape(I18n.t("auth.sessions.no_account_prompt"))
+    link = Regexp.escape(I18n.t("auth.sessions.create_account_link"))
+    expect(page).to have_css("p", text: /#{prompt}\s+#{link}/)
+  end
+
+  it "does not offer creating a workspace when a member sign-up path is given" do
+    Authentication::PlatformSettings.instance.update!(allow_customer_signup: true)
+    render_form(member_signup_path: "/12345678/auth/sign_up")
+    expect(page).not_to have_link(I18n.t("auth.sessions.create_account_link"), href: "/auth/sign_up")
+    expect(page).to have_css("a", count: 1, text: I18n.t("auth.sessions.create_account_link"))
+  end
+
+  it "hides both sign-up links when customer signup is off and no member path is given" do
+    render_form(show_customer_signup: false)
+    expect(page).not_to have_link(I18n.t("auth.sessions.create_account_link"))
+  end
 end

@@ -4,6 +4,7 @@ module Authentication
   class RegistrationsController < Devise::RegistrationsController
     include TenantContext
     include Authentication::PermitsUserParams
+    include Authentication::SafeReturnPath
 
     layout "auth"
 
@@ -46,6 +47,8 @@ module Authentication
           Authentication::NotifyExistingMember.call(
             user: Authentication::User.find_by_normalized_email(resource.email), customer_id: customer.id
           )
+        elsif result.status == :created
+          Authentication::SignUpContinuation.call(user: result.user, return_to: peek_return_to)
         end
         Authentication::UniformTiming.pad(started_at)
         flash[:notice] = t("auth.flash.confirmation_sent", email: resource.email)

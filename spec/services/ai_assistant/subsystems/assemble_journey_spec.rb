@@ -245,4 +245,107 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
       expect(result.errors).to eq([I18n.t("ai_assistant.subsystems.build.link_missing", name: "Venues")])
     end.not_to change(Page, :count)
   end
+
+  context "with a charity where visitors give to a campaign" do
+    let!(:domain) { create(:entity_domain, customer: customer, name: "Charity") }
+    let(:brief) { AiAssistant::Subsystems::Brief.new(charity_brief) }
+    let(:raw_flows) { charity_flows }
+    let(:entities) do
+      ctx = Operations::Context.new(customer: customer, actor: admin, channel: "assistant")
+      outcome = Operations::Activities::Execute.call(operation: "create_entity", context: ctx, input: charity_entities(domain: domain.name))
+      raise "create_entity refused: #{outcome.violations.map(&:as_json)}" unless outcome.status == "succeeded"
+
+      outcome.data["created"].to_h { |row| [row["name"], { "id" => row["id"] }] }
+    end
+
+    it "assembles a public donation page on the default processing, finishing on the gift record" do
+      result = assemble("give_donation")
+      gift = page(result, "gift")
+
+      expect(gift).to be_launched
+      expect(gift.visible_audiences).to eq(["public"])
+      expect(gift.flowchart).to eq(Flowcharts::DefaultPageFlowchart.for_customer(customer))
+      expect(gift.flowchart).not_to eq(Flowcharts::SignUpPageFlowchart.for_customer(customer))
+      expect(gift.input_fields.any? { |field| Pages::FormParams.identity_field?(field) }).to be(false)
+      expect(steps(result).fetch("finish").target).to eq("kind" => "record", "step" => "gift")
+      expect(Journeys::LaunchChecks.new(result.journey).errors).to eq([])
+    end
+
+    context "when a required reference is not named on the guest step" do
+      let(:raw_flows) do
+        charity_flows.deep_dup.tap do |raw|
+          raw["journeys"].find { |journey| journey["key"] == "give_donation" }["steps"].first["fields"] =
+            ["Amount", "Donor name", "Email", "Message"]
+        end
+      end
+      let(:entities) do
+        input = charity_entities(domain: domain.name)
+        input["entities"].find { |row| row["name"] == "Donation" }["attributes"]
+                         .find { |attribute| attribute["name"] == "Campaign" }["rules"] = [{ "type" => "presence" }]
+        ctx = Operations::Context.new(customer: customer, actor: admin, channel: "assistant")
+        outcome = Operations::Activities::Execute.call(operation: "create_entity", context: ctx, input: input)
+        raise "create_entity refused: #{outcome.violations.map(&:as_json)}" unless outcome.status == "succeeded"
+
+        outcome.data["created"].to_h { |row| [row["name"], { "id" => row["id"] }] }
+      end
+
+      it "refuses when that reference has a launched public page, and creates no page" do
+        campaign = Entity.find(entities.fetch("Campaign").fetch("id"))
+        create(:page, :launched, :public_only, customer: customer, entity: campaign)
+
+        expect do
+          result = described_class.call(customer: customer, domain: domain, flows: flows, brief: brief,
+                                        journey: flows.journey("give_donation"), entities: entities, built: {})
+          expect(result.ok).to be(false)
+          expect(result.errors).to eq([I18n.t("journeys.generate.public_lists_records", form: "Give a donation",
+                                                                                       records: campaign.display_label.presence || campaign.name)])
+        end.not_to change(Page, :count)
+      end
+
+      it "still builds when that reference is a staff catalog" do
+        result = assemble("give_donation")
+        gift = page(result, "gift")
+
+        expect(gift).to be_launched
+        expect(gift.input_fields.map { |field| field["property_slug"] }).to include("campaign")
+      end
+    end
+
+    context "when visitors add rows below the gift they just made" do
+      let(:raw_flows) do
+        charity_flows.deep_dup.tap do |raw|
+          raw["objects"] << { "name" => "Tribute", "purpose" => "Someone a gift honours." }
+          raw["journeys"].find { |journey| journey["key"] == "give_donation" }["steps"] = [
+            { "key" => "gift", "kind" => "create", "object" => "Donation", "label" => "Your gift",
+              "fields" => ["Campaign", "Amount", "Donor name", "Email"] },
+            { "key" => "tribute", "kind" => "add", "object" => "Tribute", "parent" => "gift", "label" => "Honour someone",
+              "fields" => ["Honoree name"] }
+          ]
+        end
+      end
+      let(:entities) do
+        input = charity_entities(domain: domain.name)
+        input["entities"] << { "ref" => "tribute", "name" => "Tribute", "attributes" => [
+          { "name" => "Honoree name", "html_type" => "text", "rules" => [{ "type" => "presence" }] },
+          { "name" => "Donation", "html_type" => "select", "rules" => [{ "type" => "presence" }],
+            "options" => { "source" => "entity_entries", "entity_ref" => "donation", "label_field" => "donor_name" } }
+        ] }
+        ctx = Operations::Context.new(customer: customer, actor: admin, channel: "assistant")
+        outcome = Operations::Activities::Execute.call(operation: "create_entity", context: ctx, input: input)
+        raise "create_entity refused: #{outcome.violations.map(&:as_json)}" unless outcome.status == "succeeded"
+
+        outcome.data["created"].to_h { |row| [row["name"], { "id" => row["id"] }] }
+      end
+
+      it "locks the rows to the visitor's gift instead of refusing a list of gifts" do
+        result = assemble("give_donation")
+        tribute = page(result, "tribute")
+
+        expect(result.errors).to eq([])
+        expect(tribute).to be_launched
+        expect(tribute.visible_audiences).to eq(["public"])
+        expect(Journeys::LaunchChecks.new(result.journey).errors).to eq([])
+      end
+    end
+  end
 end

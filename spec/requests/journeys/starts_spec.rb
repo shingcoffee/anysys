@@ -58,6 +58,82 @@ RSpec.describe "Journey start URL", type: :request do
     get start_path(journey.key)
 
     expect(response).to redirect_to(new_user_session_path)
+    expect(flash[:alert]).to eq(I18n.t("auth.flash.sign_in_first"))
+  end
+
+  describe "anonymous bounce onto the sign-in page" do
+    let(:auth_module) { find_or_create_feature_module!("authentication") }
+    let!(:member_journey) do
+      create(:journey, :launched, customer: customer, audience_admin: false, audience_member: true)
+    end
+
+    def bounce!
+      get start_path(member_journey.key)
+      expect(response).to redirect_to(new_user_session_path)
+    end
+
+    def set_signup(enabled)
+      ensure_customer_feature_module(customer, auth_module, status: :active)
+      FeatureModules::CustomerAssignment.find_by!(
+        customer_id: customer.id, feature_module_id: auth_module.id
+      ).update!(configuration: { "allow_registration" => enabled }.to_json)
+    end
+
+    def create_account_href(path)
+      %(href="#{path}")
+    end
+
+    it "offers the workspace's member sign-up and never the new-workspace link" do
+      set_signup(true)
+      Authentication::PlatformSettings.instance.update!(allow_customer_signup: true)
+      bounce!
+
+      follow_redirect!
+
+      expect(response.body).to include(I18n.t("auth.flash.sign_in_first"))
+      expect(response.body).to include(create_account_href(new_user_registration_path(customer_id: customer.id)))
+      expect(response.body).not_to include(create_account_href(new_customer_registration_path))
+    end
+
+    it "hides both sign-up links when that workspace's sign-up is disabled" do
+      set_signup(false)
+      Authentication::PlatformSettings.instance.update!(allow_customer_signup: true)
+      bounce!
+
+      follow_redirect!
+
+      expect(response.body).not_to include(create_account_href(new_user_registration_path(customer_id: customer.id)))
+      expect(response.body).not_to include(create_account_href(new_customer_registration_path))
+      expect(response.body).not_to include(I18n.t("auth.sessions.create_account_link"))
+    end
+
+    it "falls back to the platform workspace link when the return path names an inactive customer" do
+      set_signup(true)
+      Authentication::PlatformSettings.instance.update!(allow_customer_signup: true)
+      bounce!
+      customer.soft_delete
+
+      get new_user_session_path
+
+      expect(response.body).to include(create_account_href(new_customer_registration_path))
+      expect(response.body).not_to include(create_account_href(new_user_registration_path(customer_id: customer.id)))
+    end
+
+    it "signs a confirmed member in and resumes the journey on its first member page" do
+      member = create(:user, :member, customer: customer, password: "password123")
+      bounce!
+
+      post user_session_path, params: { user: { email: member.email, password: "password123" } }
+
+      expect(response).to redirect_to(start_path(member_journey.key))
+
+      follow_redirect!
+      expect(response).to have_http_status(:see_other)
+      expect(response).to redirect_to(member_page_path(customer_id: customer.id, id: student_page.id))
+
+      follow_redirect!
+      expect(response).to have_http_status(:ok)
+    end
   end
 
   it "doesn't route keys outside the action key format" do

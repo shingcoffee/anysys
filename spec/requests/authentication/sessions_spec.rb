@@ -31,6 +31,35 @@ RSpec.describe "Authentication::Sessions", type: :request do
       get new_user_session_path
       expect(response).to have_http_status(:success)
     end
+
+    it "offers the new-workspace link when there is no return path and platform sign-up is on" do
+      Authentication::PlatformSettings.instance.update!(allow_customer_signup: true)
+
+      get new_user_session_path
+
+      expect(response.body).to include(%(href="#{new_customer_registration_path}"))
+      expect(response.body).not_to include(%(href="#{new_user_registration_path(customer_id: customer.id)}"))
+    end
+
+    it "hides the new-workspace link when there is no return path and platform sign-up is off" do
+      Authentication::PlatformSettings.instance.update!(allow_customer_signup: false)
+
+      get new_user_session_path
+
+      expect(response.body).not_to include(%(href="#{new_customer_registration_path}"))
+      expect(response.body).not_to include(I18n.t("auth.sessions.create_account_link"))
+    end
+
+    it "never takes the workspace from a query-string customer_id" do
+      ensure_customer_feature_module(customer, auth_module, status: :active,
+                                     configuration: { "allow_registration" => true }.to_json)
+      Authentication::PlatformSettings.instance.update!(allow_customer_signup: true)
+
+      get new_user_session_path, params: { customer_id: customer.id }
+
+      expect(response.body).not_to include(%(href="#{new_user_registration_path(customer_id: customer.id)}"))
+      expect(response.body).to include(%(href="#{new_customer_registration_path}"))
+    end
   end
 
   describe "POST /auth/sign_in" do
@@ -272,6 +301,21 @@ RSpec.describe "Authentication::Sessions", type: :request do
       post user_session_path,
            params: { user: { email: admin_user.email, password: "password123" } }
       expect(response).to redirect_to(admin_assistant_path(customer.id))
+    end
+
+    it "does not follow another tenant's stored journey after sign-in" do
+      other = create(:customer)
+      foreign = create(:journey, :launched, customer: other, audience_admin: false, audience_member: true)
+      member = create(:user, :member, customer: customer, password: "password123")
+
+      get "/#{other.id}/journeys/#{foreign.key}"
+      expect(response).to redirect_to(new_user_session_path)
+      expect(session["user_return_to"]).to eq("/#{other.id}/journeys/#{foreign.key}")
+
+      post user_session_path, params: { user: { email: member.email, password: "password123" } }
+
+      expect(response).to redirect_to("/#{customer.id}/member")
+      expect(response.location).not_to include("/#{other.id}/journeys/")
     end
   end
 

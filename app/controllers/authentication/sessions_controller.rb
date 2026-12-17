@@ -23,6 +23,7 @@ module Authentication
     RATE_LIMIT_WINDOW = 5.minutes
 
     before_action :throttle_sign_in!, only: :create
+    before_action :assign_return_workspace, only: %i[new create]
 
     # GET /auth/sign_in — always rendered. Auth-module enablement is checked
     # after email lookup in SignInFlow so a disabled tenant is indistinguishable
@@ -108,6 +109,31 @@ module Authentication
       self.resource = resource_class.new
       flash.now[:alert] = I18n.t("devise.failure.invalid", authentication_keys: "email")
       render :new, status: :unprocessable_entity
+    end
+
+    # Workspace branding and member sign-up come from the stored return path
+    # (session["user_return_to"]), never from request params — /auth/sign_in
+    # has no tenant prefix, so a query-string cid would be attacker-controlled.
+    def assign_return_workspace
+      @return_customer = nil
+      @member_signup_path = nil
+      return if current_customer
+
+      path = peek_return_to
+      return unless path.is_a?(String)
+
+      cid = path.match(TenantContext::TENANT_PATH_PATTERN)&.[](:cid)
+      return unless cid
+
+      customer = Customer.active.find_by(id: cid)
+      return unless customer
+
+      @return_customer = customer
+      id = customer.id
+      return unless FeatureModules::Module.enabled?(key: "authentication", customer_id: id)
+      return unless Authentication::Settings.for(id).signup_enabled?
+
+      @member_signup_path = new_user_registration_path(customer_id: id)
     end
   end
 end

@@ -16,6 +16,7 @@ zh-CN:
         journey_unavailable: "该流程已不属于此系统。"
         page_missing: "在已构建的流程中未找到其表单。"
         waiting_processing: "仍在等待尚未配置的处理：%{names}。"
+        payments_unavailable: "该流程需要收款，但本工作区尚未设置支付。请先设置支付，然后重新开始构建。"
         unexpected: "%{name} 的构建意外中止，已构建的内容将保留。"
         unauthorized: "%{name} 的构建已中止，因为此账号已无法在本工作区中构建。"
         provider_unavailable: "%{name} 的构建已中止：多次尝试后仍无法连接 AI 服务。已构建的内容保留，请稍后重新发起构建。"

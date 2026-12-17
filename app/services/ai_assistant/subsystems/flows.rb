@@ -67,6 +67,13 @@ module AiAssistant
       def audience(journey) = journey.to_h["audience"].to_s
       def public?(journey) = audience(journey) == EntityAttributeAudience::PUBLIC
 
+      def signup?(journey)
+        return false unless public?(journey) && person
+
+        first = steps(journey).first
+        first && first["kind"] == "create" && same?(first["object"], person["name"])
+      end
+
       # The object an earlier step's record (or the start record) is of.
       def source_object(journey, key)
         return object(start(journey)&.dig("object")) if key.to_s == START
@@ -89,10 +96,11 @@ module AiAssistant
       end
 
       def hands_off?(step) = step["paid_status"].to_s.strip.present?
+      def pays?(journey) = steps(journey).any? { |step| hands_off?(step) }
 
       # Sign-up journeys finish on the member journey they continue to, so
       # those are built first.
-      def build_order = journeys.sort_by { |row| public?(row) ? 1 : 0 }
+      def build_order = journeys.sort_by { |row| signup?(row) ? 1 : 0 }
 
       # Every step that works on +object+, with its journey.
       def steps_on(object)
@@ -134,6 +142,10 @@ module AiAssistant
           steps(journey).any? { |step| step["kind"] == "create" && same?(step["object"], object["name"]) } ||
             same?(start(journey)&.dig("object"), object["name"])
         end
+      end
+
+      def staff_kept?(object)
+        object["person"] != true && !member_owned?(object) && steps_on(object).none? { |journey, _step| public?(journey) }
       end
 
       private

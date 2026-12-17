@@ -21,7 +21,7 @@ module Journeys
 
       if !user_signed_in? && (journey.visible_to?(EntityAttributeAudience::MEMBER) || journey.steps_definition.user_start)
         store_location_for(:user, request.fullpath)
-        return redirect_to(new_user_session_path)
+        return redirect_to(new_user_session_path, alert: t("auth.flash.sign_in_first"))
       end
 
       raise ActiveRecord::RecordNotFound

@@ -53,7 +53,7 @@
       "x-enum-descriptions": {
         "admin": "The organisation's staff.",
         "member": "Signed-in people the domain serves, working on their own records. Member journeys need a person object and people who sign in (brief sign_in not none).",
-        "public": "Anonymous visitors, only to sign themselves up. Public journeys need the brief to allow self sign-up, never have start, their first step creates the person object, they never take a payment or decide skips, and their continues_to names a member journey that has no start."
+        "public": "Anonymous visitors. A public journey whose first step creates the person object signs them up: the brief must allow self sign-up, it never takes a payment or decides skips, and its continues_to names a member journey that has no start. Any other public journey serves visitors who never sign in, such as giving a donation or sending an enquiry: its steps create records and add rows, the visitor's name and contact details are fields of the record they submit, it never saves the person object or updates a record, it picks only records staff keep, and it may end by taking a payment. Public journeys never have start."
       }
     },
     "flowObject": {
@@ -280,7 +280,7 @@
         },
         "skip": {
           "$ref": "#/$defs/flowSkip",
-          "description": "Only some people need this step, and an earlier step's answers tell which: its processing leaves this step out, such as catering details only when the booking type is Catering. Never the first step; never in public journeys; use optional when the person decides."
+          "description": "Only some people need this step, and an earlier step's answers tell which: its processing leaves this step out, such as catering details only when the booking type is Catering. Never the first step; never in public sign-up journeys; use optional when the person decides."
         },
         "fields": {
           "type": "array",
@@ -334,7 +334,7 @@
         "paid_status": {
           "type": "string",
           "maxLength": 60,
-          "description": "When this submit takes a payment: the state the record moves to once the payment succeeds. Only on objects that have a status; must be one of its states. This step must be the journey's last step and must not appear in a public journey."
+          "description": "When this submit takes a payment: the state the record moves to once the payment succeeds. Only on objects that have a status; must be one of its states. This step must be the journey's last step, never an add step, and never in a public sign-up journey."
         },
         "values": {
           "type": "array",
@@ -360,7 +360,7 @@
         "by": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
-          "description": "Key of an earlier step whose submit decides, from what that page saved. Never the first step; never in a public journey."
+          "description": "Key of an earlier step whose submit decides, from what that page saved. Never the first step; never in a public sign-up journey."
         },
         "when": {
           "type": "string",

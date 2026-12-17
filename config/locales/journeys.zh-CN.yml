@@ -84,6 +84,7 @@ zh-CN:
       signup_name: "注册为%{entity}"
       signup_then_name: "注册后%{next}"
       signup_unavailable: "会员注册处理流程不可用，无法创建注册页面。"
+      public_lists_records: "公开表单「%{form}」会向访客列出全部%{records}记录，因此未创建。"
     admin:
       title: "引导流程"
       description: "引导用户逐页办理，并将每一步新建的记录带入下一步。"

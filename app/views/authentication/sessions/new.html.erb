@@ -1,5 +1,5 @@
 <%= render Member::AuthShellComponent.new(
-      customer: current_customer,
+      customer: current_customer || @return_customer,
       title:    t("auth.sessions.shell_title")
     ) do %>
 
@@ -7,5 +7,9 @@
     <%= render "authentication/sessions/unconfirmed", unconfirmed_email: @unconfirmed_email %>
   <% end %>
 
-  <%= render Authentication::SignInFormComponent.new(resource: resource) %>
+  <%= render Authentication::SignInFormComponent.new(
+        resource: resource,
+        show_customer_signup: @return_customer.nil?,
+        member_signup_path: @member_signup_path
+      ) %>
 <% end %>

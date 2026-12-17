@@ -84,6 +84,7 @@ en:
       signup_name: "Sign up as %{entity}"
       signup_then_name: "Sign up, then %{next}"
       signup_unavailable: "The member sign-up process isn't available, so a sign-up page can't be created."
+      public_lists_records: "The public form %{form} would show visitors every %{records} record in a list, so it wasn't built."
     admin:
       title: "Journeys"
       description: "Guide people from one page to the next, carrying each new record forward."

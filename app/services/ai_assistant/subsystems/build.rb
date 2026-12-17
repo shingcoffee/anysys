@@ -325,12 +325,16 @@ module AiAssistant
       def launch_blockers(key)
         waiting = needs.select { |need| need["journey"] == key && processing.dig(need["name"], "bound") != true }
         return [I18n.t("ai_assistant.subsystems.build.waiting_processing", names: waiting.map { |need| need["name"] }.join(", "))] if waiting.any?
-        return [I18n.t("operations.journeys.sign_up_disabled")] if flows.public?(flows.journey(key)) && !signup_enabled?
+
+        journey = flows.journey(key)
+        return [I18n.t("operations.journeys.sign_up_disabled")] if flows.signup?(journey) && !signup_enabled?
+        return [I18n.t("ai_assistant.subsystems.build.payments_unavailable")] if flows.pays?(journey) && !payments_ready?
 
         []
       end
 
       def signup_enabled? = Authentication::Settings.for(customer.id).signup_enabled?
+      def payments_ready? = FlowchartRuntime::Handoff.available?(FlowchartRuntime::Payments::MODULE_KEY, customer.id)
 
       def target_page(need)
         id = journeys.dig(need["journey"], "pages", need["step"].to_s)

@@ -24,7 +24,7 @@ module AiAssistant
 
       def needs
         taken = Set.new
-        @flows.journeys.reject { |journey| @flows.public?(journey) }.flat_map do |journey|
+        @flows.journeys.reject { |journey| @flows.signup?(journey) }.flat_map do |journey|
           steps = @flows.steps(journey)
           steps.each_with_index.filter_map do |step, index|
             next unless @flows.processing?(step, journey)

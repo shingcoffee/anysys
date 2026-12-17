@@ -14,13 +14,26 @@ module Authentication
       send:     "M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"
     }.freeze
 
-    def initialize(resource:, show_forgot_password: true, show_customer_signup: true)
+    def initialize(resource:, show_forgot_password: true, show_customer_signup: true, member_signup_path: nil)
       @resource = resource
       @show_forgot_password = show_forgot_password
       @show_customer_signup = show_customer_signup
+      @member_signup_path = member_signup_path
     end
 
-    attr_reader :resource, :show_forgot_password, :show_customer_signup
+    attr_reader :resource, :show_forgot_password, :show_customer_signup, :member_signup_path
+
+    # A visitor returning to a workspace joins it; they never create a new workspace.
+    def signup_href
+      return @signup_href if defined?(@signup_href)
+
+      @signup_href =
+        if member_signup_path.present?
+          member_signup_path
+        elsif show_customer_signup && Authentication::PlatformSettings.customer_signup_enabled?
+          new_customer_registration_path
+        end
+    end
 
     def secondary_link_class
       "rounded text-site-sm underline-offset-4 transition-colors hover:underline #{chrome.muted_class} #{chrome.link_hover_class} " \

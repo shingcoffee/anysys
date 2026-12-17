@@ -6,11 +6,12 @@ module AiAssistant
     # problems that go back to the model so it can repair its flows; an empty
     # list means the flows can be built.
     class FlowCheck
-      def self.call(flows:, brief:) = new(flows:, brief:).call
+      def self.call(flows:, brief:, existing: {}) = new(flows:, brief:, existing:).call
 
-      def initialize(flows:, brief:)
+      def initialize(flows:, brief:, existing: {})
         @flows = flows
         @brief = brief
+        @existing = existing
         @problems = []
       end
 
@@ -70,23 +71,49 @@ module AiAssistant
         when EntityAttributeAudience::MEMBER
           add("#{label}: member journeys need people who sign in; the brief says they never do.") unless @brief.logins?
           add("#{label}: member journeys need a person object.") unless @flows.person
-        when EntityAttributeAudience::PUBLIC then check_public(journey, label)
+        when EntityAttributeAudience::PUBLIC
+          check_public_updates(journey, label)
+          @flows.signup?(journey) ? check_signup(journey, label) : check_guest(journey, label)
         end
-        add("#{label}: only public sign-up journeys continue to another journey.") if journey["continues_to"].present? && !@flows.public?(journey)
+        add("#{label}: only public sign-up journeys continue to another journey.") if journey["continues_to"].present? && !@flows.signup?(journey)
       end
 
-      def check_public(journey, label)
-        steps = @flows.steps(journey)
-        add("#{label}: public journeys only sign people up, so the brief must allow sign-up.") unless @brief.signup?
+      def check_signup(journey, label)
+        add("#{label}: a public journey whose first step creates the person signs them up, so the brief must allow sign-up.") unless @brief.signup?
         add("#{label}: a public journey never starts from an existing record.") if @flows.start(journey)
-        unless steps.first && steps.first["kind"] == "create" && same?(steps.first["object"], @flows.person&.dig("name"))
-          add("#{label}: a public journey's first step creates the person object.")
-        end
         target = journey["continues_to"].presence or return
         continued = @flows.journey(target)
         return add("#{label}: continues_to #{target} is not a member journey.") unless continued && @flows.audience(continued) == EntityAttributeAudience::MEMBER
 
         add("#{label}: continues_to #{target} starts from an existing record, so a new member can't continue on it.") if @flows.start(continued)
+      end
+
+      def check_public_updates(journey, label)
+        @flows.steps(journey).each do |step|
+          next unless step["kind"] == "update"
+
+          add("#{label} step #{step['key']}: visitors have no record of their own to change, so a public journey only creates records and adds rows.")
+        end
+      end
+
+      def check_guest(journey, label)
+        add("#{label}: a public journey never starts from an existing record.") if @flows.start(journey)
+        @flows.steps(journey).each do |step|
+          key = step["key"]
+          if @flows.person && same?(step["object"], @flows.person["name"])
+            add("#{label} step #{key}: visitors never sign in, so a public journey doesn't save the person; put the visitor's name and contact details on the record they submit.")
+          end
+          object = @flows.object(step["object"])
+          if object && guest_cannot_save?(object)
+            add("#{label} step #{key}: members own #{object['name']} records, so visitors can't save them on a public form; give visitors' records their own object.")
+          end
+          Array(step["fields"]).each do |field|
+            named = @flows.object(field)
+            next unless named && public_cannot_pick?(named)
+
+            add("#{label} step #{key}: visitors would see every #{named['name']} record in the #{field} list; a public step picks only records staff keep, such as a catalog.")
+          end
+        end
       end
 
       def check_start(journey)
@@ -164,7 +191,7 @@ module AiAssistant
         by = earlier.find { |row| row["key"].to_s == skip["by"].to_s }
         return add("#{label}: skip by #{skip['by']} is not an earlier step.") unless by
 
-        add("#{label}: a public sign-up step can't decide which steps are skipped.") if @flows.public?(journey)
+        add("#{label}: a public sign-up step can't decide which steps are skipped.") if @flows.signup?(journey)
       end
 
       def check_source(journey, step, earlier, object, label)
@@ -193,7 +220,35 @@ module AiAssistant
         add("#{label}: the status field is in fields, so list the states people may pick in status_choices.") if picks && Array(step["status_choices"]).empty?
         add("#{label}: status_choices need the status field in fields.") if !picks && Array(step["status_choices"]).any?
         add("#{label}: a step that takes a payment ends its journey.") if @flows.hands_off?(step) && later.any?
-        add("#{label}: public sign-up steps can't take a payment.") if @flows.hands_off?(step) && @flows.public?(journey)
+        add("#{label}: public sign-up steps can't take a payment.") if @flows.hands_off?(step) && @flows.signup?(journey)
+        add("#{label}: an add step can't take a payment: people may add another row, so it never ends the journey.") if @flows.hands_off?(step) && step["kind"] == "add"
+      end
+
+      def guest_cannot_save?(object)
+        @flows.member_owned?(object) ||
+          @flows.parents(object).any? { |parent| @flows.member_owned?(parent) } ||
+          Pages::LaunchChecks::BLOCKED_PUBLIC_KINDS.include?(reused_kind(object))
+      end
+
+      def public_cannot_pick?(object)
+        !@flows.staff_kept?(object) ||
+          Pages::LaunchChecks::RESTRICTED_REFERENCE_KINDS.include?(reused_kind(object)) ||
+          visitor_written?(object)
+      end
+
+      def reused_kind(object)
+        kind = fact(object, :kind)
+        kind&.to_sym
+      end
+
+      def visitor_written?(object) = fact(object, :visitor_written) == true
+
+      def fact(object, key)
+        id = object["entity_id"]
+        return if id.nil?
+
+        row = @existing[id] || @existing[id.to_i] || @existing[id.to_s]
+        row&.[](key) || row&.[](key.to_s)
       end
 
       def includes?(states, state) = states.any? { |candidate| same?(candidate, state) }

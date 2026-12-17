@@ -21,6 +21,9 @@ conversation is the requirements brief.
 - `people` lists every kind of person who takes part. Set `sign_in` on the people the domain serves
   only to what the admin confirmed: logins can't be undone. Visitors who sign themselves up are the
   same people as the members they become, so list them once, with `self_signup` or `both`.
+- People who never sign in can still fill in public forms and pay, such as donors giving to a
+  campaign or guests sending an enquiry: list them with `audience` `public` and `sign_in` `none`.
+  Ask whether they pay only when the admin hasn't said.
 - Copy into `values` only what the admin wrote, such as email recipients, web addresses and message
   wording. Never invent a value. Never ask for or pass a password, token or secret: the build leaves
   those steps out and tells the admin what to set up. List what the platform can't do (reminders

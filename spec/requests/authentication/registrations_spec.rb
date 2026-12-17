@@ -202,6 +202,126 @@ RSpec.describe "Authentication::Registrations", type: :request do
 
       expect(response).to have_http_status(:unprocessable_entity)
     end
+
+    describe "journey return continuation" do
+      let(:journey) do
+        create(:journey, :launched, customer: customer, audience_admin: false, audience_member: true)
+      end
+      let(:start_url) { "/#{customer.id}/journeys/#{journey.key}" }
+
+      def bounce_from(path)
+        get path
+        expect(response).to redirect_to(new_user_session_path)
+      end
+
+      def sign_up_as(email)
+        post tenant_user_registration_path(customer_id: customer.id), params: {
+          user: { first_name: "Pat", last_name: "Lee", email: email,
+                  password: "Password123!", password_confirmation: "Password123!" }
+        }
+      end
+
+      def mail_confirmation_token
+        mail = ActionMailer::Base.deliveries.last
+        expect(mail).to be_present
+        body = mail.text_part&.body.to_s
+        body = mail.body.to_s if body.blank?
+        token = body[/confirmation_token=([^"&\s]+)/, 1]
+        expect(token).to be_present
+        token
+      end
+
+      def claim_for(email)
+        user = Authentication::User.find_by_normalized_email(email)
+        People::PendingClaim.find_by(user_id: user&.id)
+      end
+
+      it "records a journey_key claim and resumes the journey after confirm and sign-in in a fresh session" do
+        bounce_from(start_url)
+        email = "journey-resume@example.com"
+
+        sign_up_as(email)
+
+        user = Authentication::User.find_by_normalized_email(email)
+        expect(People::PendingClaim.find_by!(user_id: user.id).continuation)
+          .to eq("journey_key" => journey.key)
+        token = mail_confirmation_token
+
+        reset!
+
+        get "/auth/confirmation", params: { confirmation_token: token }
+        expect(user.reload.confirmed_at).to be_present
+        expect(controller.user_signed_in?).to be(false)
+
+        post user_session_path, params: { user: { email: email, password: "Password123!" } }
+
+        expect(response).to redirect_to(start_url)
+        expect(People::PendingClaim.find_by(user_id: user.id)).to be_nil
+      end
+
+      it "records no claim for an email-taken sign-up and answers like a new sign-up" do
+        existing = create(:user, :member, customer: customer, email: "taken-journey@example.com")
+        bounce_from(start_url)
+
+        fresh_email = "fresh-journey@example.com"
+        sign_up_as(fresh_email)
+        fresh = {
+          status: response.status,
+          location: response.location,
+          notice: flash[:notice]
+        }
+        expect(fresh).to include(
+          status: 303,
+          notice: I18n.t("auth.flash.confirmation_sent", email: fresh_email)
+        )
+
+        ActionMailer::Base.deliveries.clear
+        users = Authentication::User.count
+        sign_up_as(existing.email)
+        taken = {
+          status: response.status,
+          location: response.location,
+          notice: flash[:notice]
+        }
+
+        expect(Authentication::User.count).to eq(users)
+        expect(taken).to eq(
+          fresh.merge(notice: I18n.t("auth.flash.confirmation_sent", email: existing.email))
+        )
+        expect(claim_for(existing.email)).to be_nil
+      end
+
+      it "records no claim when the stored return path is another tenant's journey" do
+        other = create(:customer)
+        foreign = create(:journey, :launched, customer: other, audience_admin: false, audience_member: true)
+        bounce_from("/#{other.id}/journeys/#{foreign.key}")
+
+        email = "other-tenant-journey@example.com"
+        sign_up_as(email)
+
+        expect(claim_for(email)).to be_nil
+      end
+
+      it "records no claim when the matching journey is a draft" do
+        bounce_from(start_url)
+        journey.update!(status: :draft)
+
+        email = "draft-journey@example.com"
+        sign_up_as(email)
+
+        expect(claim_for(email)).to be_nil
+      end
+
+      it "records no claim when the matching journey is admin-only" do
+        bounce_from(start_url)
+        journey.update!(audience_member: false, audience_admin: true)
+
+        email = "admin-journey@example.com"
+        sign_up_as(email)
+
+        expect(claim_for(email)).to be_nil
+      end
+    end
   end
 
   # check_auth_enabled redirect branch — auth module disabled

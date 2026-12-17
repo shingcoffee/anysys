@@ -16,6 +16,7 @@ en:
         journey_unavailable: "This workflow is no longer part of the system."
         page_missing: "Its form wasn't found among the workflows that were built."
         waiting_processing: "It waits on processing that isn't set up yet: %{names}."
+        payments_unavailable: "It takes a payment, but Payments isn't set up for this workspace yet. Set up Payments, then start the build again."
         unexpected: "The build of %{name} stopped unexpectedly. What it had already built stays."
         unauthorized: "The build of %{name} stopped because this account can no longer build in this workspace."
         provider_unavailable: "The build of %{name} stopped because the AI service couldn't be reached after several tries. What it had already built stays. Start the build again later."

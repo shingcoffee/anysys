@@ -783,6 +783,62 @@ RSpec.describe AiAssistant::Subsystems::Build do
     expect(journey("record_booking")).to be_draft
   end
 
+  describe "guest journeys and Payments" do
+    def guest_flows
+      venue_flows.deep_dup.tap do |raw|
+        raw["journeys"] << { "key" => "offer_venue", "name" => "Offer a venue", "audience" => "public",
+                             "steps" => [{ "key" => "venue", "kind" => "create", "object" => "Venue", "label" => "Venue details",
+                                           "fields" => ["Venue name"] }] }
+      end
+    end
+
+    def enable_payments!(for_customer)
+      enable_module!("payment", for_customer, name: "Payments").tap { |fm| fm.update!(handoff_enabled: true) }
+    end
+
+    def run_charity(build)
+      run(build, flows_json(charity_flows), entities_json(charity_entities), apply(log_step))
+    end
+
+    it "launches a guest journey while sign-up is off" do
+      expect(Authentication::Settings.for(customer.id).signup_enabled?).to be(false)
+      build = start
+      run(build, flows_json(guest_flows), entities_json, apply(log_step))
+
+      expect(journey("offer_venue")).to be_launched
+      expect(build_messages.last.body).not_to include(I18n.t("operations.journeys.sign_up_disabled"))
+    end
+
+    it "keeps a paying journey draft until Payments is set up for this workspace" do
+      build = start(charity_brief)
+      run_charity(build)
+
+      expect(journey("add_campaign")).to be_launched
+      expect(journey("give_donation")).to be_draft
+      expect(build.reload.results.dig("launch", "give_donation", "blockers"))
+        .to eq([I18n.t("ai_assistant.subsystems.build.payments_unavailable")])
+      expect(build_messages.last.body).to include(I18n.t("ai_assistant.subsystems.build.payments_unavailable"))
+    end
+
+    it "launches a paying journey when Payments is set up for this workspace" do
+      enable_payments!(customer)
+      build = start(charity_brief)
+      run_charity(build)
+
+      expect(journey("give_donation")).to be_launched
+    end
+
+    it "does not treat another workspace's Payments as this workspace's" do
+      enable_payments!(create(:customer))
+      build = start(charity_brief)
+      run_charity(build)
+
+      expect(journey("give_donation")).to be_draft
+      expect(build.reload.results.dig("launch", "give_donation", "blockers"))
+        .to eq([I18n.t("ai_assistant.subsystems.build.payments_unavailable")])
+    end
+  end
+
   it "asks and reports in Chinese without saying flowchart" do
     I18n.with_locale(:"zh-CN") do
       build = start

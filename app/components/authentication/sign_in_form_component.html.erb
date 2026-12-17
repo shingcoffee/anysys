@@ -45,10 +45,10 @@
     </div>
   <% end %>
 
-  <% if show_customer_signup && Authentication::PlatformSettings.customer_signup_enabled? %>
+  <% if signup_href %>
     <p class="text-center text-site-sm <%= chrome.muted_class %>">
       <%= t("auth.sessions.no_account_prompt") %>
-      <%= link_to t("auth.sessions.create_account_link"), new_customer_registration_path,
+      <%= link_to t("auth.sessions.create_account_link"), signup_href,
             class: "rounded font-medium underline-offset-4 hover:underline #{chrome.accent_text_class} focus-visible:outline-none focus-visible:ring-2 #{chrome.focus_ring_class}" %>
     </p>
   <% end %>

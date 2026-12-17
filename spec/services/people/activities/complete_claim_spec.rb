@@ -104,4 +104,26 @@ RSpec.describe People::Activities::CompleteClaim do
     expect(entry.reload.user_id).to eq(user.id)
     expect(People::PendingClaim.find_by(user_id: user.id)).to be_nil
   end
+
+  it "returns the journey start path for a journey_key continuation" do
+    record!(continuation: { "journey_key" => "onboard" }, entry: nil)
+
+    expect(complete).to eq("/#{customer.id}/journeys/onboard")
+    expect(People::PendingClaim.find_by(user_id: user.id)).to be_nil
+  end
+
+  it "falls through an invalid journey_key and returns nil when no action_key remains" do
+    record!(continuation: { "journey_key" => "Not Valid" }, entry: nil)
+
+    expect(complete).to be_nil
+    expect(People::PendingClaim.find_by(user_id: user.id)).to be_nil
+  end
+
+  it "falls through an invalid journey_key to a valid action_key" do
+    record!(continuation: { "journey_key" => "Not Valid", "action_key" => "enroll",
+                            "prefill" => { "course" => "12" } })
+
+    expect(complete).to eq("/#{customer.id}/actions/enroll?prefill[course]=12")
+  end
 end
+

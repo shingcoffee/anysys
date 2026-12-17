@@ -47,6 +47,70 @@ module SubsystemBuildFixtures
     }
   end
 
+  # Staff keep a campaign catalog; anonymous visitors give a donation and pay,
+  # without signing in. Campaign is staff-kept; Donation is a guest journey.
+  def charity_brief
+    venue_brief(
+      "domain" => { "name" => "Charity", "description" => "Anyone can give to a campaign." },
+      "summary" => "Staff add campaigns. Visitors give a donation to a campaign and pay, without an account.",
+      "people" => [
+        { "name" => "Staff", "audience" => "admin", "description" => "Add campaigns." },
+        { "name" => "Donor", "audience" => "public", "sign_in" => "none", "description" => "Gives to a campaign." }
+      ],
+      "scenarios" => [{ "name" => "A visitor gives", "actor" => "Donor",
+                        "steps" => ["Staff add a campaign", "The visitor picks a campaign, gives an amount and pays"],
+                        "exceptions" => ["Payment fails: the donation stays pending"] }],
+      "rules" => ["A donation is pending until payment succeeds."],
+      "values" => []
+    )
+  end
+
+  def charity_flows
+    {
+      "objects" => [
+        { "name" => "Campaign", "purpose" => "A fundraising campaign staff keep." },
+        { "name" => "Donation", "purpose" => "One gift to a campaign.",
+          "status" => { "field" => "Donation status", "states" => %w[Pending Paid], "initial" => "Pending" } }
+      ],
+      "journeys" => [
+        { "key" => "add_campaign", "name" => "Add a campaign", "audience" => "admin",
+          "steps" => [
+            { "key" => "campaign", "kind" => "create", "object" => "Campaign", "label" => "Campaign details",
+              "fields" => ["Campaign name", "Goal"] }
+          ] },
+        { "key" => "give_donation", "name" => "Give a donation", "audience" => "public",
+          "steps" => [
+            { "key" => "gift", "kind" => "create", "object" => "Donation", "label" => "Your gift",
+              "fields" => ["Campaign", "Amount", "Donor name", "Email", "Message"],
+              "processing" => "Take payment of the Amount.", "paid_status" => "Paid" }
+          ] }
+      ]
+    }
+  end
+
+  def charity_entities(domain: "Charity")
+    {
+      "domain" => domain,
+      "entities" => [
+        { "ref" => "campaign", "name" => "Campaign", "attributes" => [
+          { "name" => "Campaign name", "html_type" => "text", "rules" => [{ "type" => "presence" }] },
+          { "name" => "Goal", "html_type" => "number" }
+        ] },
+        { "ref" => "donation", "name" => "Donation", "attributes" => [
+          { "name" => "Campaign", "html_type" => "select",
+            "options" => { "source" => "entity_entries", "entity_ref" => "campaign", "label_field" => "campaign_name" } },
+          { "name" => "Amount", "html_type" => "number", "rules" => [{ "type" => "presence" }] },
+          { "name" => "Donor name", "html_type" => "text" },
+          { "name" => "Email", "html_type" => "email" },
+          { "name" => "Message", "html_type" => "textarea" },
+          { "name" => "Donation status", "html_type" => "select",
+            "options" => { "source" => "static", "values" => [{ "label" => "Pending", "default" => true }, { "label" => "Paid" }] },
+            "lifecycle" => { "transitions" => [{ "from" => "Pending", "to" => "Paid", "by" => ["system"] }] } }
+        ] }
+      ]
+    }
+  end
+
   def venue_entities(domain: "Venue Bookings")
     {
       "domain" => domain,

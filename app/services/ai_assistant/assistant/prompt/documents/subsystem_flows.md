@@ -15,8 +15,14 @@ How the platform runs what you design:
   record such as a booking's guests (add, with add-another), or a change to a record an earlier
   step saved or the journey started from (update).
 - Staff (admin) see every record. Members are signed-in people the domain serves and see only their
-  own records. Public visitors only sign themselves up: a public journey has one create step on the
-  person object and continues on a member journey once their email is confirmed.
+  own records. Public visitors are anonymous. A public journey whose first step creates the person
+  object signs them up: it has that one step and continues on a member journey once their email is
+  confirmed. Any other public journey serves visitors who never sign in, such as giving a donation,
+  sending an enquiry or booking as a guest: its steps create records (and add rows to them), the
+  visitor's name and contact details are fields of the record they submit, and it may end by taking
+  a payment. Visitors never come back to a record, so a public journey never updates one and never
+  saves the person object, and its steps pick only records staff keep (a campaign, a course), never
+  other people's records.
 - Work that passes between people is several journeys linked by the record's status: a member
   requests (status Requested), staff review the Requested records and approve or decline, the member
   then pays their Approved one. A journey with `start` begins from an existing record in one of the
@@ -82,6 +88,11 @@ and ship paid orders (Order status Open, Paid, Shipped, Cancelled):
   number, status_to Shipped.
 - Cancel an order (member, starts from a Paid Order): Confirm cancellation, status_to Cancelled;
   processing puts the stock back.
+
+A charity where anyone can give to a campaign without an account (Donation status Pending, Paid):
+- Add a campaign (admin): Campaign details, creates a Campaign.
+- Give a donation (public): Your gift, creates the Donation (Campaign, Amount, Donor name, Email,
+  Message), paid_status Paid; processing takes payment of the Amount.
 
 Design rules:
 - Cover every scenario in the brief, including what staff do in between. Leave out anything the

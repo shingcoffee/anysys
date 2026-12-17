@@ -44,7 +44,7 @@ module AiAssistant
         return ask(reply["questions"]) if reply.key?("questions") && !reply.key?("journeys")
 
         problems = Flows.schema_errors(reply, admin_only: admin_only?)
-        problems = FlowCheck.call(flows: Flows.new(reply), brief: brief) + foreign_entities(reply) if problems.empty?
+        problems = FlowCheck.call(flows: Flows.new(reply), brief: brief, existing: reused_facts(reply)) + foreign_entities(reply) if problems.empty?
         problems.empty? ? Result.new(status: :flows, flows: reply, questions: [], errors: []) : problems
       end
 
@@ -89,14 +89,34 @@ module AiAssistant
 
       def section(title, body) = body.to_s.strip.present? ? "## #{title}\n#{body.to_s.strip}" : nil
 
+      # Database facts for objects that reuse a domain entity: ownership kind
+      # and whether this customer already has a launched public page on it.
+      def reused_facts(reply)
+        Flows.new(reply).objects.each_with_object({}) do |object, facts|
+          entity = existing_entity_records[object["entity_id"]] || existing_entity_records[object["entity_id"].to_i]
+          next unless entity
+
+          facts[entity.id] = { kind: People::Ownership.kind(entity), visitor_written: visitor_written?(entity) }
+        end
+      end
+
+      def visitor_written?(entity)
+        Page.where(customer_id: @build.customer_id).launched.for_entity(entity.id)
+            .for_audience(EntityAttributeAudience::PUBLIC).exists?
+      end
+
       # The flows may run before the build creates the domain; a new domain has
       # no entities to reuse.
-      def existing_entities
-        @existing_entities ||= begin
+      def existing_entity_records
+        @existing_entity_records ||= begin
           domain = EntityDomain.find_by_name(@build.customer_id, domain_name)
           entities = domain ? domain.entities.non_bridge.order(:name, :id).limit(ENTITY_LIMIT) : Entity.none
-          entities.to_h { |entity| [entity.id, entity.display_label.presence || entity.name] }
+          entities.index_by(&:id)
         end
+      end
+
+      def existing_entities
+        @existing_entities ||= existing_entity_records.transform_values { |entity| entity.display_label.presence || entity.name }
       end
 
       def failed(problems)
