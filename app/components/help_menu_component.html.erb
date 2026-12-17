@@ -1,5 +1,6 @@
 <div class="static sm:relative" data-controller="help-menu">
   <button type="button"
+          id="<%= HelpMenuComponent::TRIGGER_ID %>"
           aria-label="<%= t("chrome.help_menu.help") %>"
           aria-haspopup="menu"
           aria-expanded="false"
@@ -26,50 +27,66 @@
       </span>
       <div class="min-w-0">
         <span class="block text-sm font-semibold text-text-primary"><%= t("chrome.help_menu.help") %></span>
-        <span class="block text-[11px] text-text-muted truncate"><%= t("chrome.help_menu.panel_hint") %></span>
+        <span class="block text-[11px] text-text-muted truncate"><%= t("chrome.help_menu.hint") %></span>
       </div>
     </div>
 
     <div class="flex flex-col gap-0.5 p-1.5">
-    <% if show_notify? %>
-      <button type="button"
-              role="menuitem"
-              aria-haspopup="dialog"
-              data-action="click->help-menu#openNotify"
-              class="<%= HelpMenuComponent::ITEM_CLASSES %>">
+    <% if show_contact? %>
+      <% contact_body = capture do %>
         <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-subtle text-accent">
           <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
           </svg>
         </span>
         <span class="flex-1 min-w-0 text-left">
-          <span class="block font-medium text-text-primary"><%= t("chrome.help_menu.notify.label") %></span>
-          <span class="block text-xs text-text-muted"><%= t("chrome.help_menu.notify.sub") %></span>
+          <span class="block font-medium text-text-primary"><%= t("support.ui.menu.contact") %></span>
+          <span class="block text-xs text-text-muted"><%= contact_available? ? t("support.ui.menu.contact_sub") : t("support.ui.menu.contact_unavailable") %></span>
         </span>
-      </button>
+      <% end %>
+      <% if contact_available? %>
+        <button type="button"
+                role="menuitem"
+                aria-haspopup="dialog"
+                data-controller="help-compose-launcher"
+                data-help-compose-launcher-return-focus-value="#<%= HelpMenuComponent::TRIGGER_ID %>"
+                data-action="click->help-menu#close click->help-compose-launcher#open"
+                class="<%= HelpMenuComponent::ITEM_CLASSES %>"><%= contact_body %></button>
+      <% else %>
+        <div role="menuitem" aria-disabled="true"
+             class="<%= HelpMenuComponent::ITEM_CLASSES %> cursor-not-allowed opacity-60 hover:bg-transparent"><%= contact_body %></div>
+      <% end %>
     <% end %>
 
-    <% if email_path.present? %>
-      <button type="button"
-              role="menuitem"
-              aria-haspopup="dialog"
-              data-action="click->help-menu#openEmail"
-              class="<%= HelpMenuComponent::ITEM_CLASSES %>">
+    <% if show_tickets? %>
+      <a href="<%= tickets_path %>"
+         role="menuitem"
+         data-action="click->help-menu#close"
+         class="<%= HelpMenuComponent::ITEM_CLASSES %>">
         <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-subtle text-accent">
           <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/>
+            <path d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 01.778-.327 48.294 48.294 0 005.83-.399c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z"/>
           </svg>
         </span>
-        <span class="flex-1 min-w-0 text-left">
-          <span class="block font-medium text-text-primary"><%= t("chrome.help_menu.email.label") %></span>
-          <span class="block text-xs text-text-muted"><%= t("chrome.help_menu.email.sub") %></span>
+        <span class="flex-1 min-w-0">
+          <span class="block font-medium text-text-primary"><%= t("support.ui.menu.tickets") %></span>
+          <span class="block text-xs text-text-muted truncate"><%= t("support.ui.menu.tickets_sub") %></span>
         </span>
-      </button>
+        <% if unread_count.positive? %>
+          <span class="mt-0.5 flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold leading-none tabular-nums text-white"
+                data-help-menu-unread="<%= unread_count %>">
+            <span aria-hidden="true"><%= unread_count %></span>
+            <span class="sr-only"><%= t("support.ui.menu.unread_count", count: unread_count) %></span>
+          </span>
+        <% else %>
+          <svg class="size-3.5 mt-0.5 text-text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 5 7 7-7 7"/>
+          </svg>
+        <% end %>
+      </a>
     <% end %>
 
-    <% if show_docs? %>
-      <a href="<%= docs_url %>"
+      <a href="<%= docs_path %>"
          role="menuitem"
          data-action="click->help-menu#close"
          class="<%= HelpMenuComponent::ITEM_CLASSES %>">
@@ -86,15 +103,42 @@
           <path d="m9 5 7 7-7 7"/>
         </svg>
       </a>
+
+    <% if show_desk? %>
+      <a href="<%= desk_path %>"
+         role="menuitem"
+         data-action="click->help-menu#close"
+         class="<%= HelpMenuComponent::ITEM_CLASSES %>">
+        <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-subtle text-accent">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/>
+          </svg>
+        </span>
+        <span class="flex-1 min-w-0">
+          <span class="block font-medium text-text-primary"><%= t("support.ui.menu.desk") %></span>
+          <span class="block text-xs text-text-muted truncate"><%= t("support.ui.menu.desk_sub") %></span>
+        </span>
+        <svg class="size-3.5 mt-0.5 text-text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 5 7 7-7 7"/>
+        </svg>
+      </a>
     <% end %>
+    </div>
+
+    <div class="border-t border-border-subtle p-1.5">
+      <a href="<%= home_path %>"
+         role="menuitem"
+         data-action="click->help-menu#close"
+         class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-base">
+        <span><%= t("support.ui.menu.home") %></span>
+        <svg class="size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 5 7 7-7 7"/>
+        </svg>
+      </a>
     </div>
   </div>
 
-  <% if show_notify? %>
-    <%= render HelpComposeDialogComponent.new(kind: :notify, action: notify_path) %>
-  <% end %>
-
-  <% if email_path.present? %>
-    <%= render HelpComposeDialogComponent.new(kind: :email, action: email_path) %>
+  <% if contact_available? %>
+    <%= render HelpComposeDialogComponent.new(action: tickets_path) %>
   <% end %>
 </div>

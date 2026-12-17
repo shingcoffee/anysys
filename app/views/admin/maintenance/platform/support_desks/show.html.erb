@@ -1,0 +1,12 @@
+<%= render AdminPageComponent.new(
+  breadcrumbs: [
+    { label: t("maint_platform.support_desk.breadcrumb.maintenance"), path: admin_maintenance_path(current_customer_id) },
+    { label: t("support.ui.settings.title") }
+  ],
+  title: t("support.ui.settings.title"),
+  description: t("support.ui.settings.description")
+) do %>
+  <div class="max-w-4xl">
+    <%= render Support::ZammadSettingsComponent.new(settings: @settings) %>
+  </div>
+<% end %>

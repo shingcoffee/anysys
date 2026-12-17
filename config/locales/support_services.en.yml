@@ -1,0 +1,18 @@
+en:
+  support:
+    flash:
+      created: "Support ticket created."
+      replied: "Reply sent."
+      closed: "Ticket closed."
+      settings_updated: "Support desk settings updated."
+      connection_ok: "Connection succeeded."
+      webhook_installed: "Webhook installed."
+    errors:
+      unavailable: "The helpdesk is unavailable. Please try again later."
+      not_configured: "The helpdesk is not configured."
+      owner_read_only: "Platform owners cannot create or reply to tickets."
+      connection_failed: "Connection failed: %{message}"
+      webhook_install_failed: "Webhook install failed: %{message}"
+      callback_url_missing: "Callback base URL is required to install the webhook."
+      ticket_closed: "This ticket is closed."
+      identity_conflict: "Your email address is already used by another account in the support desk. Please contact the platform team."

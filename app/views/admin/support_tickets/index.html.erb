@@ -1,0 +1,14 @@
+<%= render AdminPageComponent.new(
+  breadcrumbs: [
+    { label: t("chrome.help_menu.help"), path: admin_help_path(current_customer_id) },
+    { label: t("support.ui.list.title") }
+  ],
+  title: t("support.ui.list.title"),
+  description: t("support.ui.list.description")
+) do %>
+  <%= render SupportTicketListComponent.new(
+        tickets: @tickets,
+        viewer: current_user,
+        customer_id: current_customer_id
+      ) %>
+<% end %>

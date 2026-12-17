@@ -1,7 +1,7 @@
 <%= render AdminPageComponent.new(
   breadcrumbs: [
-    { label: t("chrome.help_menu.help") },
-    { label: t("customer_docs.breadcrumb.reference"), path: admin_help_docs_path(current_customer_id, locale: current_locale) },
+    { label: t("chrome.help_menu.help"), path: admin_help_path(current_customer_id) },
+    { label: t("chrome.help_menu.docs.label"), path: admin_help_docs_path(current_customer_id, locale: current_locale) },
     { label: t("customer_docs.missing_title") }
   ],
   title: t("customer_docs.missing_title"),

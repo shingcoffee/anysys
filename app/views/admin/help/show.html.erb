@@ -1,0 +1,12 @@
+<%= render AdminPageComponent.new(
+  breadcrumbs: [{ label: t("chrome.help_menu.help") }],
+  title: t("chrome.help_menu.help"),
+  description: t("support.ui.home.description")
+) do %>
+  <%= render HelpHomeComponent.new(
+        user: current_user,
+        customer_id: current_customer_id,
+        recent_tickets: @recent_tickets,
+        guide_groups: @guide_groups
+      ) %>
+<% end %>

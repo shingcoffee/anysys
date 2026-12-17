@@ -1,0 +1,72 @@
+en:
+  support:
+    ui:
+      menu:
+        contact: "Contact support"
+        contact_sub: "Send a ticket with screenshots"
+        contact_unavailable: "Support is temporarily unavailable"
+        tickets: "Support tickets"
+        tickets_sub: "Track replies from support"
+        unread_count: "%{count} unread"
+        desk: "Support desk settings"
+        desk_sub: "Zammad connection"
+        home: "Help home"
+      compose:
+        helper: "The support team replies in this app."
+        subject: "Subject"
+        subject_placeholder: "What do you need help with?"
+        message: "Message"
+        message_placeholder: "Describe the issue. Attach screenshots if you can."
+        images: "Screenshots"
+        images_hint: "JPEG, PNG, GIF, or WebP. Up to 5 files, 5MB each."
+        send: "Send"
+        cancel: "Cancel"
+      home:
+        description: "Find answers in the guides or contact the support team."
+        contact:
+          body: "Describe the problem and attach screenshots. The support team replies in this app."
+          unavailable: "Support is temporarily unavailable. Please try again later."
+        tickets:
+          title: "Recent tickets"
+          view_all: "View all tickets"
+        desk:
+          body: "Manage the Zammad connection that receives tenant tickets."
+          action: "Open support desk settings"
+        docs:
+          body: "Step-by-step guides for every part of Anysys."
+      thread:
+        number: "#%{number}"
+        closed_note: "This ticket is closed."
+        close_confirm: "Close this ticket?"
+        load_error: "The conversation could not be loaded. You can still reply."
+        support_team: "Support team"
+        colleague: "Colleague"
+        attachments: "Attachments"
+      list:
+        title: "Support tickets"
+        description: "Tickets you and your team opened with support."
+        new: "New ticket"
+        empty_title: "No tickets yet"
+        empty_description: "Open a ticket to reach the support team."
+        columns:
+          number: "Number"
+          title: "Title"
+          last_update: "Last update"
+      settings:
+        title: "Support desk"
+        description: "Connect Zammad as the platform support desk."
+        not_configured: "Not configured"
+        base_url: "Zammad URL"
+        callback_base_url: "Callback base URL"
+        group_name: "Group"
+        api_token: "API token"
+        api_token_hint: "Leave blank to keep the current token."
+        api_token_present: "API token"
+        webhook_installed: "Webhook"
+        webhook_url: "Webhook URL"
+        webhook_installed_yes: "Installed"
+        webhook_installed_no: "Not installed"
+        test_connection: "Test connection"
+        install_webhook: "Install webhook"
+        token_present: "Present"
+        token_absent: "Not set"

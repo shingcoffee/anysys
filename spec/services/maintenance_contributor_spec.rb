@@ -123,7 +123,7 @@ RSpec.describe MaintenanceContributor do
       nodes = contribute(platform_context)
       customers_node = nodes.find { |n| n.label == "Customers" }
       announcements_node = nodes.find { |n| n.label == "Announcements" }
-      support_tickets_node = nodes.find { |n| n.label == "Support tickets" }
+      support_desk_node = nodes.find { |n| n.label == "Support desk" }
       module_settings_node = nodes.find { |n| n.label == "Module Settings" }
       templates_node = nodes.find { |n| n.label == "Industry Templates" }
       page_skeletons_node = nodes.find { |n| n.label == "Page skeletons" }
@@ -133,8 +133,8 @@ RSpec.describe MaintenanceContributor do
       expect(customers_node.match_prefix).to eq(customers_node.path)
       expect(nodes.none? { |node| node.path&.include?("/platform/customer_hostnames") }).to be true
       expect(announcements_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/announcements")
-      expect(support_tickets_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/support_tickets")
-      expect(nodes.map(&:label).index("Support tickets")).to eq(nodes.map(&:label).index("Announcements") + 1)
+      expect(support_desk_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/support_desk")
+      expect(nodes.map(&:label).index("Support desk")).to eq(nodes.map(&:label).index("Announcements") + 1)
       expect(module_settings_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/module_settings")
       expect(templates_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/industry_templates")
       expect(page_skeletons_node.path).to eq("/#{platform_customer.id}/admin/maintenance/platform/page_skeletons")
@@ -163,7 +163,7 @@ RSpec.describe MaintenanceContributor do
     it "does not include platform-only items" do
       nodes = contribute(member_context)
       labels = nodes.map(&:label)
-      expect(labels).not_to include("Platform", "Customers", "Customer hostnames", "Announcements", "Support tickets", "Module Settings", "Industry Templates", "Page skeletons", "Code Generators", "Developer reference", "Shared Resources")
+      expect(labels).not_to include("Platform", "Customers", "Customer hostnames", "Announcements", "Support desk", "Module Settings", "Industry Templates", "Page skeletons", "Code Generators", "Developer reference", "Shared Resources")
     end
   end
 end

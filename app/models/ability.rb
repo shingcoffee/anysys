@@ -78,7 +78,7 @@ class Ability
     [
       :"#{PLATFORM_PREFIX}customers",
       :"#{PLATFORM_PREFIX}announcements",
-      :"#{PLATFORM_PREFIX}support_tickets",
+      :"#{PLATFORM_PREFIX}support_desk",
       :"#{PLATFORM_PREFIX}module_settings",
       :"#{PLATFORM_PREFIX}industry_templates",
       :"#{PLATFORM_PREFIX}page_skeletons",

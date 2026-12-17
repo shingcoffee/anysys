@@ -27,7 +27,7 @@ RSpec.describe Ability do
       ability = described_class.new(user)
       expect(ability.can?(:manage, :platform_customers)).to be false
       expect(ability.can?(:manage, :platform_announcements)).to be false
-      expect(ability.can?(:manage, :platform_support_tickets)).to be false
+      expect(ability.can?(:manage, :platform_support_desk)).to be false
       expect(ability.can?(:manage, :platform_ai_assistant)).to be false
       expect(ability.can?(:manage, :platform_page_skeletons)).to be false
     end

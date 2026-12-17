@@ -1,74 +1,43 @@
 # frozen_string_literal: true
 
+# Contact-support dialog. Rendered once in the top-bar Help menu; any
+# `help-compose-launcher` button on the page opens it.
 class HelpComposeDialogComponent < ApplicationComponent
-  KINDS = {
-    notify: {
-      form_name: :support_ticket,
-      files_param: :images,
-      dialog_target: "notifyDialog"
-    },
-    email: {
-      form_name: :help_email,
-      files_param: :attachments,
-      dialog_target: "emailDialog"
-    }
-  }.freeze
+  I18N_PREFIX = "support.ui.compose"
 
-  def initialize(kind:, action:)
-    @kind = kind.to_sym
+  def initialize(action:)
     @action = action
-    @config = KINDS.fetch(@kind)
   end
 
-  attr_reader :kind, :action
+  attr_reader :action
 
-  def form_name = @config[:form_name]
-  def files_param = @config[:files_param]
-  def dialog_target = @config[:dialog_target]
+  def accept = Help::AttachmentRules.image_accept
 
-  def accept
-    kind == :email ? Help::AttachmentRules.email_accept : Help::AttachmentRules.image_accept
-  end
+  def title = I18n.t("support.ui.menu.contact")
+  def submit_label = I18n.t("#{I18N_PREFIX}.send")
+  def cancel_label = I18n.t("#{I18N_PREFIX}.cancel")
+  def subject_label = I18n.t("#{I18N_PREFIX}.subject")
+  def message_label = I18n.t("#{I18N_PREFIX}.message")
+  def files_label = I18n.t("#{I18N_PREFIX}.images")
+  def files_hint = I18n.t("#{I18N_PREFIX}.images_hint")
+  def helper_text = I18n.t("#{I18N_PREFIX}.helper")
+  def subject_placeholder = I18n.t("#{I18N_PREFIX}.subject_placeholder")
+  def message_placeholder = I18n.t("#{I18N_PREFIX}.message_placeholder")
 
-  def title = I18n.t("#{i18n_prefix}.title")
-  def submit_label = I18n.t("#{i18n_prefix}.send")
-  def cancel_label = I18n.t("#{i18n_prefix}.cancel")
-  def subject_label = I18n.t("#{i18n_prefix}.subject")
-  def message_label = I18n.t("#{i18n_prefix}.message")
-  def files_label = I18n.t("#{i18n_prefix}.#{files_param}")
-  def files_hint = I18n.t("#{i18n_prefix}.#{files_param}_hint")
-  def helper_text
-    I18n.t("#{i18n_prefix}.helper")
-  end
-
-  def subject_placeholder
-    I18n.t("#{i18n_prefix}.subject_placeholder")
-  end
-
-  def message_placeholder
-    I18n.t("#{i18n_prefix}.message_placeholder")
-  end
-
-  def title_id = "help-#{kind}-title"
-  def subject_id = "help-#{kind}-subject"
-  def body_id = "help-#{kind}-body"
-  def files_id = "help-#{kind}-files"
+  def title_id = "help-compose-title"
+  def subject_id = "help-compose-subject"
+  def body_id = "help-compose-body"
+  def files_id = "help-compose-files"
 
   def field_name(key)
-    "#{form_name}[#{key}]"
+    "support_ticket[#{key}]"
   end
 
   def files_field_name
-    "#{form_name}[#{files_param}][]"
+    "support_ticket[images][]"
   end
 
   def stimulus_data
     Help::AttachmentRules.stimulus_data(accept: accept)
-  end
-
-  private
-
-  def i18n_prefix
-    "chrome.help_menu.#{kind}"
   end
 end

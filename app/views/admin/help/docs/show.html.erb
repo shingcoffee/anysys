@@ -3,8 +3,8 @@
   home = @page.slug == CustomerDocs::Catalog::HOME_SLUG
   home_path = admin_help_docs_path(current_customer_id, locale: current_locale)
   doc_crumbs = [
-    { label: t("chrome.help_menu.help") },
-    { label: t("customer_docs.home_link"), path: home_path }
+    { label: t("chrome.help_menu.help"), path: admin_help_path(current_customer_id) },
+    { label: t("chrome.help_menu.docs.label"), path: (home ? nil : home_path) }
   ]
   if current_group && !home
     doc_crumbs << { label: t("customer_docs.groups.#{current_group.key}"), path: "#{home_path}#customer-doc-guide-group-#{current_group.key}" }

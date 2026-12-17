@@ -1,0 +1,11 @@
+zh-CN:
+  chrome:
+    sidebar:
+      maintenance:
+        support_desk: "支持台"
+  settings_people:
+    grant_resources:
+      support_tickets: "支持工单"
+      support_ticket_closures: "关闭支持工单"
+      support_ticket_attachments: "下载工单附件"
+      support_desks: "支持台"

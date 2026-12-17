@@ -117,6 +117,9 @@ Rails.application.routes.draw do
          Email::Providers.keys.map(&:to_s).include?(provider)
        }
 
+  # Zammad helpdesk callbacks. No auth; trust via HMAC signature on the body.
+  post "support/webhooks/zammad", to: "support/zammad_webhooks#create", as: :support_zammad_webhook
+
   get "/email/track/:message_id/open.gif", to: "emails/tracking#open", as: :email_track_open
   get "/email/track/:message_id/click",    to: "emails/tracking#click", as: :email_track_click
 
@@ -257,11 +260,13 @@ Rails.application.routes.draw do
       # then redirect to the thread — not nested under platform maintenance.
       resources :support_ticket_reads, only: [:create]
 
-      resources :support_tickets, only: %i[show create] do
+      resources :support_tickets, only: %i[index show create] do
         resources :messages, only: :create, controller: "support_ticket_messages"
+        resource  :closure,  only: :create, controller: "support_ticket_closures"
+        get "attachments/:article_id/:id", to: "support_ticket_attachments#show", as: :attachment
       end
-      resources :help_emails, only: :create
 
+      get "help", to: "help#show", as: :help
       namespace :help do
         resources :docs, only: %i[index show], param: :slug,
                   constraints: { slug: /[a-z0-9]+(?:-[a-z0-9]+)*/ }
@@ -636,9 +641,9 @@ Rails.application.routes.draw do
             end
           end
 
-          resources :support_tickets, controller: "maintenance/platform/support_tickets", only: %i[index show] do
-            resources :messages, only: :create, controller: "maintenance/platform/support_ticket_messages"
-            resource :resolution, only: :create, controller: "maintenance/platform/support_ticket_resolutions"
+          resource :support_desk, controller: "maintenance/platform/support_desks", only: %i[show edit update] do
+            post :test_connection
+            post :install_webhook
           end
 
           resources :announcements, controller: "maintenance/platform/announcements" do

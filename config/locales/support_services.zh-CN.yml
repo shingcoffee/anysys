@@ -1,0 +1,18 @@
+zh-CN:
+  support:
+    flash:
+      created: "支持工单已创建。"
+      replied: "回复已发送。"
+      closed: "工单已关闭。"
+      settings_updated: "支持台设置已更新。"
+      connection_ok: "连接成功。"
+      webhook_installed: "Webhook 已安装。"
+    errors:
+      unavailable: "帮助台暂时不可用，请稍后重试。"
+      not_configured: "帮助台尚未配置。"
+      owner_read_only: "平台所有者无法创建或回复工单。"
+      connection_failed: "连接失败：%{message}"
+      webhook_install_failed: "Webhook 安装失败：%{message}"
+      callback_url_missing: "安装 Webhook 需要填写回调地址。"
+      ticket_closed: "该工单已关闭。"
+      identity_conflict: "该邮箱已在支持台被其他账号使用，请联系平台团队。"

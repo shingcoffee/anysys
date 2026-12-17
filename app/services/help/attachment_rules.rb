@@ -3,22 +3,16 @@
 module Help
   module AttachmentRules
     IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp].freeze
-    EMAIL_TYPES = (IMAGE_TYPES + %w[application/pdf]).freeze
     MAX_FILES = 5
     MAX_BYTES = 5.megabytes
 
     module_function
 
     def image_accept = IMAGE_TYPES.join(",")
-    def email_accept = EMAIL_TYPES.join(",")
     def size_label = I18n.t("help.errors.file_size_label")
 
     def normalize(files)
       Array(files).flatten.compact_blank
-    end
-
-    def attach_images!(record, files)
-      normalize(files).each { |upload| record.images.attach(upload) }
     end
 
     def validate(files, allowed_types:, errors:, attribute:)

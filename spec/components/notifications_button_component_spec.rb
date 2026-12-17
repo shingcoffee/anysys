@@ -150,7 +150,7 @@ RSpec.describe NotificationsButtonComponent, type: :component do
   end
 
   it "posts help tickets to the help mark-read path" do
-    ticket = create(:support_ticket, :with_message, customer: customer, user: admin, subject: "Need a hand")
+    ticket = create(:support_ticket, :with_agent_reply, customer: customer, user: admin, title: "Need a hand")
     render_inline(build_component)
 
     help_url = admin_support_ticket_reads_path(customer.id)

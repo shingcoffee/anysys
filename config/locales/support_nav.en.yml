@@ -1,0 +1,11 @@
+en:
+  chrome:
+    sidebar:
+      maintenance:
+        support_desk: "Support desk"
+  settings_people:
+    grant_resources:
+      support_tickets: "Support tickets"
+      support_ticket_closures: "Close support tickets"
+      support_ticket_attachments: "Download support attachments"
+      support_desks: "Support desk"

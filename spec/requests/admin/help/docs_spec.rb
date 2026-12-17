@@ -606,7 +606,7 @@ RSpec.describe "Admin::Help::Docs", type: :request do
         expect_chinese_guide("开始使用工作区")
 
         if region == :desktop
-          breadcrumb = document.css("[data-docs-reader-center] > header a[href]").find { |link| link.text.strip == "全部指南" }
+          breadcrumb = document.css("[data-docs-reader-center] > header a[href]").find { |link| link.text.strip == "文档" }
           get breadcrumb["href"]
           expect_chinese_guide("选择下一项工作区任务")
         end
@@ -632,7 +632,7 @@ RSpec.describe "Admin::Help::Docs", type: :request do
         get admin_help_doc_path(customer.id, "not-a-customer-guide", locale: :"zh-CN")
         expect(response).to have_http_status(:not_found)
         expect(document.at_css("html")["lang"]).to eq("zh-CN")
-        recovery_link = document.css("a[href]").find { |link| link.text.strip == "客户指南" }
+        recovery_link = document.css("a[href]").find { |link| link.text.strip == "文档" }
         get recovery_link["href"]
         expect_chinese_guide("选择下一项工作区任务")
 

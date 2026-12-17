@@ -434,36 +434,9 @@ zh-CN:
         address: 地址
         created_at: 创建时间
         updated_at: 更新时间
-    support_tickets:
+    support_desk:
       breadcrumb:
         maintenance: 维护
-        support_tickets: 支持工单
-      index:
-        title: 支持工单
-        description: 租户管理员提交的应用内工单。
-        search_placeholder: 按主题搜索…
-        empty_title: 暂无支持工单
-        empty_description: 租户管理员向平台所有者提交工单后，会显示在这里。
-        columns:
-          subject: 主题
-          customer: 客户
-          requester: 提交人
-          status: 状态
-          last_message_at: 最近消息
-        filters:
-          status: 状态
-      show:
-        resolve: 标记为已解决
-        resolve_confirm: 将此支持工单标记为已解决？
-        reply: 回复
-        resolved_note: 该工单已解决。
-        images: 截图
-        meta:
-          details: 工单详情
-          customer: 客户
-          requester: 提交人
-          opened: 创建时间
-          last_message: 最近消息
     customers:
       breadcrumb:
         maintenance: 维护

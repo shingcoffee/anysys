@@ -1,24 +1,26 @@
 # frozen_string_literal: true
 
 class HelpMessageBubbleComponent < ApplicationComponent
-  def initialize(message:, viewer:)
-    @message = message
+  def initialize(article:, viewer:, viewer_zammad_user_id: nil, ticket: nil)
+    @article = article
     @viewer = viewer
+    @viewer_zammad_user_id = viewer_zammad_user_id
+    @ticket = ticket
   end
 
-  attr_reader :message, :viewer
+  attr_reader :article, :viewer, :viewer_zammad_user_id, :ticket
 
   def mine?
-    message.user_id == viewer.id
+    viewer_zammad_user_id.present? && article.created_by_id == viewer_zammad_user_id
   end
 
   def author_label
     if mine?
       I18n.t("chrome.help_menu.thread.you")
-    elsif message.owner_author?
-      I18n.t("chrome.help_menu.thread.platform")
+    elsif article.agent?
+      I18n.t("support.ui.thread.support_team")
     else
-      message.user&.display_name
+      article.from.presence || I18n.t("support.ui.thread.colleague")
     end
   end
 
@@ -36,11 +38,18 @@ class HelpMessageBubbleComponent < ApplicationComponent
   end
 
   def timestamp_label
-    I18n.l(message.created_at, format: :short)
+    I18n.l(article.created_at, format: :short)
   end
 
-  def image_frame_classes
-    border = mine? ? "border-white/20" : "border-border-subtle"
-    "block overflow-hidden rounded-lg border #{border} bg-canvas/40"
+  def attachments
+    Array(article.attachments)
+  end
+
+  def attachment_path(attachment)
+    return if ticket.blank?
+
+    helpers.admin_support_ticket_attachment_path(
+      ticket.customer_id, ticket, attachment.article_id, attachment.id
+    )
   end
 end

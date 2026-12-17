@@ -15,9 +15,9 @@ module Notifications
       [ :notifications, user_id ]
     end
 
-    def self.broadcast_help!(request:, message:)
-      recipients_for(request, message).each do |recipient|
-        broadcast_help_to_user!(recipient, request: request, message: message)
+    def self.broadcast_help!(ticket:, article: nil)
+      recipients_for(ticket).each do |recipient|
+        broadcast_help_to_user!(recipient, ticket: ticket, article: article)
       rescue StandardError => e
         Rails.logger.error("Notifications::Stream broadcast failed user=#{recipient.id}: #{e.class}: #{e.message}")
       end
@@ -79,25 +79,10 @@ module Notifications
     end
     private_class_method :unread_span
 
-    def self.recipients_for(request, message)
-      case message.author_role
-      when "requester"
-        Array(platform_owner).compact
-      when "owner"
-        Array(request.user)
-      else
-        []
-      end.reject { |user| user.id == message.user_id }
+    def self.recipients_for(ticket)
+      Authentication::User.unscoped_by_tenant.active.by_role(:admin).where(customer_id: ticket.customer_id)
     end
     private_class_method :recipients_for
-
-    def self.platform_owner
-      Authentication::User.unscoped_by_tenant.find_by(
-        customer_id: Authentication::User::PLATFORM_CUSTOMER_ID,
-        email: Authentication::User::PLATFORM_OWNER_EMAIL
-      )
-    end
-    private_class_method :platform_owner
 
     def self.announcement_customer_ids(announcement)
       if announcement.all_customers?
@@ -108,16 +93,16 @@ module Notifications
     end
     private_class_method :announcement_customer_ids
 
-    def self.broadcast_help_to_user!(user, request:, message:)
+    def self.broadcast_help_to_user!(user, ticket:, article:)
       locale = user.locale.presence || I18n.default_locale
-      I18n.with_locale(locale) { broadcast_help_fragments!(user, request: request, message: message) }
+      I18n.with_locale(locale) { broadcast_help_fragments!(user, ticket: ticket, article: article) }
     end
     private_class_method :broadcast_help_to_user!
 
-    def self.broadcast_help_fragments!(user, request:, message:)
-      customer_id = render_customer_id(user, request)
+    def self.broadcast_help_fragments!(user, ticket:, article:)
+      customer_id = ticket.customer_id
       inbox = Inbox.new(user: user, customer_id: customer_id)
-      item = inbox.items.find { |row| row.kind == :support_ticket && row.id == request.id }
+      item = inbox.items.find { |row| row.kind == :support_ticket && row.id == ticket.id }
       return if item.blank?
 
       stream = name(user_id: user.id)
@@ -129,7 +114,7 @@ module Notifications
         stream, target: SUPPORT_TICKET_UNREAD_ID, html: support_ticket_unread_html(bell.support_ticket_unread_count)
       )
       Turbo::StreamsChannel.broadcast_remove_to(
-        stream, target: NotificationsInboxRowComponent.dom_id_for(request.id)
+        stream, target: NotificationsInboxRowComponent.dom_id_for(ticket.id)
       )
       Turbo::StreamsChannel.broadcast_prepend_to(
         stream,
@@ -141,11 +126,15 @@ module Notifications
           layout: false
         )
       )
+      return if article.blank?
+
       Turbo::StreamsChannel.broadcast_append_to(
         stream,
-        target: HelpThreadComponent.messages_dom_id(request.id),
+        target: HelpThreadComponent.messages_dom_id(ticket.id),
         html: ApplicationController.render(
-          HelpMessageBubbleComponent.new(message: message, viewer: user),
+          HelpMessageBubbleComponent.new(
+            article: article, viewer: user, viewer_zammad_user_id: Support::ZammadUser.zammad_id_for(user), ticket: ticket
+          ),
           layout: false
         )
       )
@@ -195,10 +184,5 @@ module Notifications
       broadcast_announcement_to_user!(user, announcement: announcement)
     end
     private_class_method :broadcast_announcement_removed_to_user!
-
-    def self.render_customer_id(user, request)
-      user.platform_owner? ? Authentication::User::PLATFORM_CUSTOMER_ID : request.customer_id
-    end
-    private_class_method :render_customer_id
   end
 end

@@ -1,0 +1,112 @@
+<div class="grid gap-4 lg:grid-cols-3">
+  <% if requester? %>
+    <section class="card flex flex-col gap-4 p-5" aria-labelledby="help-home-contact-title">
+      <div class="flex items-start gap-3">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-subtle text-accent" aria-hidden="true">
+          <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+        </span>
+        <div class="min-w-0">
+          <h2 id="help-home-contact-title" class="text-sm font-semibold text-text-primary"><%= t("support.ui.menu.contact") %></h2>
+          <p class="mt-1 text-sm text-text-muted"><%= t("support.ui.home.contact.body") %></p>
+        </div>
+      </div>
+      <div class="mt-auto">
+        <% if can_open_ticket? %>
+          <button type="button"
+                  class="btn btn-primary w-full sm:w-auto"
+                  aria-haspopup="dialog"
+                  data-controller="help-compose-launcher"
+                  data-action="help-compose-launcher#open">
+            <%= t("support.ui.menu.contact") %>
+          </button>
+        <% else %>
+          <p class="rounded-lg bg-surface-hover px-3 py-2 text-sm text-text-secondary" role="status">
+            <%= t("support.ui.home.contact.unavailable") %>
+          </p>
+        <% end %>
+      </div>
+    </section>
+
+    <section class="card flex flex-col overflow-hidden lg:col-span-2" aria-labelledby="help-home-tickets-title">
+      <header class="flex items-center justify-between gap-3 border-b border-border-subtle px-5 py-4">
+        <h2 id="help-home-tickets-title" class="text-sm font-semibold text-text-primary"><%= t("support.ui.home.tickets.title") %></h2>
+        <%= link_to t("support.ui.home.tickets.view_all"), tickets_path, class: "text-sm font-medium text-accent no-underline hover:underline" %>
+      </header>
+      <% if tickets.empty? %>
+        <div class="px-5 py-8 text-center">
+          <p class="text-sm font-medium text-text-primary"><%= t("support.ui.list.empty_title") %></p>
+          <p class="mt-1 text-sm text-text-muted"><%= t("support.ui.list.empty_description") %></p>
+        </div>
+      <% else %>
+        <ul class="divide-y divide-border-subtle">
+          <% tickets.each do |ticket| %>
+            <li>
+              <%= link_to ticket_path(ticket),
+                    class: "flex items-start gap-3 px-5 py-3 no-underline hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent" do %>
+                <% if unread?(ticket) %>
+                  <span class="mt-1.5 size-2 shrink-0 rounded-full bg-accent" aria-label="<%= t("help.unread") %>"></span>
+                <% else %>
+                  <span class="mt-1.5 size-2 shrink-0" aria-hidden="true"></span>
+                <% end %>
+                <span class="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                  <span class="text-xs font-medium tabular-nums text-text-muted"><%= number_label(ticket) %></span>
+                  <span class="min-w-0 flex-1 truncate text-sm font-medium text-text-primary"><%= ticket.title %></span>
+                  <span class="flex items-center gap-2">
+                    <%= render Support::TicketStatusBadgeComponent.new(ticket: ticket) %>
+                    <span class="text-xs tabular-nums text-text-muted"><%= last_update_label(ticket) %></span>
+                  </span>
+                </span>
+              <% end %>
+            </li>
+          <% end %>
+        </ul>
+      <% end %>
+    </section>
+  <% elsif show_desk? %>
+    <section class="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between lg:col-span-3" aria-labelledby="help-home-desk-title">
+      <div class="min-w-0">
+        <h2 id="help-home-desk-title" class="text-sm font-semibold text-text-primary"><%= t("support.ui.settings.title") %></h2>
+        <p class="mt-1 text-sm text-text-muted"><%= t("support.ui.home.desk.body") %></p>
+      </div>
+      <%= link_to t("support.ui.home.desk.action"), desk_path, class: "btn btn-secondary w-full shrink-0 sm:w-auto" %>
+    </section>
+  <% end %>
+
+  <section class="card flex flex-col gap-5 p-5 lg:col-span-3" aria-labelledby="help-home-docs-title">
+    <div class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div class="min-w-0">
+        <h2 id="help-home-docs-title" class="text-sm font-semibold text-text-primary"><%= t("chrome.help_menu.docs.label") %></h2>
+        <p class="mt-1 text-sm text-text-muted"><%= t("support.ui.home.docs.body") %></p>
+      </div>
+      <%= form_with url: docs_path, method: :get, class: "flex w-full gap-2 md:w-96" do %>
+        <%= hidden_field_tag :locale, I18n.locale %>
+        <label for="help-home-docs-search" class="sr-only"><%= t("customer_docs.search_placeholder") %></label>
+        <input type="search" name="q" id="help-home-docs-search"
+               placeholder="<%= t("customer_docs.search_placeholder") %>"
+               class="input-field min-w-0 flex-1">
+        <button type="submit" class="btn btn-secondary shrink-0"><%= t("common.actions.search") %></button>
+      <% end %>
+    </div>
+
+    <% if guide_groups.any? %>
+      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <% guide_groups.each do |group| %>
+          <div class="min-w-0">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-text-muted"><%= group_label(group) %></h3>
+            <ul class="mt-2 flex flex-col gap-1">
+              <% group.entries.each do |guide| %>
+                <li><%= link_to guide.title, guide.path, class: "text-sm text-text-primary no-underline hover:text-accent hover:underline" %></li>
+              <% end %>
+            </ul>
+          </div>
+        <% end %>
+      </div>
+    <% end %>
+
+    <div>
+      <%= link_to t("customer_docs.home_link"), docs_path, class: "text-sm font-medium text-accent no-underline hover:underline" %>
+    </div>
+  </section>
+</div>

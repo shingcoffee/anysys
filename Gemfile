@@ -84,6 +84,8 @@ gem "dkim", "~> 1.1"
 
 # Official Stripe API client (wrapped by Payments::Gateways::Stripe)
 gem "stripe", "~> 19.3"
+# Official Zammad REST client (wrapped by Support::Zammad::Connection)
+gem "zammad_api", "~> 1.4"
 # Official Twilio REST client + webhook request validation (wrapped by Sms::Adapters::Twilio)
 gem "twilio-ruby", "~> 7.10"
 # Google libphonenumber numbering-plan data (wrapped by Sms::PhoneNumber)

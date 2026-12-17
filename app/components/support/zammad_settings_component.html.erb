@@ -1,0 +1,36 @@
+<div class="flex flex-col gap-4">
+  <section class="card overflow-hidden">
+    <header class="flex flex-col gap-3 border-b border-border-subtle px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <h2 class="section-header"><%= t("support.ui.settings.title") %></h2>
+        <%= render BadgeComponent.new(variant: status_badge[:variant], size: :sm) do %><%= status_badge[:label] %><% end %>
+      </div>
+      <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <%= button_to t("support.ui.settings.test_connection"), test_connection_path, method: :post,
+              class: "btn btn-secondary w-full sm:w-auto" %>
+        <%= button_to t("support.ui.settings.install_webhook"), install_webhook_path, method: :post,
+              class: "btn btn-secondary w-full sm:w-auto" %>
+        <%= link_to t("common.actions.edit"), edit_path, class: "btn btn-primary w-full sm:w-auto" %>
+      </div>
+    </header>
+
+    <dl class="divide-y divide-border-subtle">
+      <div class="grid grid-cols-1 gap-1 px-4 py-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start sm:gap-6 sm:px-6">
+        <dt class="text-sm font-medium text-text-secondary"><%= t("support.ui.settings.base_url") %></dt>
+        <dd class="break-all text-sm text-text-primary"><%= base_url_display %></dd>
+      </div>
+      <div class="grid grid-cols-1 gap-1 px-4 py-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start sm:gap-6 sm:px-6">
+        <dt class="text-sm font-medium text-text-secondary"><%= t("support.ui.settings.api_token_present") %></dt>
+        <dd class="text-sm text-text-primary"><%= token_present_label %></dd>
+      </div>
+      <div class="grid grid-cols-1 gap-1 px-4 py-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start sm:gap-6 sm:px-6">
+        <dt class="text-sm font-medium text-text-secondary"><%= t("support.ui.settings.webhook_installed") %></dt>
+        <dd class="text-sm text-text-primary"><%= webhook_installed_label %></dd>
+      </div>
+      <div class="grid grid-cols-1 gap-1 px-4 py-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start sm:gap-6 sm:px-6">
+        <dt class="text-sm font-medium text-text-secondary"><%= t("support.ui.settings.webhook_url") %></dt>
+        <dd class="break-all font-mono text-xs text-text-primary"><%= webhook_url_display %></dd>
+      </div>
+    </dl>
+  </section>
+</div>

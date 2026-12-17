@@ -5,8 +5,7 @@ require "rails_helper"
 RSpec.describe TopbarComponent, type: :component do
   let(:customer) { create(:customer, id: 12345678, name: "ACME Industries") }
   let(:user) do
-    Authentication::User.new(customer_id: customer.id, email: "u@t.io",
-                              first_name: "Ada", last_name: "Lovelace")
+    create(:user, :admin, customer: customer, email: "u@t.io", first_name: "Ada", last_name: "Lovelace")
   end
 
   before { render_inline described_class.new(customer: customer, user: user) }

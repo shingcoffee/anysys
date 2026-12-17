@@ -1,14 +1,19 @@
+<% owner_read_only = current_user&.platform_owner? %>
 <%= render AdminPageComponent.new(
   breadcrumbs: [
-    { label: t("chrome.help_menu.help") },
-    { label: @support_ticket.subject }
+    { label: t("chrome.help_menu.help"), path: admin_help_path(current_customer_id) },
+    { label: t("support.ui.list.title"), path: admin_support_tickets_path(current_customer_id) },
+    { label: t("support.ui.thread.number", number: @support_ticket.number) }
   ],
-  title: @support_ticket.subject
+  title: @support_ticket.title
 ) do %>
   <%= render HelpThreadComponent.new(
-        support_ticket: @support_ticket,
-        messages: @messages,
+        ticket: @support_ticket,
+        articles: @articles,
         viewer: current_user,
-        reply_path: admin_support_ticket_messages_path(current_customer_id, @support_ticket)
+        viewer_zammad_user_id: @viewer_zammad_user_id,
+        thread_error: @thread_error,
+        reply_path: owner_read_only ? nil : admin_support_ticket_messages_path(current_customer_id, @support_ticket),
+        close_path: owner_read_only ? nil : admin_support_ticket_closure_path(current_customer_id, @support_ticket)
       ) %>
 <% end %>

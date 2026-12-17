@@ -1,0 +1,17 @@
+<%= render AdminPageComponent.new(
+  breadcrumbs: [
+    { label: t("maint_platform.support_desk.breadcrumb.maintenance"), path: admin_maintenance_path(current_customer_id) },
+    { label: t("support.ui.settings.title"), path: admin_maintenance_platform_support_desk_path(current_customer_id) },
+    { label: t("common.actions.edit") }
+  ],
+  title: t("support.ui.settings.title"),
+  description: t("support.ui.settings.description")
+) do %>
+  <div class="max-w-4xl">
+    <%= render Support::ZammadSettingsFormComponent.new(
+          settings: @settings,
+          errors: @errors,
+          url: admin_maintenance_platform_support_desk_path(current_customer_id)
+        ) %>
+  </div>
+<% end %>

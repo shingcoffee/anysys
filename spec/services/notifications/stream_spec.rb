@@ -5,76 +5,78 @@ require "rails_helper"
 RSpec.describe Notifications::Stream do
   let(:customer) { create(:customer) }
   let(:admin) { create(:user, :admin, customer: customer) }
+  let(:peer) { create(:user, :admin, customer: customer) }
   let(:owner) { find_or_create_platform_owner }
-  let(:ticket) { create(:support_ticket, :with_message, customer: customer, user: admin) }
+  let(:ticket) { create(:support_ticket, :with_agent_reply, customer: customer, user: admin) }
+  let(:article) do
+    Support::Zammad::Article.from_api(
+      id: 9, ticket_id: ticket.zammad_ticket_id, sender: "Agent", body: "On it.",
+      content_type: "text/plain", internal: false, created_at: Time.current.iso8601
+    )
+  end
 
   before do
     owner
+    peer
     allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
     allow(Turbo::StreamsChannel).to receive(:broadcast_remove_to)
     allow(Turbo::StreamsChannel).to receive(:broadcast_prepend_to)
     allow(Turbo::StreamsChannel).to receive(:broadcast_append_to)
   end
 
-  it "broadcasts a help-unread replace, row upsert, and thread append to the platform owner" do
-    described_class.broadcast_help!(request: ticket, message: ticket.latest_message)
+  it "broadcasts a help-unread replace, row upsert, and thread append to every customer admin" do
+    described_class.broadcast_help!(ticket: ticket, article: article)
 
-    stream = described_class.name(user_id: owner.id)
-    expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to).with(
-      stream,
-      target: described_class::SUPPORT_TICKET_UNREAD_ID,
-      html: kind_of(String)
-    )
-    expect(Turbo::StreamsChannel).to have_received(:broadcast_remove_to).with(
-      stream,
-      target: NotificationsInboxRowComponent.dom_id_for(ticket.id)
-    )
-    expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to).with(
-      stream,
-      target: NotificationsInboxComponent::LIST_DOM_ID,
-      html: kind_of(String)
-    )
-    expect(Turbo::StreamsChannel).to have_received(:broadcast_append_to).with(
-      stream,
-      target: HelpThreadComponent.messages_dom_id(ticket.id),
-      html: kind_of(String)
-    )
+    [ admin, peer ].each do |recipient|
+      stream = described_class.name(user_id: recipient.id)
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to).with(
+        stream,
+        target: described_class::SUPPORT_TICKET_UNREAD_ID,
+        html: kind_of(String)
+      )
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_remove_to).with(
+        stream,
+        target: NotificationsInboxRowComponent.dom_id_for(ticket.id)
+      )
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to).with(
+        stream,
+        target: NotificationsInboxComponent::LIST_DOM_ID,
+        html: kind_of(String)
+      )
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_append_to).with(
+        stream,
+        target: HelpThreadComponent.messages_dom_id(ticket.id),
+        html: kind_of(String)
+      )
+    end
   end
 
-  it "does not broadcast to the author" do
-    described_class.broadcast_help!(request: ticket, message: ticket.latest_message)
+  it "does not broadcast help updates to the platform owner" do
+    described_class.broadcast_help!(ticket: ticket, article: article)
 
-    expect(Turbo::StreamsChannel).not_to have_received(:broadcast_replace_to).with(
-      described_class.name(user_id: admin.id), anything
-    )
-  end
-
-  it "renders the help row in the recipient's locale" do
-    owner.update!(locale: "zh-CN")
-    described_class.broadcast_help!(request: ticket, message: ticket.latest_message)
-
-    expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to).with(
-      described_class.name(user_id: owner.id),
-      hash_including(html: a_string_including("前"))
-    )
-  end
-
-  it "broadcasts owner replies to the requester only" do
-    reply = create(:support_ticket_message, :from_owner, support_ticket: ticket, user: owner, customer: customer)
-    described_class.broadcast_help!(request: ticket.reload, message: reply)
-
-    expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to).with(
-      described_class.name(user_id: admin.id),
-      target: described_class::SUPPORT_TICKET_UNREAD_ID,
-      html: kind_of(String)
-    )
     expect(Turbo::StreamsChannel).not_to have_received(:broadcast_replace_to).with(
       described_class.name(user_id: owner.id), anything
     )
   end
 
+  it "skips the thread append when no article is given" do
+    described_class.broadcast_help!(ticket: ticket)
+
+    expect(Turbo::StreamsChannel).not_to have_received(:broadcast_append_to)
+  end
+
+  it "renders the help row in the recipient's locale" do
+    admin.update!(locale: "zh-CN")
+    described_class.broadcast_help!(ticket: ticket, article: article)
+
+    expect(Turbo::StreamsChannel).to have_received(:broadcast_prepend_to).with(
+      described_class.name(user_id: admin.id),
+      hash_including(html: a_string_including("前"))
+    )
+  end
+
   it "does not clobber announcement rows — only the help-unread target and help row list" do
-    described_class.broadcast_help!(request: ticket, message: ticket.latest_message)
+    described_class.broadcast_help!(ticket: ticket, article: article)
 
     expect(Turbo::StreamsChannel).not_to have_received(:broadcast_replace_to).with(
       anything, hash_including(target: NotificationsInboxComponent::PANEL_BODY_DOM_ID)
@@ -191,7 +193,7 @@ RSpec.describe Notifications::Stream do
       notice = create(:platform_announcement, :published, :selected, ends_at: ends_at, title: "Expired banner",
         target_rules: {
           "type" => "group", "joins" => [],
-          "conditions" => [{ "field" => "id", "operator" => "equals", "value" => customer.id.to_s }]
+          "conditions" => [ { "field" => "id", "operator" => "equals", "value" => customer.id.to_s } ]
         })
 
       travel_to(ends_at) { described_class.refresh_announcement!(notice) }

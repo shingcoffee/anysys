@@ -18,7 +18,7 @@ module Billing
       admin/banners
       admin/banner_dismissals
       admin/platform_announcement_reads
-      admin/support_ticket
+      admin/support_ticket # tickets, messages, closures, attachments, reads
       admin/help
     ].freeze
 

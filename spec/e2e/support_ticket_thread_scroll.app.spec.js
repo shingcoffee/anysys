@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test"
 // pane (not the document, not <main>) is the scroll container — same as the
 // dashboard AI assistant thread.
 const BASE = process.env.APP_BASE_URL
-const PATH = process.env.SUPPORT_TICKET_PATH || "/81721200/admin/maintenance/platform/support_tickets/2"
+const PATH = process.env.SUPPORT_TICKET_PATH || "/30349091/admin/support_tickets/1"
 
 test.describe("support ticket thread scroll", () => {
   test.skip(!BASE, "set APP_BASE_URL to run app-backed e2e (see spec/e2e/README.md)")
@@ -17,7 +17,6 @@ test.describe("support ticket thread scroll", () => {
 
     const thread = page.locator("[data-help-thread-target='thread']")
     await expect(thread).toBeVisible()
-    await expect(page.locator("#help-reply-body")).toBeVisible()
 
     const before = await page.evaluate(() => {
       const main = document.querySelector("main")

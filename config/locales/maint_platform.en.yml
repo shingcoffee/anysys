@@ -434,36 +434,9 @@ en:
         address: Address
         created_at: Created At
         updated_at: Updated At
-    support_tickets:
+    support_desk:
       breadcrumb:
         maintenance: Maintenance
-        support_tickets: Support tickets
-      index:
-        title: Support tickets
-        description: In-app tickets from tenant admins.
-        search_placeholder: Search by subject...
-        empty_title: No support tickets yet
-        empty_description: When a tenant admin notifies the platform owner, the ticket appears here.
-        columns:
-          subject: Subject
-          customer: Customer
-          requester: Requester
-          status: Status
-          last_message_at: Last message
-        filters:
-          status: Status
-      show:
-        resolve: Mark resolved
-        resolve_confirm: Mark this support ticket as resolved?
-        reply: Reply
-        resolved_note: This ticket is resolved.
-        images: Screenshots
-        meta:
-          details: Ticket details
-          customer: Customer
-          requester: Requester
-          opened: Opened
-          last_message: Last message
     customers:
       breadcrumb:
         maintenance: Maintenance

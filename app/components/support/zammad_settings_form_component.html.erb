@@ -1,0 +1,43 @@
+<%= form_with url: url, method: :patch, scope: PARAM_ROOT, class: "flex w-full flex-col gap-6" do |f| %>
+  <% if field_invalid?(:base) %>
+    <%= render AlertComponent.new(message: field_errors(:base).join(" · "), type: :error) %>
+  <% end %>
+
+  <div class="card overflow-hidden">
+    <div class="card-header">
+      <h2 class="section-header"><%= t("support.ui.settings.title") %></h2>
+    </div>
+    <ul class="divide-y divide-border-subtle">
+      <% FIELDS.each do |field| %>
+        <% name = field[:name] %>
+        <li class="px-4 py-4 sm:px-6">
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start sm:gap-6" <%= "data-invalid" if field_invalid?(name) %>>
+            <%= f.label name, t("support.ui.settings.#{name}"), class: label_classes(field) %>
+            <div class="flex w-full max-w-xl flex-col gap-1.5">
+              <% if field[:secret] %>
+                <p class="text-caption"><%= t("support.ui.settings.#{name}_hint") %></p>
+              <% end %>
+              <%= f.public_send(field[:secret] ? :password_field : :text_field, name,
+                    value: field_value(field),
+                    class: "input-field",
+                    autocomplete: field[:secret] ? "new-password" : "off",
+                    aria: { invalid: field_invalid?(name) }) %>
+              <% field_errors(name).each do |message| %>
+                <p class="text-caption text-danger"><%= message %></p>
+              <% end %>
+            </div>
+          </div>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+
+  <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+    <%= render ButtonComponent.new(variant: :secondary, tag: :a, href: cancel_path, class: "w-full sm:w-auto") do %>
+      <%= t("common.actions.cancel") %>
+    <% end %>
+    <%= render ButtonComponent.new(variant: :primary, tag: :button, type: :submit, class: "w-full sm:w-auto") do %>
+      <%= t("common.actions.save") %>
+    <% end %>
+  </div>
+<% end %>

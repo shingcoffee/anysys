@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_121800) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -1767,18 +1767,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_121800) do
     t.index ["status", "updated_at"], name: "index_speech_to_text_clips_on_status_and_updated_at"
   end
 
-  create_table "support_ticket_messages", force: :cascade do |t|
-    t.string "author_role", null: false
-    t.text "body", null: false
-    t.datetime "created_at", null: false
-    t.integer "customer_id", null: false
-    t.bigint "support_ticket_id", null: false
-    t.datetime "updated_at", null: false
-    t.bigint "user_id", null: false
-    t.index ["customer_id"], name: "index_support_ticket_messages_on_customer_id"
-    t.index ["support_ticket_id"], name: "index_support_ticket_messages_on_support_ticket_id"
-  end
-
   create_table "support_ticket_reads", force: :cascade do |t|
     t.integer "customer_id", null: false
     t.datetime "last_read_at", null: false
@@ -1791,14 +1779,49 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_121800) do
   create_table "support_tickets", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.integer "customer_id", null: false
-    t.datetime "last_message_at", null: false
-    t.string "status", default: "open", null: false
-    t.string "subject", null: false
+    t.datetime "last_agent_article_at"
+    t.datetime "last_article_at", null: false
+    t.string "number", null: false
+    t.string "state", null: false
+    t.string "title", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
-    t.index ["customer_id"], name: "index_support_tickets_on_customer_id"
-    t.index ["status", "last_message_at"], name: "index_support_tickets_on_status_and_last_message_at"
-    t.index ["user_id"], name: "index_support_tickets_on_user_id"
+    t.bigint "zammad_ticket_id", null: false
+    t.datetime "zammad_updated_at"
+    t.index ["customer_id", "last_article_at"], name: "index_support_tickets_on_customer_id_and_last_article_at"
+    t.index ["zammad_ticket_id"], name: "index_support_tickets_on_zammad_ticket_id", unique: true
+  end
+
+  create_table "support_zammad_organizations", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "customer_id", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "zammad_organization_id", null: false
+    t.index ["customer_id"], name: "index_support_zammad_organizations_on_customer_id", unique: true
+    t.index ["zammad_organization_id"], name: "index_support_zammad_organizations_on_zammad_organization_id", unique: true
+  end
+
+  create_table "support_zammad_settings", force: :cascade do |t|
+    t.text "api_token"
+    t.string "base_url"
+    t.string "callback_base_url"
+    t.datetime "created_at", null: false
+    t.string "group_name", default: "Users", null: false
+    t.datetime "updated_at", null: false
+    t.text "webhook_secret"
+    t.bigint "zammad_trigger_id"
+    t.bigint "zammad_webhook_id"
+  end
+
+  create_table "support_zammad_users", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "customer_id", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.bigint "zammad_user_id", null: false
+    t.index ["customer_id"], name: "index_support_zammad_users_on_customer_id"
+    t.index ["user_id"], name: "index_support_zammad_users_on_user_id", unique: true
+    t.index ["zammad_user_id"], name: "index_support_zammad_users_on_zammad_user_id", unique: true
   end
 
   create_table "trusted_devices", force: :cascade do |t|
@@ -2061,14 +2084,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_121800) do
   add_foreign_key "sms_messages", "sms_templates"
   add_foreign_key "sms_segments", "customers"
   add_foreign_key "speech_to_text_clips", "ai_assistant_conversations", column: "conversation_id", on_delete: :nullify
-  add_foreign_key "support_ticket_messages", "customers", on_delete: :cascade
-  add_foreign_key "support_ticket_messages", "support_tickets", on_delete: :cascade
-  add_foreign_key "support_ticket_messages", "users", on_delete: :cascade
   add_foreign_key "support_ticket_reads", "customers", on_delete: :cascade
   add_foreign_key "support_ticket_reads", "support_tickets", on_delete: :cascade
   add_foreign_key "support_ticket_reads", "users", on_delete: :cascade
   add_foreign_key "support_tickets", "customers", on_delete: :cascade
   add_foreign_key "support_tickets", "users", on_delete: :cascade
+  add_foreign_key "support_zammad_organizations", "customers", on_delete: :cascade
+  add_foreign_key "support_zammad_users", "customers", on_delete: :cascade
+  add_foreign_key "support_zammad_users", "users", on_delete: :cascade
   add_foreign_key "users", "customers"
   add_foreign_key "users_roles", "roles"
   add_foreign_key "users_roles", "users"

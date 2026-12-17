@@ -32,14 +32,11 @@ module Notifications
     def visible_support_ticket(id)
       return nil if id.blank? || user.blank?
 
-      request = help_scope.includes(:messages).find_by(id: id)
-      return nil if request.blank? || request.latest_message.blank?
-
-      request
+      help_scope.find_by(id: id)
     end
 
-    def thread_path_for(request)
-      help_href(request)
+    def thread_path_for(ticket)
+      help_href(ticket)
     end
 
     private
@@ -71,56 +68,33 @@ module Notifications
     def help_items
       return [] if user.blank?
 
-      requests = help_scope.includes(:messages, :reads, :user, :customer).newest_first.limit(LIMIT).to_a
-      requests.filter_map { |request| help_item(request) }
+      help_scope.includes(:reads).newest_first.limit(LIMIT).map { |ticket| help_item(ticket) }
     end
 
     def help_scope
-      visible = SupportTicket.unscoped_by_tenant.inbox_visible(now)
-      if user.platform_owner?
-        visible
-      else
-        visible.where(customer_id: customer_id, user_id: user.id)
-      end
+      return SupportTicket.none unless Support::Access.requester?(user, customer_id)
+
+      SupportTicket.unscoped_by_tenant.inbox_visible(now).where(customer_id: customer_id)
     end
 
-    def help_item(request)
-      latest = request.latest_message
-      return nil if latest.blank?
-
+    def help_item(ticket)
       Item.new(
         kind: :support_ticket,
-        id: request.id,
-        title: request.subject,
-        body: latest.body,
-        unread: support_ticket_unread?(request),
-        occurred_at: request.last_message_at,
-        href: help_href(request),
-        subtitle: help_subtitle(request),
+        id: ticket.id,
+        title: ticket.title,
+        body: ticket.title,
+        unread: ticket.unread_for?(user),
+        occurred_at: ticket.last_article_at,
+        href: help_href(ticket),
+        subtitle: nil,
         link_url: nil,
         mark_read_param: :support_ticket_id,
-        mark_read_value: request.id
+        mark_read_value: ticket.id
       )
     end
 
-    def support_ticket_unread?(request)
-      request.unread_for?(user)
-    end
-
-    def help_href(request)
-      if user.platform_owner?
-        admin_maintenance_platform_support_ticket_path(
-          Authentication::User::PLATFORM_CUSTOMER_ID, request
-        )
-      else
-        admin_support_ticket_path(request.customer_id, request)
-      end
-    end
-
-    def help_subtitle(request)
-      return nil unless user.platform_owner?
-
-      request.customer&.name
+    def help_href(ticket)
+      admin_support_ticket_path(ticket.customer_id, ticket)
     end
   end
 end

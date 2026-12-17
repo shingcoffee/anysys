@@ -617,6 +617,8 @@ GEM
     websocket-extensions (0.1.5)
     xpath (3.2.0)
       nokogiri (~> 1.8)
+    zammad_api (1.4.0)
+      faraday (~> 2)
     zeitwerk (2.8.2)
 
 PLATFORMS
@@ -715,6 +717,7 @@ DEPENDENCIES
   view_component
   web-console
   webmock
+  zammad_api (~> 1.4)
 
 BUNDLED WITH
    2.4.19

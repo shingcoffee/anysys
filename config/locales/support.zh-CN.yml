@@ -1,0 +1,72 @@
+zh-CN:
+  support:
+    ui:
+      menu:
+        contact: "联系支持"
+        contact_sub: "提交工单并附上截图"
+        contact_unavailable: "支持服务暂不可用"
+        tickets: "支持工单"
+        tickets_sub: "跟进支持团队的回复"
+        unread_count: "%{count} 条未读"
+        desk: "支持台设置"
+        desk_sub: "Zammad 连接"
+        home: "帮助首页"
+      compose:
+        helper: "支持团队会在应用内回复。"
+        subject: "主题"
+        subject_placeholder: "你需要哪方面的帮助？"
+        message: "说明"
+        message_placeholder: "请描述问题，并尽量附上截图。"
+        images: "截图"
+        images_hint: "JPEG、PNG、GIF 或 WebP。最多 5 个文件，每个不超过 5MB。"
+        send: "发送"
+        cancel: "取消"
+      home:
+        description: "在指南中查找答案，或联系支持团队。"
+        contact:
+          body: "描述问题并附上截图，支持团队会在应用内回复。"
+          unavailable: "支持服务暂不可用，请稍后再试。"
+        tickets:
+          title: "最近工单"
+          view_all: "查看全部工单"
+        desk:
+          body: "管理接收租户工单的 Zammad 连接。"
+          action: "打开支持台设置"
+        docs:
+          body: "覆盖 Anysys 各项功能的分步指南。"
+      thread:
+        number: "#%{number}"
+        closed_note: "该工单已关闭。"
+        close_confirm: "关闭该工单？"
+        load_error: "对话未能加载，你仍可回复。"
+        support_team: "支持团队"
+        colleague: "同事"
+        attachments: "附件"
+      list:
+        title: "支持工单"
+        description: "你与团队向支持提交的工单。"
+        new: "新建工单"
+        empty_title: "暂无工单"
+        empty_description: "新建工单即可联系支持团队。"
+        columns:
+          number: "编号"
+          title: "标题"
+          last_update: "最近更新"
+      settings:
+        title: "支持台"
+        description: "将 Zammad 接入为平台支持台。"
+        not_configured: "未配置"
+        base_url: "Zammad 地址"
+        callback_base_url: "回调根地址"
+        group_name: "组"
+        api_token: "API 令牌"
+        api_token_hint: "留空以保留现有令牌。"
+        api_token_present: "API 令牌"
+        webhook_installed: "Webhook"
+        webhook_url: "Webhook 地址"
+        webhook_installed_yes: "已安装"
+        webhook_installed_no: "未安装"
+        test_connection: "测试连接"
+        install_webhook: "安装 Webhook"
+        token_present: "已设置"
+        token_absent: "未设置"

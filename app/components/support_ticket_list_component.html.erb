@@ -1,0 +1,81 @@
+<div class="flex flex-col gap-4">
+  <% if can_compose? %>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+      <button type="button"
+              aria-haspopup="dialog"
+              data-controller="help-compose-launcher"
+              data-action="help-compose-launcher#open"
+              class="btn btn-primary w-full sm:w-auto">
+        <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        <%= t("support.ui.list.new") %>
+      </button>
+    </div>
+  <% end %>
+
+  <% if empty? %>
+    <%= render EmptyStateComponent.new(
+          title: t("support.ui.list.empty_title"),
+          description: t("support.ui.list.empty_description")
+        ) %>
+  <% else %>
+    <div class="flex flex-col gap-2 md:hidden">
+      <% ticket_rows.each do |ticket| %>
+        <%= link_to ticket_path(ticket),
+              class: "card flex items-start gap-3 p-4 no-underline hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" do %>
+          <% if unread?(ticket) %>
+            <span class="mt-1.5 size-2 shrink-0 rounded-full bg-accent" aria-label="<%= t("help.unread") %>"></span>
+          <% else %>
+            <span class="mt-1.5 size-2 shrink-0" aria-hidden="true"></span>
+          <% end %>
+          <span class="flex min-w-0 flex-1 flex-col gap-1">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-medium tabular-nums text-text-muted"><%= number_label(ticket) %></span>
+              <%= render Support::TicketStatusBadgeComponent.new(ticket: ticket) %>
+            </span>
+            <span class="truncate text-sm font-semibold text-text-primary"><%= ticket.title %></span>
+            <span class="text-xs tabular-nums text-text-muted"><%= last_update_label(ticket) %></span>
+          </span>
+        <% end %>
+      <% end %>
+    </div>
+
+    <div class="card hidden overflow-hidden md:block">
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-border-subtle">
+          <thead class="table-header">
+            <tr>
+              <th class="w-10 px-4 py-3"><span class="sr-only"><%= t("help.unread") %></span></th>
+              <th class="px-4 py-3 text-left"><%= t("support.ui.list.columns.number") %></th>
+              <th class="px-4 py-3 text-left"><%= t("support.ui.list.columns.title") %></th>
+              <th class="px-4 py-3 text-left"><%= t("common.labels.status") %></th>
+              <th class="px-4 py-3 text-left"><%= t("support.ui.list.columns.last_update") %></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border-subtle">
+            <% ticket_rows.each do |ticket| %>
+              <tr class="table-row">
+                <td class="px-4 py-3">
+                  <% if unread?(ticket) %>
+                    <span class="block size-2 rounded-full bg-accent" aria-label="<%= t("help.unread") %>"></span>
+                  <% end %>
+                </td>
+                <td class="px-4 py-3 text-sm font-medium tabular-nums text-text-secondary">
+                  <%= link_to number_label(ticket), ticket_path(ticket), class: "text-text-primary no-underline hover:underline" %>
+                </td>
+                <td class="px-4 py-3 text-sm text-text-primary">
+                  <%= link_to ticket.title, ticket_path(ticket), class: "font-medium text-text-primary no-underline hover:underline" %>
+                </td>
+                <td class="px-4 py-3">
+                  <%= render Support::TicketStatusBadgeComponent.new(ticket: ticket) %>
+                </td>
+                <td class="px-4 py-3 text-sm tabular-nums text-text-secondary"><%= last_update_label(ticket) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  <% end %>
+</div>
