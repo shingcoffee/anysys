@@ -71,6 +71,30 @@ RSpec.describe AiAssistant::Assistant::Prompt::Sections::WebsiteCatalog do
       expect(render).to include(%("Ours")).and(satisfy { |content| !content.include?("Theirs") })
     end
 
+    it "lists this tenant's launched public forms with their paths" do
+      create(:journey, :launched, customer: customer, name: "Give a donation", key: "give_donation",
+                                  audience_admin: false, audience_public: true)
+      create(:journey, customer: customer, name: "Draft gift", key: "draft_gift",
+                       audience_admin: false, audience_public: true)
+      create(:journey, :launched, customer: customer, name: "Staff campaign", key: "staff_campaign",
+                                  audience_admin: true, audience_public: false)
+      create(:journey, :launched, customer: create(:customer), name: "Theirs", key: "theirs",
+                                  audience_admin: false, audience_public: true)
+
+      content = render
+
+      expect(content).to include("Forms visitors can open: name · /#{customer.id}/journeys/<key>")
+      expect(content).to include("Give a donation · /#{customer.id}/journeys/give_donation")
+      expect(content).not_to include("Draft gift", "Staff campaign", "Theirs")
+    end
+
+    it "omits the forms list when this tenant has no launched public form" do
+      create(:journey, :launched, customer: create(:customer), name: "Theirs", key: "theirs",
+                                  audience_admin: false, audience_public: true)
+
+      expect(render).not_to include("Forms visitors can open")
+    end
+
     describe "the page on screen" do
       let(:hero) { section("hero_split", "headline" => "Fresh daily", "visual_url" => "/#{customer.id}/site/media/abc") }
 

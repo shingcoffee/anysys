@@ -265,6 +265,41 @@ RSpec.describe People::Ownership do
     end
   end
 
+  describe ".owns_records?" do
+    let!(:own_student) { create(:entity_entry, entity: student, customer: customer, user: member) }
+    let!(:peer_student) { create(:entity_entry, entity: student, customer: customer, user: other_member) }
+
+    it "is true when a customer record names the entry in an owner reference" do
+      create(:entity_entry, :with_data, entity: assignment, customer: customer,
+             entry_data: { "student" => own_student.id.to_s, "teacher" => "1" })
+
+      expect(described_class.owns_records?(own_student)).to be(true)
+      expect(described_class.owns_records?(peer_student)).to be(false)
+    end
+
+    it "is false when only a private (non-owner) person reference names the entry" do
+      create(:entity_entry, :with_data, entity: review, customer: customer,
+             entry_data: { "student" => own_student.id.to_s, "teacher" => "1" })
+
+      expect(described_class.owns_records?(own_student)).to be(false)
+    end
+
+    it "does not describe entities whose schema cannot reference the person" do
+      create(:entity_entry, :with_data, entity: assignment, customer: customer,
+             entry_data: { "student" => own_student.id.to_s, "teacher" => "1" })
+      described_ids = []
+      allow(described_class).to receive(:describe).and_wrap_original do |orig, entity, **kwargs|
+        described_ids << entity.id
+        orig.call(entity, **kwargs)
+      end
+
+      expect(described_class.owns_records?(own_student)).to be(true)
+      expect(described_ids).to include(assignment.id)
+      expect(described_ids).not_to include(course.id)
+      expect(described_ids).not_to include(student.id)
+    end
+  end
+
   describe ".person_entry_ids / .person_entry_id" do
     let!(:own_student) { create(:entity_entry, entity: student, customer: customer, user: member) }
     let!(:own_teacher) { create(:entity_entry, entity: teacher, customer: customer, user: member) }

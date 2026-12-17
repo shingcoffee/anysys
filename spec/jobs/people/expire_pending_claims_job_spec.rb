@@ -41,6 +41,78 @@ RSpec.describe People::ExpirePendingClaimsJob do
     expect(UsersRole.where(user_id: user.id)).to be_empty
   end
 
+  it "keeps an expired created_user claim whose entry owns records" do
+    person_model = EntityDefinitions::Capabilities::PERSON_MODEL
+    enable_module!("authentication", customer).set_extendable_model!(person_model, true)
+    person_entity = create(:entity, customer: customer, name: "Donor", extended_model: person_model,
+                           property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+    donation_entity = create(:entity, customer: customer, name: "Donation", property_schema: [
+      { "name" => "Donor", "name_slug" => "donor", "html_type" => "select", "owner" => true,
+        "config" => { "options_source" => "entity_entries", "entity_id" => person_entity.id.to_s, "label_field" => "name" } }
+    ].to_json)
+    user = create(:user, :member, :unconfirmed, customer: customer)
+    entry = create(:entity_entry, customer: customer, entity: person_entity)
+    create(:entity_entry, :with_data, customer: customer, entity: donation_entity,
+           entry_data: { "donor" => entry.id.to_s })
+    claim = claim_for(customer, user: user, entity_entry: entry, created_user: true)
+
+    described_class.perform_now
+
+    expect(People::PendingClaim.find(claim.id)).to eq(claim)
+    expect(EntityEntry.find(entry.id)).to eq(entry)
+    expect(Authentication::User.find(user.id)).to eq(user)
+  end
+
+  it "does not keep a created_user claim because another tenant's named entry owns records" do
+    person_model = EntityDefinitions::Capabilities::PERSON_MODEL
+    enable_module!("authentication", other).set_extendable_model!(person_model, true)
+    person_entity = create(:entity, customer: other, name: "Donor", extended_model: person_model,
+                           property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+    donation_entity = create(:entity, customer: other, name: "Donation", property_schema: [
+      { "name" => "Donor", "name_slug" => "donor", "html_type" => "select", "owner" => true,
+        "config" => { "options_source" => "entity_entries", "entity_id" => person_entity.id.to_s, "label_field" => "name" } }
+    ].to_json)
+    foreign_user = create(:user, :member, customer: other)
+    foreign_entry = create(:entity_entry, customer: other, entity: person_entity, user: foreign_user)
+    create(:entity_entry, :with_data, customer: other, entity: donation_entity,
+           entry_data: { "donor" => foreign_entry.id.to_s })
+    user = create(:user, :member, :unconfirmed, customer: customer)
+    claim = claim_for(customer, user: user, entity_entry: foreign_entry, created_user: true)
+
+    described_class.perform_now
+
+    expect(People::PendingClaim.find_by(id: claim.id)).to be_nil
+    expect(Authentication::User.find_by(id: user.id)).to be_nil
+    expect(EntityEntry.find(foreign_entry.id)).to eq(foreign_entry)
+    expect(Authentication::User.find(foreign_user.id)).to eq(foreign_user)
+  end
+
+  it "keeps an expired created_user claim when a same-tenant person record linked to the user owns records" do
+    person_model = EntityDefinitions::Capabilities::PERSON_MODEL
+    enable_module!("authentication", customer).set_extendable_model!(person_model, true)
+    student_entity = create(:entity, customer: customer, name: "Student", extended_model: person_model,
+                            property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+    donor_entity = create(:entity, customer: customer, name: "Donor", extended_model: person_model,
+                          property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+    donation_entity = create(:entity, customer: customer, name: "Donation", property_schema: [
+      { "name" => "Donor", "name_slug" => "donor", "html_type" => "select", "owner" => true,
+        "config" => { "options_source" => "entity_entries", "entity_id" => donor_entity.id.to_s, "label_field" => "name" } }
+    ].to_json)
+    user = create(:user, :member, :unconfirmed, customer: customer)
+    claimed = create(:entity_entry, customer: customer, entity: student_entity)
+    donor = create(:entity_entry, customer: customer, entity: donor_entity, user: user)
+    create(:entity_entry, :with_data, customer: customer, entity: donation_entity,
+           entry_data: { "donor" => donor.id.to_s })
+    claim = claim_for(customer, user: user, entity_entry: claimed, created_user: true)
+
+    described_class.perform_now
+
+    expect(People::PendingClaim.find(claim.id)).to eq(claim)
+    expect(EntityEntry.find(claimed.id)).to eq(claimed)
+    expect(EntityEntry.find(donor.id)).to eq(donor)
+    expect(Authentication::User.find(user.id)).to eq(user)
+  end
+
   it "keeps a user who confirmed since and still deletes the claim" do
     user = create(:user, :member, customer: customer)
     entry = create(:entity_entry, customer: customer)

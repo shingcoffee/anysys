@@ -25,7 +25,7 @@ module Pages
         entity = Entity.where(customer_id: [customer_id, nil]).find_by(id: input["entity_id"])
         entry = entity && EntityEntry.find_by(customer_id: customer_id, entity_id: entity.id, id: id)
         next unless entry
-        next unless People::Ownership.reachable_ids(entity, [id], viewer: viewer, audience: audience, customer_id: customer_id).include?(id)
+        next unless reachable?(entity, id, run: run, viewer: viewer, audience: audience, customer_id: customer_id)
 
         kept[input["field"]] = id
         kept.records[input["field"]] = entry
@@ -36,6 +36,17 @@ module Pages
       attribute = Array(page.entity&.property_schema_json).grep(Hash).find { |item| item["name_slug"] == input["field"] }
       attribute.present? && Entities::BridgeParticipants.referenced_entity_id(attribute) == input["entity_id"]
     end
-    private_class_method :references?
+
+    # A public journey run may bind a person record written at an earlier
+    # step of this run. A pinned run (no journey) and every other audience
+    # still go through Ownership.reachable_ids.
+    def self.reachable?(entity, id, run:, viewer:, audience:, customer_id:)
+      if audience.to_s == EntityAttributeAudience::PUBLIC && entity.person?
+        return run.journey.present? && Array(run.records.values).flatten.map(&:to_s).include?(id.to_s)
+      end
+
+      People::Ownership.reachable_ids(entity, [id], viewer: viewer, audience: audience, customer_id: customer_id).include?(id)
+    end
+    private_class_method :references?, :reachable?
   end
 end

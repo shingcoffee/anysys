@@ -186,6 +186,12 @@ module AiAssistant
           @website_pages ||= website ? website.pages.where(customer_id: customer_id).reorder(:position, :id).to_a : []
         end
 
+        # Launched journeys this tenant's visitors can open, in domain order.
+        def public_forms
+          @public_forms ||= Journey.for_customer(customer_id).launched
+                                   .for_any_audience([EntityAttributeAudience::PUBLIC]).in_order.to_a
+        end
+
         # The website page pinned to the workspace preview. Artifact.resolve
         # already drops it once the Website module is off.
         def focused_website_page

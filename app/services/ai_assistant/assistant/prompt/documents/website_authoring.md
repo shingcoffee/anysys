@@ -28,7 +28,9 @@
 - Write copy specific to this business, in the admin's language: benefit-led headlines of at most
   eight words, subheads that say who it is for, body text a visitor would actually read. No filler
   ("Welcome to our website"), no lorem ipsum.
-- Buttons link to the slug of a page on this site (website catalog) or in this reply, or to an
+- Buttons link to the slug of a page on this site (website catalog) or in this reply, to a public
+  form listed under "Forms visitors can open" (a root-relative path such as
+  `/<customer_id>/journeys/<key>`, for example a Donate button to the donation form), or to an
   `https://` URL. When a button points at a page you are creating, give that page an explicit
   `slug` and use exactly that value.
 

@@ -64,12 +64,21 @@ RSpec.describe People::Activities::CompleteClaim do
   end
 
   it "returns nil for an expired claim and leaves it for the expiry job" do
-    claim = record!
+    claim = record!(created_user: false)
     claim.update_columns(expires_at: 1.minute.ago)
 
     expect(complete).to be_nil
     expect(People::PendingClaim.find(claim.id)).to eq(claim)
     expect(entry.reload.user_id).to be_nil
+  end
+
+  it "links an expired created_user claim of this tenant and drops the continuation" do
+    claim = record!(created_user: true)
+    claim.update_columns(expires_at: 1.minute.ago)
+
+    expect(complete).to be_nil
+    expect(entry.reload.user_id).to eq(user.id)
+    expect(People::PendingClaim.find_by(id: claim.id)).to be_nil
   end
 
   it "never completes a claim for a user of another tenant" do

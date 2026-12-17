@@ -93,7 +93,7 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
 
       expect(message.key).to eq("billing_purchase_prompt-free_plan")
       expect(message.severity).to eq(:promotion)
-      expect(message.title).to eq("You're on the Starter plan")
+      expect(message.title).to eq("Your account is on the Starter plan")
       expect(message.body).to include("Upgrade to a paid plan")
       expect(message.actions).to contain_exactly(
         have_attributes(
@@ -102,13 +102,13 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
           primary: true
         )
       )
-      expect(message.dismissal.label).to eq("Hide upgrade reminder")
+      expect(message.dismissal.label).to eq("Dismiss upgrade notice")
       expect(message.dismissal.ttl).to eq(7.days)
     end
 
     it "falls back to the free plan name when the prompt has no plan name" do
       stub_prompt(prompt_for(plan_name: nil))
-      expect(described_class.messages(context_for).first.title).to eq("You're on the Free plan")
+      expect(described_class.messages(context_for).first.title).to eq("Your account is on the Free plan")
     end
   end
 
@@ -148,7 +148,7 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
       usd = I18n.t("comp_billing.money", amount: Billing::CurrencyResolver.format(2900, "USD"), currency: "USD")
       cny = I18n.t("comp_billing.money", amount: Billing::CurrencyResolver.format(19900, "CNY"), currency: "CNY")
 
-      expect(message.title).to eq("You have 2 unpaid invoices")
+      expect(message.title).to eq("2 invoices are awaiting payment")
       expect(message.body).to include([ usd, cny ].to_sentence)
       expect(message.actions.first).to have_attributes(
         label: "View invoices",
@@ -164,7 +164,7 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
       message = described_class.messages(context_for).first
 
       expect(message.severity).to eq(:critical)
-      expect(message.title).to eq("Invoice INV-1001 is overdue")
+      expect(message.title).to eq("Invoice INV-1001 is past due")
     end
 
     it "uses the multiple overdue title when several invoices are overdue" do
@@ -172,7 +172,7 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
         kind: :unpaid_invoice, reason: :settle, invoice_count: 3,
         outstanding: [ { currency: "USD", total_cents: 9900 } ], overdue: true
       ))
-      expect(described_class.messages(context_for).first.title).to eq("3 unpaid invoices are overdue")
+      expect(described_class.messages(context_for).first.title).to eq("3 invoices are past due")
     end
 
     it "renders the keep_access body with a formatted deadline" do
@@ -185,7 +185,7 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
       amount = I18n.t("comp_billing.money", amount: Billing::CurrencyResolver.format(2900, "USD"), currency: "USD")
 
       expect(described_class.messages(context_for).first.body)
-        .to eq("Pay #{amount} by #{I18n.l(deadline.to_date, format: :long)} to keep Pro running without interruption. Your limits, pages, and data stay exactly as they are.")
+        .to eq("Pay #{amount} by #{I18n.l(deadline.to_date, format: :long)} to keep Pro active. After that date, your account moves to the free plan.")
     end
 
     it "renders the activate body" do
@@ -197,7 +197,7 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
       amount = I18n.t("comp_billing.money", amount: Billing::CurrencyResolver.format(2900, "USD"), currency: "USD")
 
       expect(described_class.messages(context_for).first.body)
-        .to eq("Complete your payment of #{amount} to activate Pro and unlock its higher limits right away.")
+        .to eq("Pay #{amount} to activate Pro. Your new plan limits take effect once payment is confirmed.")
     end
 
     it "renders the settle body" do
@@ -209,7 +209,7 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
       amount = I18n.t("comp_billing.money", amount: Billing::CurrencyResolver.format(2900, "USD"), currency: "USD")
 
       expect(described_class.messages(context_for).first.body)
-        .to eq("Settle #{amount} to keep your account in good standing and avoid any interruption to your workspace.")
+        .to eq("Your account has an outstanding balance of #{amount}. Pay now to avoid service interruption.")
     end
 
     it "falls back to the subscription copy when the prompt has no plan name" do
@@ -227,9 +227,23 @@ RSpec.describe Banners::Sources::BillingPurchasePrompt do
     I18n.with_locale(:"zh-CN") do
       message = described_class.messages(context_for).first
 
-      expect(message.title).to eq("您正在使用免费版套餐")
-      expect(message.body).to eq("升级到付费套餐，各项资源上限随之提升；切换后，现有页面、数据与设置即刻沿用。")
-      expect(message.dismissal.label).to eq("隐藏升级提醒")
+      expect(message.title).to eq("您的账户当前使用免费版套餐")
+      expect(message.body).to eq("升级至付费套餐即可提升资源上限，现有数据与设置将完整保留。")
+      expect(message.dismissal.label).to eq("关闭升级提示")
+    end
+  end
+
+  it "renders the Chinese overdue invoice copy" do
+    stub_prompt(prompt_for(
+      kind: :unpaid_invoice, reason: :settle, plan_name: "Pro", invoice_count: 3,
+      outstanding: [ { currency: "USD", total_cents: 9900 } ], overdue: true
+    ))
+    I18n.with_locale(:"zh-CN") do
+      message = described_class.messages(context_for).first
+      amount = I18n.t("comp_billing.money", amount: Billing::CurrencyResolver.format(9900, "USD"), currency: "USD")
+
+      expect(message.title).to eq("3 张发票已逾期")
+      expect(message.body).to eq("您的账户尚有 #{amount} 未结清，请及时支付，以免服务中断。")
     end
   end
 end

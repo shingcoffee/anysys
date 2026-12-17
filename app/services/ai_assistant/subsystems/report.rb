@@ -57,7 +57,12 @@ module AiAssistant
 
           launch = @results.dig("launch", key) || {}
           case launch["status"]
-          when "launched" then t("journey_launched", name: row["name"])
+          when "launched"
+            if flows.public?(journey)
+              t("journey_launched_public", name: row["name"], path: public_form_path(key, row))
+            else
+              t("journey_launched", name: row["name"])
+            end
           when "live" then t("journey_live", name: row["name"])
           else t("journey_draft", name: row["name"], reasons: joined(launch["blockers"]))
           end
@@ -85,6 +90,11 @@ module AiAssistant
         when "skipped" then t("processing_skipped", name: name, items: joined(state["missing"]))
         else t("processing_failed", name: name, errors: joined(state["errors"]))
         end
+      end
+
+      def public_form_path(key, row)
+        stored = row["id"] && Journey.for_customer(@build.customer_id).where(id: row["id"]).pick(:key)
+        "/#{@build.customer_id}/journeys/#{stored.presence || key}"
       end
 
       def not_covered = (@build.brief.not_covered + flows.not_covered).uniq { |item| item.squish.downcase }

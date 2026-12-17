@@ -201,6 +201,197 @@ RSpec.describe FlowchartRuntime::Registration do
     expect(ctx[:discard_record]).to be(true)
   end
 
+  describe "handing over a person record when the journey is not finishing" do
+    let(:walk) { { "key" => "donate", "step" => "start", "finishing" => false } }
+
+    def walking_ctx(email:, **overrides)
+      base_ctx(identity: identity.merge("email" => email), journey: walk, **overrides)
+    end
+
+    it "hands over an existing member's linked entry and leaves its data unchanged" do
+      enable_signup!
+      member = create(:user, :member, customer: customer, email: "member@example.com",
+                      first_name: "Ada", last_name: "Lovelace")
+      entry = create(:entity_entry, :with_data, entity: entity, customer: customer, user: member,
+                     entry_data: { "first_name" => "Ada", "last_name" => "Lovelace", "email" => member.email })
+      allow(Authentication::IssueSignInLink).to receive(:call)
+
+      ctx = walking_ctx(email: member.email)
+      expect(run(ctx)).to eq("status" => "existing")
+      expect(ctx[:discard_record]).to be(true)
+      expect(ctx[:handover_record].id).to eq(entry.id)
+      expect(entry.reload.data_json).to include("first_name" => "Ada", "last_name" => "Lovelace", "email" => member.email)
+      expect(ctx[:submission_outcome]).to eq("preset" => "registration_pending")
+    end
+
+    it "hands over an existing member's pending-claim entry of this entity without writing typed identity" do
+      enable_signup!
+      member = create(:user, :member, customer: customer, email: "member@example.com")
+      entry = create(:entity_entry, :with_data, entity: entity, customer: customer,
+                     entry_data: { "first_name" => "Ada", "email" => member.email })
+      People::Claim.record!(user: member, entry: entry, created_user: false)
+      allow(Authentication::IssueSignInLink).to receive(:call)
+
+      ctx = walking_ctx(email: member.email)
+      expect(run(ctx)).to eq("status" => "existing")
+      expect(ctx[:handover_record].id).to eq(entry.id)
+      expect(entry.reload.user_id).to be_nil
+      expect(entry.data_json["first_name"]).to eq("Ada")
+    end
+
+    it "creates a linked entry from the account when the member has none" do
+      enable_signup!
+      member = create(:user, :member, customer: customer, email: "member@example.com",
+                      first_name: "Ada", last_name: "Lovelace")
+      allow(Authentication::IssueSignInLink).to receive(:call)
+
+      ctx = walking_ctx(email: member.email)
+      result = nil
+      expect { result = run(ctx) }.to change(EntityEntry, :count).by(1)
+      expect(result).to eq("status" => "existing")
+      handed = ctx[:handover_record]
+      expect(handed).to be_a(EntityEntry)
+      expect(handed.user_id).to eq(member.id)
+      expect(handed.entity_id).to eq(entity.id)
+      expect(handed.data_json).to include("first_name" => "Ada", "last_name" => "Lovelace", "email" => member.email)
+      expect(handed.data_json["first_name"]).not_to eq("Pat")
+    end
+
+    it "reloads the existing linked entry when a concurrent insert hits the unique person-link index" do
+      enable_signup!
+      member = create(:user, :member, customer: customer, email: "member@example.com",
+                      first_name: "Ada", last_name: "Lovelace")
+      winner = create(:entity_entry, :with_data, entity: entity, customer: customer, user: member,
+                      entry_data: { "first_name" => "Ada", "last_name" => "Lovelace", "email" => member.email })
+      allow(Authentication::IssueSignInLink).to receive(:call)
+
+      calls = 0
+      allow(People::Ownership).to receive(:person_entry_id).and_wrap_original do |orig, user, person_entity_id|
+        calls += 1
+        calls == 1 ? nil : orig.call(user, person_entity_id)
+      end
+
+      ctx = walking_ctx(email: member.email)
+      result = nil
+      expect {
+        EntityEntry.transaction do
+          result = run(ctx)
+          EntityEntry.where(entity: entity).count
+        end
+      }.not_to raise_error
+      expect(result).to eq("status" => "existing")
+      expect(ctx[:handover_record].id).to eq(winner.id)
+      expect(EntityEntry.where(entity: entity, user_id: member.id).count).to eq(1)
+    end
+
+    it "hands over a new unlinked entry with the typed identity for an admin of this workspace" do
+      enable_signup!
+      admin = create(:user, :admin, customer: customer, email: "admin@example.com")
+      expect(Authentication::IssueSignInLink).not_to receive(:call)
+
+      ctx = walking_ctx(email: admin.email)
+      result = nil
+      expect { result = run(ctx) }.to change(EntityEntry, :count).by(1)
+      expect(result).to eq("status" => "existing")
+      handed = ctx[:handover_record]
+      expect(handed.user_id).to be_nil
+      expect(handed.data_json).to include("first_name" => "Pat", "email" => admin.email)
+      expect(People::PendingClaim.find_by(user_id: admin.id)).to be_nil
+    end
+
+    it "hands over a new unlinked entry with the typed identity for another workspace's user" do
+      enable_signup!
+      enable_module!("authentication", other_customer).set_extendable_model!(person_model, true)
+      foreign = create(:user, :member, customer: other_customer, email: "foreign@example.com")
+      expect(Authentication::IssueSignInLink).not_to receive(:call)
+
+      ctx = walking_ctx(email: foreign.email)
+      result = nil
+      expect { result = run(ctx) }.to change(EntityEntry, :count).by(1)
+      expect(result).to eq("status" => "existing")
+      handed = ctx[:handover_record]
+      expect(handed.user_id).to be_nil
+      expect(handed.entity_id).to eq(entity.id)
+      expect(handed.data_json).to include("first_name" => "Pat", "last_name" => "Lee", "email" => foreign.email)
+      expect(People::PendingClaim.find_by(user_id: foreign.id)).to be_nil
+      expect(ctx[:submission_outcome]).to eq("preset" => "registration_pending")
+    end
+
+    it "hands over a new unlinked entry when the member quota is exhausted" do
+      enable_signup!
+      allow(Billing::Quota::Guard).to receive(:check).and_return(deny_guard)
+      ctx = walking_ctx(email: "full@example.com")
+
+      result = nil
+      expect { result = run(ctx) }.to change(EntityEntry, :count).by(1)
+      expect(Authentication::User.find_by_normalized_email("full@example.com")).to be_nil
+      expect(result).to eq("status" => "existing")
+      handed = ctx[:handover_record]
+      expect(handed.user_id).to be_nil
+      expect(handed.data_json).to include("first_name" => "Pat", "email" => "full@example.com")
+      expect(ctx[:errors]).to be_empty
+      expect(ctx[:submission_outcome]).to eq("preset" => "registration_pending")
+    end
+
+    it "reuses this tenant's unlinked person record whose stored email matches, without rewriting data" do
+      enable_signup!
+      enable_module!("authentication", other_customer).set_extendable_model!(person_model, true)
+      create(:user, :member, customer: other_customer, email: "Foreign@Example.com")
+      existing = create(:entity_entry, :with_data, entity: entity, customer: customer,
+                        entry_data: { "first_name" => "Kept", "last_name" => "Name", "email" => "Foreign@Example.com" })
+      linked = create(:entity_entry, :with_data, entity: entity, customer: customer,
+                      user: create(:user, :member, customer: customer, email: "linked-same@example.com"),
+                      entry_data: { "first_name" => "Linked", "email" => "foreign@example.com" })
+      other_entity = create(:entity, customer: customer, name: "Donor", extended_model: person_model)
+      create(:entity_entry, :with_data, entity: other_entity, customer: customer,
+             entry_data: { "first_name" => "OtherType", "email" => "foreign@example.com" })
+      foreign_entity = create(:entity, customer: other_customer, name: "Student", extended_model: person_model)
+      create(:entity_entry, :with_data, entity: foreign_entity, customer: other_customer,
+             entry_data: { "first_name" => "Abroad", "email" => "foreign@example.com" })
+      expect(Authentication::IssueSignInLink).not_to receive(:call)
+
+      ctx = walking_ctx(email: "FOREIGN@example.com")
+      snapshot = existing.reload.data_json.dup
+      result = nil
+      expect { result = run(ctx) }.not_to change { EntityEntry.where(entity: entity, user_id: nil).count }
+      expect(result).to eq("status" => "existing")
+      expect(ctx[:handover_record].id).to eq(existing.id)
+      expect(ctx[:handover_record].id).not_to eq(linked.id)
+      expect(existing.reload.data_json).to eq(snapshot)
+      expect(ctx[:discard_record]).to be(true)
+      expect(ctx[:submission_outcome]).to eq("preset" => "registration_pending")
+    end
+
+    it "reuses the unlinked person record on a second quota-exhausted submit" do
+      enable_signup!
+      allow(Billing::Quota::Guard).to receive(:check).and_return(deny_guard)
+      first = walking_ctx(email: "full@example.com")
+      expect(run(first)).to eq("status" => "existing")
+      kept = first[:handover_record]
+      snapshot = kept.reload.data_json.dup
+
+      ctx = walking_ctx(email: "FULL@example.com", identity: identity.merge("email" => "FULL@example.com", "first_name" => "Other"))
+      result = nil
+      expect { result = run(ctx) }.not_to change(EntityEntry, :count)
+      expect(result).to eq("status" => "existing")
+      expect(ctx[:handover_record].id).to eq(kept.id)
+      expect(kept.reload.data_json).to eq(snapshot)
+    end
+
+    it "discards without a handover when the submission is finishing" do
+      enable_signup!
+      member = create(:user, :member, customer: customer, email: "member@example.com")
+      create(:entity_entry, entity: entity, customer: customer, user: member)
+      allow(Authentication::IssueSignInLink).to receive(:call)
+
+      ctx = walking_ctx(email: member.email, journey: walk.merge("finishing" => true))
+      expect { expect(run(ctx)).to eq("status" => "existing") }.not_to change(EntityEntry, :count)
+      expect(ctx[:discard_record]).to be(true)
+      expect(ctx[:handover_record]).to be_nil
+      expect(ctx[:submission_outcome]).to eq("preset" => "registration_pending")
+    end
+  end
+
   it "saves nothing and sends no email for an existing admin, owner, or another tenant's user" do
     enable_signup!
     enable_module!("authentication", other_customer).set_extendable_model!(person_model, true)

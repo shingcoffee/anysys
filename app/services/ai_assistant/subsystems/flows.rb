@@ -133,14 +133,17 @@ module AiAssistant
         objects.select { |candidate| children(candidate).any? { |child| same?(child["name"], object["name"]) } }
       end
 
-      # Objects members create or start journeys from, which must name the
-      # member they belong to.
+      # Objects members create or start journeys from, and objects a later
+      # create step of a public sign-up journey saves, which must name the
+      # person they belong to.
       def member_owned?(object)
         journeys.any? do |journey|
-          next false unless audience(journey) == EntityAttributeAudience::MEMBER
-
-          steps(journey).any? { |step| step["kind"] == "create" && same?(step["object"], object["name"]) } ||
-            same?(start(journey)&.dig("object"), object["name"])
+          if audience(journey) == EntityAttributeAudience::MEMBER
+            steps(journey).any? { |step| step["kind"] == "create" && same?(step["object"], object["name"]) } ||
+              same?(start(journey)&.dig("object"), object["name"])
+          elsif signup?(journey)
+            steps(journey).drop(1).any? { |step| step["kind"] == "create" && same?(step["object"], object["name"]) }
+          end
         end
       end
 

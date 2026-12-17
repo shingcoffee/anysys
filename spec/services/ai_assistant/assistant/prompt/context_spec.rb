@@ -50,6 +50,20 @@ RSpec.describe AiAssistant::Assistant::Prompt::Context do
     end
   end
 
+  describe "#public_forms" do
+    it "lists this tenant's launched public journeys in domain order" do
+      second = create(:journey, :launched, customer: customer, name: "Enquire", key: "enquire",
+                                           audience_admin: false, audience_public: true, position: 2)
+      first = create(:journey, :launched, customer: customer, name: "Give a donation", key: "give_donation",
+                                          audience_admin: false, audience_public: true, position: 1)
+      create(:journey, customer: customer, name: "Draft", key: "draft", audience_admin: false, audience_public: true)
+      create(:journey, :launched, customer: create(:customer), name: "Theirs", key: "theirs",
+                                  audience_admin: false, audience_public: true)
+
+      expect(context.public_forms).to eq([first, second])
+    end
+  end
+
   describe "#focused_website_page" do
     let(:website) { create(:website, customer: customer) }
     let(:page) { create(:website_page, website: website) }

@@ -16,13 +16,14 @@ module Pages
       new(...).call
     end
 
-    def initialize(entity:, primary:, sections:, viewer:, audience:, customer_id:)
+    def initialize(entity:, primary:, sections:, viewer:, audience:, customer_id:, bindings: {})
       @entity = entity
       @primary = stringify(primary)
       @sections = stringify_sections(sections)
       @viewer = viewer
       @audience = audience.to_s
       @customer_id = customer_id
+      @bindings = stringify(bindings)
       @descriptors = {}
     end
 
@@ -61,7 +62,7 @@ module Pages
     end
 
     def guard_public
-      return reject(sign_in_required) if blocked_public_kind?(@entity)
+      return reject(sign_in_required) if blocked_public_primary?
 
       strip_back_references
       @sections.each do |key, values|
@@ -168,6 +169,21 @@ module Pages
 
     def blocked_public_kind?(entity)
       BLOCKED_PUBLIC_KINDS.include?(descriptor(entity).kind)
+    end
+
+    # An owned primary is public only when this submit already holds the
+    # owner as a locked input. Bridges stay blocked.
+    def blocked_public_primary?
+      kind = descriptor(@entity).kind
+      return false unless BLOCKED_PUBLIC_KINDS.include?(kind)
+      return false if kind == :owned && owner_bound?
+
+      true
+    end
+
+    def owner_bound?
+      owner = descriptor(@entity).owner
+      owner && @bindings[owner.slug].present?
     end
 
     def descriptor(entity)

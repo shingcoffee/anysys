@@ -147,6 +147,11 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       expect(AiAssistant::Subsystems::Flows.schema_errors(charity_flows)).to eq([])
     end
 
+    it "accepts a donor-account donation: person step then a paying gift that picks a staff catalog" do
+      expect(check(donor_flows, with_brief: AiAssistant::Subsystems::Brief.new(donor_brief))).to eq([])
+      expect(AiAssistant::Subsystems::Flows.schema_errors(donor_flows)).to eq([])
+    end
+
     it "asks the brief to allow sign-up when a public journey creates the person" do
       flows = venue_flows.deep_dup
       flows["objects"] << { "name" => "Member", "purpose" => "A club member.", "person" => true }
@@ -159,7 +164,7 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       )
     end
 
-    it "keeps public sign-up steps from taking a payment" do
+    it "keeps the person step of a public sign-up journey from taking a payment" do
       flows = venue_flows.deep_dup
       flows["objects"] << { "name" => "Member", "purpose" => "A club member.", "person" => true,
                             "status" => { "field" => "Member status", "states" => %w[Open Paid], "initial" => "Open" } }
@@ -169,7 +174,63 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       people = [{ "name" => "Member", "audience" => "member", "sign_in" => "self_signup" }]
 
       expect(check(flows, with_brief: AiAssistant::Subsystems::Brief.new(venue_brief("people" => people))))
-        .to include("Journey join step me: public sign-up steps can't take a payment.")
+        .to include("Journey join step me: the person step of a public sign-up journey can't take a payment.")
+    end
+
+    context "donor-account sign-up journeys" do
+      let(:brief) { AiAssistant::Subsystems::Brief.new(donor_brief) }
+
+      it "refuses an add step after the person step" do
+        flows = donor_flows.deep_dup
+        gift = flows["journeys"].find { |journey| journey["key"] == "give_donation" }
+        gift["steps"].last.delete("paid_status")
+        gift["steps"].last.delete("processing")
+        flows["objects"] << { "name" => "Tribute", "purpose" => "Someone a gift honours." }
+        gift["steps"] << { "key" => "tribute", "kind" => "add", "object" => "Tribute", "parent" => "gift",
+                           "label" => "Honour someone", "fields" => ["Honoree name"] }
+
+        expect(check(flows, with_brief: brief)).to include(
+          "Journey give_donation step tribute: later steps of a public sign-up journey may only create " \
+          "records that belong to the person; they can't add rows, because rows under an owned record can't be public."
+        )
+      end
+
+      it "refuses a paying sign-up journey that continues to another journey" do
+        flows = donor_flows.deep_dup
+        flows["journeys"] << { "key" => "see_gifts", "name" => "See gifts", "audience" => "member",
+                               "steps" => [{ "key" => "gifts", "kind" => "create", "object" => "Donation",
+                                             "label" => "Gift details", "fields" => ["Amount"] }] }
+        flows["journeys"].find { |journey| journey["key"] == "give_donation" }["continues_to"] = "see_gifts"
+
+        expect(check(flows, with_brief: brief)).to include(
+          "Journey give_donation: a journey that takes a payment ends there, so it can't continue to another journey."
+        )
+      end
+
+      it "refuses a non-catalog pick on a sign-up journey" do
+        flows = donor_flows.deep_dup
+        flows["objects"] << { "name" => "Pledge", "purpose" => "A member's pledge." }
+        flows["journeys"] << { "key" => "make_pledge", "name" => "Make a pledge", "audience" => "member",
+                               "steps" => [{ "key" => "pledge", "kind" => "create", "object" => "Pledge",
+                                             "label" => "Pledge details", "fields" => ["Notes"] }] }
+        flows["journeys"].find { |journey| journey["key"] == "give_donation" }["steps"].last["fields"] << "Pledge"
+
+        expect(check(flows, with_brief: brief)).to include(
+          "Journey give_donation step gift: visitors would see every Pledge record in the Pledge list; " \
+          "a public step picks only records staff keep, such as a catalog."
+        )
+      end
+
+      it "refuses saving a reused record type that doesn't belong to a person after the person step" do
+        flows = donor_flows.deep_dup
+        flows["objects"].find { |object| object["name"] == "Donation" }["entity_id"] = 12
+
+        expect(check(flows, with_brief: brief, existing: { 12 => { kind: :open, visitor_written: false } })).to include(
+          "Journey give_donation step gift: existing Donation records don't belong to a person, so a public sign-up " \
+          "journey can't save them after the person step; give these records their own object."
+        )
+        expect(check(flows, with_brief: brief, existing: { 12 => { kind: :owned, visitor_written: false } })).to eq([])
+      end
     end
 
     it "keeps an add step from taking a payment in any audience" do
@@ -480,7 +541,7 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       expect(needs.pluck("name")).to eq([long.first(80), "#{long.first(76)} (2)"])
     end
 
-    it "writes a public payment need for a guest journey and none for a sign-up journey" do
+    it "writes a public payment need for a guest journey and none for a one-step sign-up journey" do
       raw = charity_flows.deep_dup
       raw["objects"] << { "name" => "Member", "purpose" => "A person who signs up.", "person" => true }
       raw["journeys"] << { "key" => "join", "name" => "Join", "audience" => "public",
@@ -496,6 +557,16 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       expect(needs.map { |need| need["journey"] }).to eq(["give_donation"])
       expect(gift.fetch("audience")).to eq("public")
       expect(gift.fetch("purpose")).to include(
+        "Payment: take the payment with request_payment on this record and put Donation status = Paid in its paidFields"
+      )
+    end
+
+    it "writes a payment need for a sign-up journey's later gift step, never the person step" do
+      needs = described_class.needs(flows: AiAssistant::Subsystems::Flows.new(donor_flows),
+                                    brief: AiAssistant::Subsystems::Brief.new(donor_brief), entities: {})
+
+      expect(needs.map { |need| [need["journey"], need["step"]] }).to eq([%w[give_donation gift]])
+      expect(needs.first.fetch("purpose")).to include(
         "Payment: take the payment with request_payment on this record and put Donation status = Paid in its paidFields"
       )
     end
@@ -536,6 +607,15 @@ RSpec.describe AiAssistant::Subsystems::Flows do
       expect(owned.staff_kept?(owned.object("Donor"))).to be(false)
       expect(owned.staff_kept?(owned.object("Pledge"))).to be(false)
       expect(owned.staff_kept?(owned.object("Campaign"))).to be(true)
+    end
+
+    it "treats objects a later sign-up create step saves as belonging to the person" do
+      donor = described_class.new(donor_flows)
+
+      expect(donor.member_owned?(donor.object("Donation"))).to be(true)
+      expect(donor.member_owned?(donor.object("Donor"))).to be(false)
+      expect(donor.member_owned?(donor.object("Campaign"))).to be(false)
+      expect(donor.staff_kept?(donor.object("Campaign"))).to be(true)
     end
 
     it "knows which journeys take a payment" do
@@ -660,6 +740,21 @@ RSpec.describe AiAssistant::Subsystems::Flows do
 
       input["entities"].second["attributes"].last["options"]["values"].first.delete("default")
       expect(run.call).to eq(["Booking: make Requested the only default option of Booking status."])
+    end
+  end
+
+  describe AiAssistant::Subsystems::EntityNeeds do
+    it "gives a donation created after the person step an owner reference to that person" do
+      needs = described_class.call(flows: AiAssistant::Subsystems::Flows.new(donor_flows),
+                                   brief: AiAssistant::Subsystems::Brief.new(donor_brief))
+      donation = needs.find { |need| need.name == "Donation" }
+      described = described_class.describe(
+        needs, person_model: EntityDefinitions::Capabilities::PERSON_MODEL, logins: true,
+               handles: needs.to_h { |need| [need.key, { "entity_ref" => need.ref }] }, person: "Donor"
+      )
+
+      expect(donation.owned).to be(true)
+      expect(described).to include("Each record belongs to one Donor: add an owner reference to Donor")
     end
   end
 end

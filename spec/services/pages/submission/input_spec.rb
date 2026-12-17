@@ -145,6 +145,39 @@ RSpec.describe Pages::Submission::Input do
     expect(input.error).to eq(I18n.t("common.errors.dynamic.sign_in_required"))
   end
 
+  it "allows a public submit on an owned entity when the owner is a bound locked input and ignores a posted owner" do
+    person_model = EntityDefinitions::Capabilities::PERSON_MODEL
+    enable_module!("authentication", customer).set_extendable_model!(person_model, true)
+    learner = create(:entity, customer: customer, name: "Learner", extended_model: person_model,
+                     property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+    owned = create(:entity, customer: customer, name: "Gift", property_schema: [
+      { "name" => "Title", "name_slug" => "title", "html_type" => "text" },
+      { "name" => "Student", "name_slug" => "student", "html_type" => "select", "owner" => true,
+        "config" => { "options_source" => "entity_entries", "entity_id" => learner.id.to_s, "label_field" => "name" } }
+    ].to_json)
+    own = create(:entity_entry, customer: customer, entity: learner)
+    other = create(:entity_entry, customer: customer, entity: learner)
+    owned_page = Current.set(customer: customer) do
+      create(:page, :for_member, :for_public, customer: customer, entity: owned, launched: true,
+                    configuration: {
+                      form_settings: { modes: ["create"], inputs: [{ field: "student", entity_id: learner.id }] },
+                      metadata: { entity_id: owned.id },
+                      pages: [{ "id" => "p1", "fields" => [
+                        { "id" => "title", "property_slug" => "title", "html_type" => "text" }
+                      ] }]
+                    }.to_json)
+    end
+
+    input = described_class.permit(page: owned_page, entity: owned,
+                                   params: { "entity" => { "title" => "Essay", "student" => other.id.to_s } }.with_indifferent_access,
+                                   bindings: { "student" => own.id.to_s }, audience: EntityAttributeAudience::PUBLIC, viewer: nil,
+                                   customer_id: customer.id)
+
+    expect(input).not_to be_rejected
+    expect(input.values["student"]).to eq(own.id.to_s)
+    expect(input.values["title"]).to eq("Essay")
+  end
+
   describe "a new record's starting values" do
     let(:entity) do
       create(:entity, customer: customer, property_schema: [

@@ -249,7 +249,7 @@ RSpec.describe "Pending claims on sign-in", type: :request do
     expect(response).to redirect_to(stored)
   end
 
-  it "ignores an expired claim and leaves the Student entry unlinked" do
+  it "links an expired created_user claim and drops its continuation" do
     email = "expired-claim@example.com"
     register_from_action(email)
     created = Authentication::User.find_by_normalized_email(email)
@@ -260,8 +260,8 @@ RSpec.describe "Pending claims on sign-in", type: :request do
     confirm_last_email
 
     expect(controller.user_signed_in?).to be(true)
-    expect(entry.reload.user_id).to be_nil
-    expect(People::PendingClaim.find(claim.id)).to eq(claim)
+    expect(entry.reload.user_id).to eq(created.id)
+    expect(People::PendingClaim.find_by(id: claim.id)).to be_nil
     expect(response).to redirect_to(member_dashboard_path(customer.id))
   end
 

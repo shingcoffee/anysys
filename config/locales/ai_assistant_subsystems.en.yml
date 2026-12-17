@@ -62,6 +62,7 @@ en:
         page_skeleton: "Look: %{name}, used by the forms members and visitors see."
         journeys: "Workflows:"
         journey_launched: "%{name}: launched"
+        journey_launched_public: "%{name}: launched. Visitors open this form at %{path}. Add a button on your website that links there."
         journey_live: "%{name}: already live"
         journey_draft: "%{name}: left as a draft. %{reasons}"
         journey_failed: "%{name}: couldn't be built. %{errors}"

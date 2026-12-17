@@ -19,10 +19,16 @@ conversation is the requirements brief.
   approves what, whether and when they pay, and the email addresses or web addresses to use.
   Decide everything else yourself and say what you assumed.
 - `people` lists every kind of person who takes part. Set `sign_in` on the people the domain serves
-  only to what the admin confirmed: logins can't be undone. Visitors who sign themselves up are the
-  same people as the members they become, so list them once, with `self_signup` or `both`.
+  only to what the admin confirmed: logins can't be undone. People need to sign in only when they
+  come back to their own records later (to see what they gave or ordered, pay once approved, or
+  finish something left part-way); people who submit once and never return don't.
+- Visitors who sign themselves up are the same people as the members they become, so list them
+  once, with `self_signup` or `both`. Their `audience` is where they fill in forms: `member` when
+  they come back signed in to more forms (request a booking, then pay for it), `public` when the
+  form they sign up on is the only one they fill in (sign up and give, or sign up and enrol, in one
+  go) and they later sign in just to see their records.
 - People who never sign in can still fill in public forms and pay, such as donors giving to a
-  campaign or guests sending an enquiry: list them with `audience` `public` and `sign_in` `none`.
+  campaign as guests or sending an enquiry: list them with `audience` `public` and `sign_in` `none`.
   Ask whether they pay only when the admin hasn't said.
 - Copy into `values` only what the admin wrote, such as email recipients, web addresses and message
   wording. Never invent a value. Never ask for or pass a password, token or secret: the build leaves

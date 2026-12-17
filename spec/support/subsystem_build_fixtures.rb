@@ -88,6 +88,77 @@ module SubsystemBuildFixtures
     }
   end
 
+  # Staff keep a campaign catalog; donors sign up, then give and pay. Donation
+  # belongs to the person from the sign-up step. Do not add a member list of gifts.
+  def donor_brief
+    venue_brief(
+      "domain" => { "name" => "Charity", "description" => "People give to a campaign and can come back to their gifts." },
+      "summary" => "Staff add campaigns. Donors sign up, give a donation to a campaign and pay, then sign in later to see their gifts.",
+      "people" => [
+        { "name" => "Staff", "audience" => "admin", "description" => "Add campaigns." },
+        { "name" => "Donor", "audience" => "public", "sign_in" => "self_signup",
+          "description" => "Gives to a campaign and later sees their donations." }
+      ],
+      "scenarios" => [{ "name" => "A donor gives", "actor" => "Donor",
+                        "steps" => ["Staff add a campaign", "The donor gives their details",
+                                    "Picks a campaign, gives an amount and pays"],
+                        "exceptions" => ["Payment fails: the donation stays pending"] }],
+      "rules" => ["A donation is pending until payment succeeds."],
+      "values" => []
+    )
+  end
+
+  def donor_flows
+    {
+      "objects" => [
+        { "name" => "Donor", "purpose" => "A person who gives.", "person" => true },
+        { "name" => "Campaign", "purpose" => "A fundraising campaign staff keep." },
+        { "name" => "Donation", "purpose" => "One gift to a campaign.",
+          "status" => { "field" => "Donation status", "states" => %w[Pending Paid], "initial" => "Pending" } }
+      ],
+      "journeys" => [
+        { "key" => "add_campaign", "name" => "Add a campaign", "audience" => "admin",
+          "steps" => [
+            { "key" => "campaign", "kind" => "create", "object" => "Campaign", "label" => "Campaign details",
+              "fields" => ["Campaign name", "Goal"] }
+          ] },
+        { "key" => "give_donation", "name" => "Give a donation", "audience" => "public",
+          "steps" => [
+            { "key" => "details", "kind" => "create", "object" => "Donor", "label" => "Your details",
+              "fields" => ["First name", "Last name", "Email"] },
+            { "key" => "gift", "kind" => "create", "object" => "Donation", "label" => "Your gift",
+              "fields" => ["Campaign", "Amount", "Message"],
+              "processing" => "Take payment of the Amount.", "paid_status" => "Paid" }
+          ] }
+      ]
+    }
+  end
+
+  def donor_entities(domain: "Charity")
+    {
+      "domain" => domain,
+      "entities" => [
+        { "ref" => "donor", "name" => "Donor", "extends" => EntityDefinitions::Capabilities::PERSON_MODEL,
+          "attributes" => [{ "name" => "Phone", "html_type" => "tel" }] },
+        { "ref" => "campaign", "name" => "Campaign", "attributes" => [
+          { "name" => "Campaign name", "html_type" => "text", "rules" => [{ "type" => "presence" }] },
+          { "name" => "Goal", "html_type" => "number" }
+        ] },
+        { "ref" => "donation", "name" => "Donation", "attributes" => [
+          { "name" => "Donor", "html_type" => "select", "owner" => true,
+            "options" => { "source" => "entity_entries", "entity_ref" => "donor", "label_field" => "phone" } },
+          { "name" => "Campaign", "html_type" => "select",
+            "options" => { "source" => "entity_entries", "entity_ref" => "campaign", "label_field" => "campaign_name" } },
+          { "name" => "Amount", "html_type" => "number", "rules" => [{ "type" => "presence" }] },
+          { "name" => "Message", "html_type" => "textarea" },
+          { "name" => "Donation status", "html_type" => "select",
+            "options" => { "source" => "static", "values" => [{ "label" => "Pending", "default" => true }, { "label" => "Paid" }] },
+            "lifecycle" => { "transitions" => [{ "from" => "Pending", "to" => "Paid", "by" => ["system"] }] } }
+        ] }
+      ]
+    }
+  end
+
   def charity_entities(domain: "Charity")
     {
       "domain" => domain,

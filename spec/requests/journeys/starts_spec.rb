@@ -141,4 +141,99 @@ RSpec.describe "Journey start URL", type: :request do
 
     expect(response).to have_http_status(:not_found)
   end
+
+  describe "a public-only two-page person then gift journey" do
+    let(:person_model) { EntityDefinitions::Capabilities::PERSON_MODEL }
+
+    before { enable_module!("authentication", customer).set_extendable_model!(person_model, true) }
+
+    let(:donor_entity) do
+      create(:entity, customer: customer, name: "Donor", display_label: "Donor", extended_model: person_model,
+                      property_schema: [{ "name" => "Phone", "name_slug" => "phone", "html_type" => "text" }].to_json)
+    end
+    let(:gift_entity) do
+      create(:entity, customer: customer, name: "Donation", display_label: "Donation",
+                      property_schema: [{ "name" => "Amount", "name_slug" => "amount", "html_type" => "number" }].to_json)
+    end
+    let!(:details_page) do
+      journey_page(donor_entity, action_key: "donor_details", fields: [journey_text_field("phone")],
+                                 audience_admin: false, audience_public: true)
+    end
+    let(:gift_audiences) { { audience_admin: false, audience_member: true, audience_public: true } }
+    let!(:gift_page) do
+      journey_page(gift_entity, action_key: "donor_gift", fields: [journey_text_field("amount")],
+                                 **gift_audiences)
+    end
+    let(:page_steps) do
+      [
+        { "key" => "details", "kind" => "create", "action_key" => "donor_details" },
+        { "key" => "gift", "kind" => "relate", "action_key" => "donor_gift", "inputs" => { "donor" => "details" } }
+      ]
+    end
+    let!(:donation_journey) do
+      create(:journey, :launched, customer: customer, audience_admin: false, audience_public: true,
+                                  definition: { "steps" => page_steps + [
+                                    { "key" => "finish", "kind" => "finish", "target" => { "kind" => "record", "step" => "gift" } }
+                                  ] }.to_json)
+    end
+
+    it "sends a signed-in member to the gift page's member URL" do
+      sign_in create(:user, :member, customer: customer)
+
+      get start_path(donation_journey.key)
+
+      expect(response).to have_http_status(:see_other)
+      expect(response).to redirect_to(member_page_path(customer_id: customer.id, id: gift_page.id))
+    end
+
+    it "is unavailable to a member when the gift page has no member audience" do
+      gift_page.update!(audience_member: false)
+      sign_in create(:user, :member, customer: customer)
+
+      get start_path(donation_journey.key)
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.body).to include(I18n.t("journeys.runtime.unavailable"))
+    end
+
+    it "is unavailable to a member on a three-step journey" do
+      donation_journey.update!(definition: { "steps" => page_steps + [
+        { "key" => "extra", "kind" => "create", "action_key" => "donor_extra" },
+        { "key" => "finish", "kind" => "finish", "target" => { "kind" => "record", "step" => "gift" } }
+      ] }.to_json)
+      sign_in create(:user, :member, customer: customer)
+
+      get start_path(donation_journey.key)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "is unavailable to an admin" do
+      sign_in create(:user, :admin, customer: customer)
+
+      get start_path(donation_journey.key)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "opens the first public page for an anonymous visitor" do
+      get start_path(donation_journey.key)
+
+      expect(response).to have_http_status(:see_other)
+      expect(response.location).to end_with("/#{customer.id}/page/#{details_page.public_uuid}")
+    end
+
+    it "does not send another tenant's member to this workspace's member gift page" do
+      foreign = create(:user, :member, customer: create(:customer))
+      expect(EntityAttributeAudience.for_user(foreign, customer_id: customer.id)).to eq(EntityAttributeAudience::PUBLIC)
+
+      sign_in foreign
+      get start_path(donation_journey.key)
+
+      expect(controller.send(:page_runtime_audience)).to eq(EntityAttributeAudience::PUBLIC)
+      expect(response).to have_http_status(:see_other)
+      expect(response.location).to end_with("/#{customer.id}/page/#{details_page.public_uuid}")
+      expect(response).not_to redirect_to(member_page_path(customer_id: customer.id, id: gift_page.id))
+    end
+  end
 end

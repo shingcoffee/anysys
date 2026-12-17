@@ -518,15 +518,15 @@ en:
     purchase_prompt:
       plan_fallback: "your subscription"
       free_plan:
-        title: "You're on the %{plan} plan"
-        body: "Upgrade to a paid plan for higher limits on everything you build. Your pages, data, and settings carry over the moment you switch."
-        dismiss: "Hide upgrade reminder"
+        title: "Your account is on the %{plan} plan"
+        body: "Upgrade to a paid plan to increase your usage limits. All existing data and settings are retained."
+        dismiss: "Dismiss upgrade notice"
       unpaid_invoice:
         title_single: "Invoice %{number} is awaiting payment"
-        title_single_overdue: "Invoice %{number} is overdue"
-        title_multiple: "You have %{count} unpaid invoices"
-        title_multiple_overdue: "%{count} unpaid invoices are overdue"
+        title_single_overdue: "Invoice %{number} is past due"
+        title_multiple: "%{count} invoices are awaiting payment"
+        title_multiple_overdue: "%{count} invoices are past due"
         body:
-          keep_access: "Pay %{amount} by %{deadline} to keep %{plan} running without interruption. Your limits, pages, and data stay exactly as they are."
-          activate: "Complete your payment of %{amount} to activate %{plan} and unlock its higher limits right away."
-          settle: "Settle %{amount} to keep your account in good standing and avoid any interruption to your workspace."
+          keep_access: "Pay %{amount} by %{deadline} to keep %{plan} active. After that date, your account moves to the free plan."
+          activate: "Pay %{amount} to activate %{plan}. Your new plan limits take effect once payment is confirmed."
+          settle: "Your account has an outstanding balance of %{amount}. Pay now to avoid service interruption."

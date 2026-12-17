@@ -16,9 +16,13 @@ module AiAssistant
     #   out (the processing itself carries the rule, ProcessingBrief);
     # - an update step that only confirms or takes a payment gets a page
     #   headed by the step's label, with no fields;
-    # - a public sign-up journey's page carries the account fields and the
-    #   sign-up processing, and finishes on the member journey it continues
-    #   to; guest public pages are plain create pages.
+    # - a public sign-up journey's first page carries the account fields and
+    #   the sign-up processing; later create steps lock the owner reference
+    #   from the person step and use the default processing. A two-step
+    #   sign-up's second page is also visible to members. A paying journey
+    #   finishes on the paid record; otherwise a sign-up finishes on the
+    #   member journey it continues to. Guest public pages are plain create
+    #   pages.
     # A key another domain's journey already has is prefixed with this
     # domain's name, so start addresses stay readable; the journey's pages
     # are named after the key it gets. Journeys line up in the flows' order,
@@ -32,6 +36,7 @@ module AiAssistant
       FINISH = "finish"
       KINDS = { "create" => "create", "add" => "relate", "update" => "update" }.freeze
       PUBLIC = EntityAttributeAudience::PUBLIC
+      MEMBER = EntityAttributeAudience::MEMBER
       ADMIN = EntityAttributeAudience::ADMIN
       # Flows journey keys are at most 40 characters; room is left for a
       # step key and a numbering suffix within PageVisibility::ACTION_KEY.
@@ -132,7 +137,9 @@ module AiAssistant
         case step["kind"]
         when "add" then row.merge("inputs" => { page.page_inputs.first["field"] => source_key(step["parent"]) }, "repeat" => true)
         when "update" then row.merge("record" => source_key(step["edits"]))
-        else row
+        else
+          input = page.page_inputs.first
+          input ? row.merge("inputs" => { input["field"] => steps.first["key"] }) : row
         end
       end
 
@@ -143,17 +150,17 @@ module AiAssistant
         signup = index.zero? && @flows.signup?(@journey) ? signup_flowchart : nil
         return if index.zero? && @flows.signup?(@journey) && signup.nil?
 
-        inputs = step["kind"] == "add" ? [parent_input(step, entity)].compact : []
-        if step["kind"] == "add" && inputs.empty?
+        inputs = locked_inputs(step, index, entity)
+        if (step["kind"] == "add" || signup_owned_create?(index, step)) && inputs.empty?
           @errors << I18n.t("ai_assistant.subsystems.build.link_missing", name: step["label"])
           return
         end
 
         only = kept(step, entity, inputs)
-        return if guest_journey? && refuse_visitor_lists?(entity, only - inputs.map { |input| input["field"].to_s })
+        return if @flows.public?(@journey) && refuse_visitor_lists?(entity, only - inputs.map { |input| input["field"].to_s })
 
         @factory.create(
-          entity, "#{journey_key}_#{step['key']}".first(PAGE_KEY_LENGTH).delete_suffix("_"), audience,
+          entity, "#{journey_key}_#{step['key']}".first(PAGE_KEY_LENGTH).delete_suffix("_"), page_audience(index),
           name: "#{@journey['name']}: #{step['label']}", inputs: inputs, drop: drops(entity), only: only,
           modes: step["kind"] == "update" ? %w[update] : %w[create], signup: signup,
           success_message: last ? @journey["finish_message"].presence : nil,
@@ -212,14 +219,37 @@ module AiAssistant
         end
       end
 
-      # A member's record names them through the owner reference the submit fills in.
+      def locked_inputs(step, index, entity)
+        case
+        when step["kind"] == "add" then [parent_input(step, entity)].compact
+        when signup_owned_create?(index, step) then [owner_input(entity)].compact
+        else []
+        end
+      end
+
+      # Signed-in members skip the person step and open the second page as members.
+      def page_audience(index)
+        return [PUBLIC, MEMBER] if index == 1 && @flows.signup?(@journey) && steps.size == 2
+
+        audience
+      end
+
+      def signup_owned_create?(index, step)
+        index.positive? && step["kind"] == "create" && @flows.signup?(@journey)
+      end
+
+      def owner_input(entity)
+        owner = People::Ownership.owner_reference(entity) or return
+        { "field" => owner.slug.to_s, "entity_id" => owner.person_entity_id.to_s }
+      end
+
+      # A member's record names them through the owner reference the submit fills in;
+      # a public owned page locks that field from the person step instead of typing it.
       def drops(entity)
-        return [] unless audience == EntityAttributeAudience::MEMBER
+        return [] unless audience == EntityAttributeAudience::MEMBER || @flows.signup?(@journey)
 
         [People::Ownership.owner_reference(entity)&.slug].compact.map(&:to_s)
       end
-
-      def guest_journey? = @flows.public?(@journey) && !@flows.signup?(@journey)
 
       # A public dropdown of visitor-written or member records lists every row;
       # locked inputs are filled from an earlier step and never listed.
@@ -293,13 +323,19 @@ module AiAssistant
       end
 
       def finish(rows)
+        if @flows.signup?(@journey) && @flows.pays?(@journey)
+          holder = steps.find { |step| @flows.hands_off?(step) }&.fetch("key") || first_create_key(rows)
+          return { "key" => FINISH, "kind" => "finish", "target" => { "kind" => "record", "step" => holder } }
+        end
         if @flows.signup?(@journey) && (follow = @built.dig(@journey["continues_to"].to_s, "first_action_key"))
           return { "key" => FINISH, "kind" => "finish", "target" => { "kind" => "page", "action_key" => follow } }
         end
 
-        holder = start ? RECORD : rows.find { |row| row["kind"] == "create" }&.dig("key")
+        holder = start ? RECORD : first_create_key(rows)
         { "key" => FINISH, "kind" => "finish", "target" => { "kind" => "record", "step" => holder } }
       end
+
+      def first_create_key(rows) = rows.find { |row| row["kind"] == "create" }&.dig("key")
 
       def entity_for(name)
         id = @entities.find { |object, _row| Flows.same?(object, name) }&.last&.dig("id")

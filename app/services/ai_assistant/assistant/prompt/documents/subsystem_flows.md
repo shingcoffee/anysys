@@ -15,14 +15,18 @@ How the platform runs what you design:
   record such as a booking's guests (add, with add-another), or a change to a record an earlier
   step saved or the journey started from (update).
 - Staff (admin) see every record. Members are signed-in people the domain serves and see only their
-  own records. Public visitors are anonymous. A public journey whose first step creates the person
-  object signs them up: it has that one step and continues on a member journey once their email is
-  confirmed. Any other public journey serves visitors who never sign in, such as giving a donation,
-  sending an enquiry or booking as a guest: its steps create records (and add rows to them), the
-  visitor's name and contact details are fields of the record they submit, and it may end by taking
-  a payment. Visitors never come back to a record, so a public journey never updates one and never
-  saves the person object, and its steps pick only records staff keep (a campaign, a course), never
-  other people's records.
+  own records. Public visitors are anonymous until they sign up. A public journey whose first step
+  creates the person object signs them up (the sign-up processing registers a password-free account;
+  they confirm by email later). Later steps may only create records that belong to that person —
+  never add rows (rows under an owned record can't be public) and never update. The person step
+  never takes a payment; the last later step may, and a journey that takes a payment ends there (no
+  continues_to). Skip decisions stay off public sign-up. Every public step picks only records staff
+  keep (a campaign, a course), never other people's records. continues_to, when there is no payment,
+  names a member journey that has no start. Any other public journey serves visitors who never sign
+  in, such as a guest donation, sending an enquiry or booking as a guest: its steps create records
+  (and add rows to them), the visitor's name and contact details are fields of the record they
+  submit, and it may end by taking a payment. Visitors never come back to a record, so a guest
+  journey never updates one and never saves the person object.
 - Work that passes between people is several journeys linked by the record's status: a member
   requests (status Requested), staff review the Requested records and approve or decline, the member
   then pays their Approved one. A journey with `start` begins from an existing record in one of the
@@ -66,6 +70,8 @@ Journey conventions: design the journeys the way the people themselves would des
   what changes (restock an item: Stock on hand).
 - A step that only confirms or takes a payment lists no fields; never repeat an earlier field just
   to fill the page.
+- Journeys get work done. Never add one only to list or look up records (My orders, My bookings):
+  members already see their own records, and staff see every record.
 - Names people recognise. A journey's name is what the person gets done, a short verb phrase from
   their point of view (Place an order, Pay for an order, Ship an order, Join the shop), worded
   alike across journeys. A step's label says what the person does on that page (Delivery details,
@@ -89,10 +95,15 @@ and ship paid orders (Order status Open, Paid, Shipped, Cancelled):
 - Cancel an order (member, starts from a Paid Order): Confirm cancellation, status_to Cancelled;
   processing puts the stock back.
 
-A charity where anyone can give to a campaign without an account (Donation status Pending, Paid):
+A charity where donors get an account so they can later sign in with the email they gave and see
+their donations (Donation status Pending, Paid):
 - Add a campaign (admin): Campaign details, creates a Campaign.
-- Give a donation (public): Your gift, creates the Donation (Campaign, Amount, Donor name, Email,
-  Message), paid_status Paid; processing takes payment of the Amount.
+- Give a donation (public sign-up): Your details, creates the Donor (First name, Last name, Email);
+  Your gift, creates the Donation (Campaign from the staff catalog, Amount, Message), paid_status
+  Paid; processing takes payment of the Amount.
+
+When the brief says donors never sign in, keep a guest donation instead: Give a donation (public) is
+one step that creates the Donation with the visitor's name and contact on it, paid_status Paid.
 
 Design rules:
 - Cover every scenario in the brief, including what staff do in between. Leave out anything the

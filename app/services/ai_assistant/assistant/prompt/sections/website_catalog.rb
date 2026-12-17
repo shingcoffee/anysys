@@ -23,9 +23,21 @@ module AiAssistant
             return nil unless context.website_enabled?
 
             pages = context.website_pages
-            return "The website has no pages yet. Every page you build is new, and the first becomes the home page." if pages.empty?
+            site = if pages.empty?
+              "The website has no pages yet. Every page you build is new, and the first becomes the home page."
+            else
+              [listing(pages), focus, other_drafts(pages)].compact.join("\n\n")
+            end
+            [site, forms].compact.join("\n\n")
+          end
 
-            [listing(pages), focus, other_drafts(pages)].compact.join("\n\n")
+          def forms
+            journeys = context.public_forms.first(LIMIT)
+            return if journeys.empty?
+
+            rows = journeys.map { |journey| "- #{plain(journey.name)} · /#{context.customer_id}/journeys/#{journey.key}" }
+            rows << "- …and #{context.public_forms.size - LIMIT} more forms not listed." if context.public_forms.size > LIMIT
+            ["Forms visitors can open: name · /#{context.customer_id}/journeys/<key>", *rows].join("\n")
           end
 
           def listing(pages)

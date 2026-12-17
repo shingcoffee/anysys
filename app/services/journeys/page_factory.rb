@@ -42,7 +42,8 @@ module Journeys
     # person must pick one of them.
     def create(entity, base, audience, name: nil, inputs: [], drop: [], only: nil, modes: %w[create], signup: nil, success_message: nil,
                heading: nil, choices: {}, presentation: nil)
-      page = new_page(entity, admin_form: audience == ADMIN && inputs.empty? && signup.nil? && only.nil? && modes == %w[create] && choices.empty?)
+      audiences = Array(audience)
+      page = new_page(entity, admin_form: audiences == [ADMIN] && inputs.empty? && signup.nil? && only.nil? && modes == %w[create] && choices.empty?)
       return unless page
 
       config = page.configuration_json
@@ -59,7 +60,7 @@ module Journeys
       page.flowchart = signup || page.flowchart || Flowcharts::DefaultPageFlowchart.for_customer(@customer)
       page.action_key = Pages::ActionKeys.unique(base, customer_id: @customer.id)
       page.name = name.first(100) if name
-      page.visible_audiences = [audience]
+      page.visible_audiences = audiences
       page.commit_description = I18n.t("journeys.generate.version_description")
       page.save!
       page.launch!

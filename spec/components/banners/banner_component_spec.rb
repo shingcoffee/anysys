@@ -23,6 +23,10 @@ RSpec.describe Banners::BannerComponent, type: :component do
   end
 
   describe "severity chrome" do
+    def strip
+      page.find("[id^='app-banner-']")
+    end
+
     def icon_svg
       page.find("[id^='app-banner-'] svg")
     end
@@ -30,8 +34,9 @@ RSpec.describe Banners::BannerComponent, type: :component do
     it "applies critical classes, alert role, and the solid error icon" do
       render_banner(message: build_message(severity: :critical))
 
-      expect(page).to have_css(".bg-danger-subtle.border-danger[role='alert']")
-      expect(page).to have_css(".text-danger")
+      expect(strip[:class].split).to include("border-b", "border-danger/25", "bg-danger-subtle")
+      expect(strip[:role]).to eq("alert")
+      expect(icon_svg[:class].split).to include("text-danger")
       expect(icon_svg[:fill]).to eq("currentColor")
       expect(icon_svg.native["viewbox"]).to eq("0 0 20 20")
       expect(icon_svg.find("path")[:d]).to eq(AlertComponent::TYPES[:error][:icon_path])
@@ -40,8 +45,9 @@ RSpec.describe Banners::BannerComponent, type: :component do
     it "applies warning classes, status role, and the solid warning icon" do
       render_banner(message: build_message(severity: :warning))
 
-      expect(page).to have_css(".bg-warning-subtle.border-warning[role='status']")
-      expect(page).to have_css(".text-warning")
+      expect(strip[:class].split).to include("border-b", "border-warning/25", "bg-warning-subtle")
+      expect(strip[:role]).to eq("status")
+      expect(icon_svg[:class].split).to include("text-warning")
       expect(icon_svg[:fill]).to eq("currentColor")
       expect(icon_svg.native["viewbox"]).to eq("0 0 20 20")
       expect(icon_svg.find("path")[:d]).to eq(AlertComponent::TYPES[:warning][:icon_path])
@@ -50,8 +56,9 @@ RSpec.describe Banners::BannerComponent, type: :component do
     it "applies info classes, status role, and the solid info icon" do
       render_banner(message: build_message(severity: :info))
 
-      expect(page).to have_css(".bg-info-subtle.border-info[role='status']")
-      expect(page).to have_css(".text-info")
+      expect(strip[:class].split).to include("border-b", "border-info/25", "bg-info-subtle")
+      expect(strip[:role]).to eq("status")
+      expect(icon_svg[:class].split).to include("text-info")
       expect(icon_svg[:fill]).to eq("currentColor")
       expect(icon_svg.native["viewbox"]).to eq("0 0 20 20")
       expect(icon_svg.find("path")[:d]).to eq(AlertComponent::TYPES[:info][:icon_path])
@@ -60,12 +67,26 @@ RSpec.describe Banners::BannerComponent, type: :component do
     it "applies promotion classes, status role, and the outline sparkles icon" do
       render_banner(message: build_message(severity: :promotion))
 
-      expect(page).to have_css(".bg-accent-subtle.border-accent[role='status']")
-      expect(page).to have_css(".text-accent")
+      expect(strip[:class].split).to include("border-b", "border-accent/25", "bg-accent-subtle")
+      expect(strip[:role]).to eq("status")
+      expect(icon_svg[:class].split).to include("text-accent")
       expect(icon_svg[:fill]).to eq("none")
       expect(icon_svg.native["viewbox"]).to eq("0 0 24 24")
       expect(icon_svg.find("path")[:d]).to eq(described_class::SPARKLES_ICON_PATH)
     end
+
+    it "hides the decorative icon from assistive technology" do
+      render_banner
+
+      expect(icon_svg["aria-hidden"]).to eq("true")
+    end
+  end
+
+  it "aligns the banner content with the topbar gutters" do
+    render_banner
+
+    content = page.find("[id^='app-banner-'] > div")
+    expect(content[:class].split).to include("mx-auto", "max-w-[1920px]", "px-4", "sm:px-6", "lg:px-8")
   end
 
   it "omits the title paragraph when title is nil" do
@@ -101,7 +122,7 @@ RSpec.describe Banners::BannerComponent, type: :component do
     render_banner(message: build_message(actions: [action]))
 
     expect(page).to have_link("Compare plans", href: "/plans")
-    expect(page).to have_css("a.btn.btn-primary.whitespace-nowrap", text: "Compare plans")
+    expect(page).to have_css("a.btn.btn-primary.px-3.whitespace-nowrap", text: "Compare plans")
   end
 
   it "renders a non-primary action as a quiet link" do
@@ -138,7 +159,7 @@ RSpec.describe Banners::BannerComponent, type: :component do
     expect(page).to have_css("form[action='#{dismiss_url}']")
     expect(page).to have_field("key", type: :hidden, with: "platform_announcements-42")
     expect(page).to have_field("path", type: :hidden, with: current_path)
-    expect(page).to have_css("button.icon-button[aria-label='Dismiss announcement: Scheduled maintenance']")
+    expect(page).to have_css("button.icon-button.size-8[aria-label='Dismiss announcement: Scheduled maintenance']")
   end
 
   it "omits the dismiss form when the message is not dismissible" do

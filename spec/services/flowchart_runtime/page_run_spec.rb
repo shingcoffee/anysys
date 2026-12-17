@@ -109,6 +109,46 @@ RSpec.describe FlowchartRuntime::PageRun do
     expect(result.outcome).to include("preset" => "registration_pending")
   end
 
+  it "returns a same-tenant handover_record of the page entity after discarding the new record" do
+    existing = EntityEntry.build_for(entity).create!(entity: entity, customer_id: customer.id,
+                                                     data: { "title" => "kept" }.to_json)
+    bind_page_flowchart(page, body: <<~RUBY)
+      ctx[:model].data_json = { "title" => "gone" }
+      ctx[:model].save!
+      ctx[:discard_record] = true
+      ctx[:handover_record] = EntityEntry.find(#{existing.id})
+      ctx[:submission_outcome] = { "preset" => "registration_pending" }
+      true
+    RUBY
+
+    result = nil
+    expect { result = run!(page) }.not_to change(EntityEntry, :count)
+    expect(result).to be_ok
+    expect(result.entry.id).to eq(existing.id)
+    expect(result.entry.data_json["title"]).to eq("kept")
+    expect(result.outcome).to include("preset" => "registration_pending")
+  end
+
+  it "ignores a handover_record from another tenant or entity and discards as usual" do
+    other = create(:customer)
+    foreign_entity = create(:entity, customer: other, property_schema: entity.property_schema)
+    foreign = EntityEntry.build_for(foreign_entity).create!(entity: foreign_entity, customer_id: other.id,
+                                                            data: { "title" => "nope" }.to_json)
+    bind_page_flowchart(page, body: <<~RUBY)
+      ctx[:model].data_json = { "title" => "gone" }
+      ctx[:model].save!
+      ctx[:discard_record] = true
+      ctx[:handover_record] = EntityEntry.find(#{foreign.id})
+      true
+    RUBY
+
+    result = nil
+    expect { result = run!(page) }.not_to change(EntityEntry, :count)
+    expect(result).to be_ok
+    expect(result.entry).to be_nil
+    expect(EntityEntry.exists?(foreign.id)).to be(true)
+  end
+
   it "keeps an existing record the flowchart found when it sets discard_record" do
     existing = EntityEntry.build_for(entity).create!(entity: entity, customer_id: customer.id,
                                                      data: { "title" => "existing" }.to_json)

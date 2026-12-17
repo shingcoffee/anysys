@@ -115,6 +115,40 @@ RSpec.describe Pages::Submit do
     expect(EntityEntry.where(entity_id: owned.id)).to be_empty
   end
 
+  it "allows a public submit on an owned entity when the owner is bound, ignoring a posted owner" do
+    person_model = EntityDefinitions::Capabilities::PERSON_MODEL
+    enable_module!("authentication", customer).set_extendable_model!(person_model, true)
+    student = create(:entity, customer: customer, name: "Student", extended_model: person_model,
+                     property_schema: [{ "name" => "Name", "name_slug" => "name", "html_type" => "text" }].to_json)
+    owned = create(:entity, customer: customer, name: "Assignment", property_schema: [
+      { "name" => "Title", "name_slug" => "title", "html_type" => "text" },
+      { "name" => "Student", "name_slug" => "student", "html_type" => "select", "owner" => true,
+        "config" => { "options_source" => "entity_entries", "entity_id" => student.id.to_s, "label_field" => "name" } }
+    ].to_json)
+    own = create(:entity_entry, entity: student, customer: customer)
+    other = create(:entity_entry, entity: student, customer: customer)
+    owned_page = Current.set(customer: customer) do
+      create(:page, :for_member, :for_public, customer: customer, entity: owned, launched: true,
+                    configuration: {
+                      form_settings: { modes: ["create"], inputs: [{ "field" => "student", "entity_id" => student.id }] },
+                      metadata: { entity_id: owned.id, entity_name: owned.name },
+                      pages: [{ "id" => "p1", "fields" => [
+                        { "id" => "title", "property_slug" => "title", "html_type" => "text" }
+                      ] }]
+                    }.to_json)
+    end
+
+    result = submit(
+      owned_page,
+      params: { "entity" => { "title" => "Essay", "student" => other.id.to_s } },
+      bindings: { "student" => own.id.to_s }
+    )
+
+    expect(result.status).to eq(:success)
+    expect(result.entry.data_json["student"]).to eq(own.id.to_s)
+    expect(result.entry.data_json["title"]).to eq("Essay")
+  end
+
   it "is offline when the page has no launched flowchart" do
     page.update_column(:flowchart_id, nil)
 

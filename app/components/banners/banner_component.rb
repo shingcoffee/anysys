@@ -11,28 +11,28 @@ module Banners
 
     SEVERITY_CHROME = {
       critical: {
-        strip_class: "border-l-[3px] border-danger bg-danger-subtle",
+        strip_class: "border-danger/25 bg-danger-subtle",
         icon_class: "text-danger",
         role: "alert",
         icon_path: AlertComponent::TYPES[:error][:icon_path],
         icon_variant: :solid
       },
       warning: {
-        strip_class: "border-l-[3px] border-warning bg-warning-subtle",
+        strip_class: "border-warning/25 bg-warning-subtle",
         icon_class: "text-warning",
         role: "status",
         icon_path: AlertComponent::TYPES[:warning][:icon_path],
         icon_variant: :solid
       },
       info: {
-        strip_class: "border-l-[3px] border-info bg-info-subtle",
+        strip_class: "border-info/25 bg-info-subtle",
         icon_class: "text-info",
         role: "status",
         icon_path: AlertComponent::TYPES[:info][:icon_path],
         icon_variant: :solid
       },
       promotion: {
-        strip_class: "border-l-[3px] border-accent bg-accent-subtle",
+        strip_class: "border-accent/25 bg-accent-subtle",
         icon_class: "text-accent",
         role: "status",
         icon_path: SPARKLES_ICON_PATH,
@@ -40,8 +40,9 @@ module Banners
       }
     }.freeze
 
-    PRIMARY_ACTION_CLASS = "btn btn-primary whitespace-nowrap"
-    QUIET_ACTION_CLASS = "whitespace-nowrap rounded-md px-2 py-1 text-sm font-medium text-accent-text hover:bg-surface/80 hover:underline underline-offset-2"
+    PRIMARY_ACTION_CLASS = "btn btn-primary px-3 py-1.5 whitespace-nowrap"
+    QUIET_ACTION_CLASS = "whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium text-accent-text hover:bg-surface/70 hover:underline underline-offset-2"
+    DISMISS_CLASS = "icon-button size-8 hover:bg-surface/70"
 
     def initialize(message:, dismiss_url:, current_path: nil)
       @message = message

@@ -73,6 +73,7 @@ module AiAssistant
           add("#{label}: member journeys need a person object.") unless @flows.person
         when EntityAttributeAudience::PUBLIC
           check_public_updates(journey, label)
+          check_public_picks(journey, label)
           @flows.signup?(journey) ? check_signup(journey, label) : check_guest(journey, label)
         end
         add("#{label}: only public sign-up journeys continue to another journey.") if journey["continues_to"].present? && !@flows.signup?(journey)
@@ -81,11 +82,33 @@ module AiAssistant
       def check_signup(journey, label)
         add("#{label}: a public journey whose first step creates the person signs them up, so the brief must allow sign-up.") unless @brief.signup?
         add("#{label}: a public journey never starts from an existing record.") if @flows.start(journey)
+        check_signup_later_steps(journey, label)
+        add("#{label}: a journey that takes a payment ends there, so it can't continue to another journey.") if @flows.pays?(journey) && journey["continues_to"].present?
         target = journey["continues_to"].presence or return
         continued = @flows.journey(target)
         return add("#{label}: continues_to #{target} is not a member journey.") unless continued && @flows.audience(continued) == EntityAttributeAudience::MEMBER
 
         add("#{label}: continues_to #{target} starts from an existing record, so a new member can't continue on it.") if @flows.start(continued)
+      end
+
+      # Later steps create records that belong to the person. Rows nested
+      # under those records can't be public, and another person record isn't
+      # what this sitting is for.
+      def check_signup_later_steps(journey, label)
+        @flows.steps(journey).drop(1).each do |step|
+          key = "#{label} step #{step['key']}"
+          if step["kind"] == "add"
+            add("#{key}: later steps of a public sign-up journey may only create records that belong to the person; " \
+                "they can't add rows, because rows under an owned record can't be public.")
+          end
+          object = @flows.object(step["object"])
+          if @flows.person && same?(step["object"], @flows.person["name"])
+            add("#{key}: later steps of a public sign-up journey create records that belong to the person, not another person record.")
+          elsif object && reused_kind(object) && reused_kind(object) != :owned
+            add("#{key}: existing #{object['name']} records don't belong to a person, so a public sign-up journey can't save them " \
+                "after the person step; give these records their own object.")
+          end
+        end
       end
 
       def check_public_updates(journey, label)
@@ -107,11 +130,16 @@ module AiAssistant
           if object && guest_cannot_save?(object)
             add("#{label} step #{key}: members own #{object['name']} records, so visitors can't save them on a public form; give visitors' records their own object.")
           end
+        end
+      end
+
+      def check_public_picks(journey, label)
+        @flows.steps(journey).each do |step|
           Array(step["fields"]).each do |field|
             named = @flows.object(field)
             next unless named && public_cannot_pick?(named)
 
-            add("#{label} step #{key}: visitors would see every #{named['name']} record in the #{field} list; a public step picks only records staff keep, such as a catalog.")
+            add("#{label} step #{step['key']}: visitors would see every #{named['name']} record in the #{field} list; a public step picks only records staff keep, such as a catalog.")
           end
         end
       end
@@ -220,7 +248,7 @@ module AiAssistant
         add("#{label}: the status field is in fields, so list the states people may pick in status_choices.") if picks && Array(step["status_choices"]).empty?
         add("#{label}: status_choices need the status field in fields.") if !picks && Array(step["status_choices"]).any?
         add("#{label}: a step that takes a payment ends its journey.") if @flows.hands_off?(step) && later.any?
-        add("#{label}: public sign-up steps can't take a payment.") if @flows.hands_off?(step) && @flows.signup?(journey)
+        add("#{label}: the person step of a public sign-up journey can't take a payment.") if @flows.hands_off?(step) && @flows.signup?(journey) && object["person"] == true
         add("#{label}: an add step can't take a payment: people may add another row, so it never ends the journey.") if @flows.hands_off?(step) && step["kind"] == "add"
       end
 

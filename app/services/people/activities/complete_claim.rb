@@ -24,8 +24,15 @@ module People
         true
       end
 
-      def check_expiry_and_tenant(_ctx, claim:, user:, **)
-        claim.expires_at > Time.current && claim.customer_id == user.customer_id
+      def check_expiry_and_tenant(ctx, claim:, user:, **)
+        return false unless claim.customer_id == user.customer_id
+        return true if claim.expires_at > Time.current
+
+        entry = claim.entity_entry
+        return false unless claim.created_user? && entry && entry.customer_id == user.customer_id
+
+        ctx[:drop_continuation] = true
+        true
       end
 
       def link_entry(_ctx, claim:, user:, **)
@@ -44,7 +51,7 @@ module People
       end
 
       def build_path(ctx, claim:, user:, **)
-        ctx[:path] = continuation_path(user, claim.continuation)
+        ctx[:path] = ctx[:drop_continuation] ? nil : continuation_path(user, claim.continuation)
         true
       end
 

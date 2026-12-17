@@ -4,49 +4,49 @@
      data-banner-severity="<%= message.severity %>"
      data-controller="text-expand"
      data-action="click->text-expand#toggle keydown.enter->text-expand#toggle keydown.space->text-expand#toggle"
-     class="flex w-full flex-col gap-2 border-b border-border-subtle px-4 py-2.5 sm:flex-row sm:items-start sm:gap-4 <%= chrome.fetch(:strip_class) %>">
-  <div class="flex min-w-0 flex-1 items-start gap-3">
-    <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-surface/80 <%= chrome.fetch(:icon_class) %>" aria-hidden="true">
+     class="w-full border-b <%= chrome.fetch(:strip_class) %>">
+  <div class="mx-auto flex max-w-[1920px] flex-col gap-2 px-4 py-2 sm:flex-row sm:items-center sm:gap-4 sm:px-6 lg:px-8">
+    <div class="flex min-w-0 flex-1 items-start gap-2.5">
       <% if outline_icon? %>
-        <svg class="size-4" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+        <svg class="mt-0.5 size-4 shrink-0 <%= chrome.fetch(:icon_class) %>" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="<%= chrome.fetch(:icon_path) %>" />
         </svg>
       <% else %>
-        <svg class="size-4" fill="currentColor" viewBox="0 0 20 20">
+        <svg class="mt-0.5 size-4 shrink-0 <%= chrome.fetch(:icon_class) %>" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20">
           <path fill-rule="evenodd" d="<%= chrome.fetch(:icon_path) %>" clip-rule="evenodd" />
         </svg>
       <% end %>
-    </span>
-    <div class="min-w-0 flex flex-col gap-0.5">
-      <% if message.title.present? %>
-        <p data-text-expand-target="clamped"
-           data-limit="<%= TITLE_LIMIT %>"
-           class="text-sm font-semibold text-text-primary break-words"><%= message.title %></p>
-      <% end %>
-      <p data-text-expand-target="clamped"
-         data-limit="<%= BODY_LIMIT %>"
-         class="text-sm text-text-secondary break-words whitespace-pre-wrap"><%= message.body %></p>
-    </div>
-  </div>
-
-  <% if show_actions? %>
-    <div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
-      <% message.actions.each do |action| %>
-        <%= link_to action.label, action.href, **action_html_options(action) %>
-      <% end %>
-
-      <% if message.dismissible? %>
-        <%= button_to dismiss_url,
-              method: :post,
-              params: { key: message.key, path: current_path }.compact,
-              form_class: "contents",
-              class: "icon-button",
-              aria: { label: message.dismissal.label } do %>
-          <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
+      <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <% if message.title.present? %>
+          <p data-text-expand-target="clamped"
+             data-limit="<%= TITLE_LIMIT %>"
+             class="text-sm leading-5 font-semibold text-text-primary break-words"><%= message.title %></p>
         <% end %>
-      <% end %>
+        <p data-text-expand-target="clamped"
+           data-limit="<%= BODY_LIMIT %>"
+           class="min-w-0 text-sm leading-5 text-text-secondary break-words whitespace-pre-wrap"><%= message.body %></p>
+      </div>
     </div>
-  <% end %>
+
+    <% if show_actions? %>
+      <div class="flex shrink-0 items-center gap-1.5 self-end sm:self-auto">
+        <% message.actions.each do |action| %>
+          <%= link_to action.label, action.href, **action_html_options(action) %>
+        <% end %>
+
+        <% if message.dismissible? %>
+          <%= button_to dismiss_url,
+                method: :post,
+                params: { key: message.key, path: current_path }.compact,
+                form_class: "contents",
+                class: DISMISS_CLASS,
+                aria: { label: message.dismissal.label } do %>
+            <svg class="size-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          <% end %>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
 </div>

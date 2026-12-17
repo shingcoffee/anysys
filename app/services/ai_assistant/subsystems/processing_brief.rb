@@ -8,7 +8,8 @@ module AiAssistant
     # page in its journey, says what the next step needs, and carries the
     # status move, the payment, the later steps it may leave out, the business
     # rules and what can go wrong.
-    # Sign-up pages keep the sign-up processing.
+    # Sign-up pages keep the sign-up processing; later steps of a sign-up
+    # journey (a payment on the gift) still get a need.
     class ProcessingBrief
       NAME_LIMIT = 80
       KIND_PHRASES = { "create" => "creates a %<object>s", "add" => "adds %<object>s rows", "update" => "changes the %<object>s" }.freeze
@@ -24,9 +25,11 @@ module AiAssistant
 
       def needs
         taken = Set.new
-        @flows.journeys.reject { |journey| @flows.signup?(journey) }.flat_map do |journey|
+        @flows.journeys.flat_map do |journey|
           steps = @flows.steps(journey)
+          signup = @flows.signup?(journey)
           steps.each_with_index.filter_map do |step, index|
+            next if signup && index.zero?
             next unless @flows.processing?(step, journey)
 
             entity = @entities.find { |object, _row| Flows.same?(object, step["object"]) }&.last.to_h

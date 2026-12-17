@@ -81,6 +81,29 @@ module People
       person_entry_ids(user)[person_entity_id.to_s]
     end
 
+    # True when any of this customer's records names +entry+ in an owner
+    # reference (a donation naming this donor, an assignment naming this
+    # student). Used so an unconfirmed registration whose person already
+    # owns rows is not swept away with the claim.
+    def owns_records?(entry)
+      return false unless entry
+
+      needle = entry.entity_id.to_s
+      Entity.unscoped.where(customer_id: [entry.customer_id, nil].uniq).find_each do |entity|
+        next unless Array(entity.property_schema_json).to_json.include?(needle)
+
+        owner = owner_reference(entity)
+        next unless owner && owner.person_entity_id.to_s == entry.entity_id.to_s
+
+        slug = FlowchartRuntime::JsonPathValidator.safe_json_path!(owner.slug)
+        owned = EntityEntry.where(customer_id: entry.customer_id, entity_id: entity.id)
+                           .where("CAST(json_extract(data, '$.#{slug}') AS TEXT) = ?", entry.id.to_s)
+                           .exists?
+        return true if owned
+      end
+      false
+    end
+
     def person_references(entity)
       candidates = Array(entity.property_schema_json).grep(Hash).filter_map do |attribute|
         target_id = reference_target_id(attribute)

@@ -81,11 +81,11 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
     expect(stored["skeleton"]).to eq("auto")
     expect(stored["eyebrow"]).to eq("Join the club")
     expect(stored["title"]).to eq("Your details")
-    expect(stored["subtitle"]).to eq("Open a membership in a minute.")
-    expect(stored["highlights"].first).to include("icon" => "book", "title" => "Search the catalogue")
+    expect(stored["subtitle"]).to eq("Join in a minute, then book a venue.")
+    expect(stored["highlights"].first).to include("icon" => "calendar", "title" => "Book the club's venues")
     expect(stored["note"]).to eq("We never share your email.")
     expect(phone["placeholder"]).to eq("Mobile number")
-    expect(phone["help_text"]).to eq("We text your card here.")
+    expect(phone["help_text"]).to eq("Staff call this number about your bookings.")
   end
 
   it "starts a member's journey from their own approved bookings and edits that record" do
@@ -345,6 +345,59 @@ RSpec.describe AiAssistant::Subsystems::AssembleJourney do
         expect(tribute).to be_launched
         expect(tribute.visible_audiences).to eq(["public"])
         expect(Journeys::LaunchChecks.new(result.journey).errors).to eq([])
+      end
+    end
+  end
+
+  context "with a donor-account donation journey" do
+    let!(:domain) { create(:entity_domain, customer: customer, name: "Charity") }
+    let(:brief) { AiAssistant::Subsystems::Brief.new(donor_brief) }
+    let(:raw_flows) { donor_flows }
+    let(:entities) do
+      ctx = Operations::Context.new(customer: customer, actor: admin, channel: "assistant")
+      outcome = Operations::Activities::Execute.call(operation: "create_entity", context: ctx, input: donor_entities(domain: domain.name))
+      raise "create_entity refused: #{outcome.violations.map(&:as_json)}" unless outcome.status == "succeeded"
+
+      outcome.data["created"].to_h { |row| [row["name"], { "id" => row["id"] }] }
+    end
+
+    it "keeps the gift page public and member, locks the owner from the person step, and signs up only on the first step" do
+      result = assemble("give_donation")
+      details = page(result, "details")
+      gift = page(result, "gift")
+      owner = People::Ownership.owner_reference(Entity.find(entities.fetch("Donation").fetch("id")))
+
+      expect(details.visible_audiences).to eq(["public"])
+      expect(gift.visible_audiences).to eq(%w[member public])
+      expect(gift).to be_launched
+      expect(Pages::LaunchChecks.new(gift).audience_errors).to eq([])
+      expect(gift.page_inputs).to eq([{ "field" => owner.slug, "entity_id" => entities.fetch("Donor").fetch("id").to_s }])
+      expect(gift.input_fields.map { |field| field["property_slug"] }).not_to include(owner.slug)
+      expect(steps(result).fetch("gift").inputs).to eq(owner.slug => "details")
+      expect(details.flowchart).to eq(Flowcharts::SignUpPageFlowchart.for_customer(customer))
+      expect(gift.flowchart).to eq(Flowcharts::DefaultPageFlowchart.for_customer(customer))
+      expect(gift.flowchart).not_to eq(Flowcharts::SignUpPageFlowchart.for_customer(customer))
+      expect(steps(result).fetch("finish").target).to eq("kind" => "record", "step" => "gift")
+      expect(result.journey.visible_audiences).to eq(["public"])
+      expect(Journeys::LaunchChecks.new(result.journey).errors).to eq([])
+    end
+
+    context "when the sign-up journey has three steps" do
+      let(:raw_flows) do
+        donor_flows.deep_dup.tap do |raw|
+          raw["journeys"].find { |journey| journey["key"] == "give_donation" }["steps"] << {
+            "key" => "thanks", "kind" => "create", "object" => "Donation", "label" => "Another gift",
+            "fields" => ["Amount"]
+          }
+        end
+      end
+
+      it "keeps later pages public only" do
+        result = assemble("give_donation")
+
+        expect(page(result, "details").visible_audiences).to eq(["public"])
+        expect(page(result, "gift").visible_audiences).to eq(["public"])
+        expect(page(result, "thanks").visible_audiences).to eq(["public"])
       end
     end
   end

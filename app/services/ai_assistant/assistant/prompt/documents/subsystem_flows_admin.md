@@ -54,6 +54,8 @@ Journey conventions: design the journeys the way staff would describe their work
   record and changes only what changes (restock an item: Stock on hand).
 - Every page asks for something: each step lists at least one field, and never repeats an earlier
   field just to fill the page.
+- Journeys get work done. Never add one only to list or look up records (All bookings, Today's
+  orders): staff already see every record.
 - Names people recognise. A journey's name is what staff get done, a short verb phrase (Take an
   order, Ship an order, Restock a shop item), worded alike across journeys. A step's label says what
   staff do on that page (Order details, Choose items, Approve or decline), never only the object's

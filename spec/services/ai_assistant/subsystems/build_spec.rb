@@ -837,6 +837,19 @@ RSpec.describe AiAssistant::Subsystems::Build do
       expect(build.reload.results.dig("launch", "give_donation", "blockers"))
         .to eq([I18n.t("ai_assistant.subsystems.build.payments_unavailable")])
     end
+
+    it "blocks a paying sign-up journey on both sign-up-disabled and payments-unavailable" do
+      enable_module!("authentication", customer, name: "Authentication")
+        .set_extendable_model!(EntityDefinitions::Capabilities::PERSON_MODEL, true)
+      record = start(donor_brief)
+      record.update!(results: { "flows" => donor_flows, "needs" => [],
+                                "journeys" => { "give_donation" => { "id" => 1 } } })
+
+      expect(described_class.new(build: record.reload).send(:launch_blockers, "give_donation")).to eq([
+        I18n.t("operations.journeys.sign_up_disabled"),
+        I18n.t("ai_assistant.subsystems.build.payments_unavailable")
+      ])
+    end
   end
 
   it "asks and reports in Chinese without saying flowchart" do

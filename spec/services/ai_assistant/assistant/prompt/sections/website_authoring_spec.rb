@@ -25,6 +25,10 @@ RSpec.describe AiAssistant::Assistant::Prompt::Sections::WebsiteAuthoring do
       expect(content).not_to include("{max_pages}")
     end
 
+    it "lets buttons link to a launched public form path" do
+      expect(content).to include("Forms visitors can open", "Donate")
+    end
+
     it "asks website facts through one questions array rather than a numbered list" do
       expect(content).to include("ONE `questions` array")
       expect(content).to include("at most five")

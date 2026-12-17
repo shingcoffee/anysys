@@ -11,7 +11,9 @@ module FlowchartRuntime
   # the record of the page's entity it saved in its place. A flowchart that
   # sets ctx[:discard_record] (registration's anti-enumeration answer) keeps
   # what else it wrote, but hands no record over and removes the page's new
-  # record if it saved it; a record it found and reused is never removed.
+  # record if it saved it; ctx[:handover_record] (an EntityEntry of the same
+  # customer and entity) is returned instead when present. A record the
+  # flowchart found and reused is never removed.
   class PageRun
     include Loggable
 
@@ -63,7 +65,7 @@ module FlowchartRuntime
       return refusal(ctx) unless trace.success?
 
       outcome = ctx[:submission_outcome].to_h.deep_stringify_keys
-      entry = ctx[:discard_record] == true ? discard : page_record(ctx)
+      entry = ctx[:discard_record] == true ? discard_or_handover(ctx) : page_record(ctx)
       handed_off = @handoff ? @handoff.call(entry, outcome) == true : false
       Result.new(entry: entry, outcome: outcome, handed_off: handed_off, errors: [], field_errors: [])
     rescue *HANDOFF_ERRORS => e
@@ -85,6 +87,18 @@ module FlowchartRuntime
       record = @context.target.record
       record.destroy! if @context.target.create? && record.persisted?
       nil
+    end
+
+    def discard_or_handover(ctx)
+      handed = ctx[:handover_record] || ctx["handover_record"]
+      discard
+      handed if handover_record?(handed)
+    end
+
+    def handover_record?(entry)
+      record = @context.target.record
+      entry.is_a?(EntityEntry) && entry.persisted? && entry.entity_id == record.entity_id &&
+        entry.customer_id.to_s == record.customer_id.to_s
     end
 
     def refusal(ctx)

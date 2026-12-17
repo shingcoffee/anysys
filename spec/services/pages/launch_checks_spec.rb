@@ -273,6 +273,51 @@ RSpec.describe Pages::LaunchChecks do
       )
     end
 
+    it "allows a public page on an owned entity when the owner reference is a locked input" do
+      locked = { "inputs" => [{ "field" => "student", "entity_id" => student.id.to_s }] }
+      page = form(assignment, [input("title")], audiences: %w[admin member public], form_settings: locked)
+
+      expect(checks(page).audience_errors).to eq([])
+    end
+
+    it "still refuses a public owned page when the locked input is not the owner reference" do
+      locked = { "inputs" => [{ "field" => "title", "entity_id" => student.id.to_s }] }
+      page = form(assignment, [input("title")], audiences: %w[public], form_settings: locked)
+
+      expect(checks(page).audience_errors).to include(
+        message(:owned_entity_public_audience, entity: "Assignment")
+      )
+    end
+
+    it "does not treat the locked owner input itself as a private person reference" do
+      locked = { "inputs" => [{ "field" => "student", "entity_id" => student.id.to_s }] }
+      page = form(assignment, [
+        input("title"),
+        person_dropdown("student", student, label: "Student")
+      ], audiences: %w[public], form_settings: locked)
+
+      expect(checks(page).audience_errors).to eq([])
+    end
+
+    it "still refuses a private or nested entity on the public audience, even with a locked input" do
+      locked_person = { "inputs" => [{ "field" => "student", "entity_id" => student.id.to_s }] }
+      private_page = form(review, [person_dropdown("student", student, label: "Student")],
+                          audiences: %w[public], form_settings: locked_person)
+      cart = define("Cart", [person_ref("student", "Student", student)], display_label: "Cart")
+      item = define("Item", [
+        attribute("cart", "Cart", type: "EntityReference", entity_id: cart.id, html_type: "select")
+      ], display_label: "Item")
+      nested_page = form(item, [input("cart")], audiences: %w[public],
+                         form_settings: { "inputs" => [{ "field" => "cart", "entity_id" => cart.id.to_s }] })
+
+      expect(checks(private_page).audience_errors).to include(
+        message(:owned_entity_public_audience, entity: "Review")
+      )
+      expect(checks(nested_page).audience_errors).to include(
+        message(:owned_entity_public_audience, entity: "Item")
+      )
+    end
+
     it "allows a member page on an owned entity and a public page on an open entity" do
       expect(checks(form(assignment, [input("title")], audiences: %w[admin member])).audience_errors).to eq([])
       expect(checks(form(course, [input("title")], audiences: %w[admin member public])).audience_errors).to eq([])

@@ -53,7 +53,7 @@
       "x-enum-descriptions": {
         "admin": "The organisation's staff.",
         "member": "Signed-in people the domain serves, working on their own records. Member journeys need a person object and people who sign in (brief sign_in not none).",
-        "public": "Anonymous visitors. A public journey whose first step creates the person object signs them up: the brief must allow self sign-up, it never takes a payment or decides skips, and its continues_to names a member journey that has no start. Any other public journey serves visitors who never sign in, such as giving a donation or sending an enquiry: its steps create records and add rows, the visitor's name and contact details are fields of the record they submit, it never saves the person object or updates a record, it picks only records staff keep, and it may end by taking a payment. Public journeys never have start."
+        "public": "Anonymous visitors. A public journey whose first step creates the person object signs them up: the brief must allow self sign-up, later steps may only create records that belong to that person (never add rows), it never decides skips, the person step never takes a payment, a later last step may, and a journey that takes a payment can't continues_to. continues_to names a member journey that has no start. Any other public journey serves visitors who never sign in, such as a guest donation or sending an enquiry: its steps create records and add rows, the visitor's name and contact details are fields of the record they submit, it never saves the person object or updates a record, and it may end by taking a payment. Every public step picks only records staff keep, such as a catalog. Public journeys never have start."
       }
     },
     "flowObject": {
@@ -178,7 +178,7 @@
         "continues_to": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{1,39}$",
-          "description": "Public sign-up journeys only: key of the member journey the visitor continues on once their email is confirmed. Must name a member journey that has no start."
+          "description": "Public sign-up journeys only: key of the member journey the visitor continues on once their email is confirmed. Must name a member journey that has no start. A journey that takes a payment ends there, so it can't continue to another journey."
         },
         "finish_message": {
           "type": "string",
@@ -334,7 +334,7 @@
         "paid_status": {
           "type": "string",
           "maxLength": 60,
-          "description": "When this submit takes a payment: the state the record moves to once the payment succeeds. Only on objects that have a status; must be one of its states. This step must be the journey's last step, never an add step, and never in a public sign-up journey."
+          "description": "When this submit takes a payment: the state the record moves to once the payment succeeds. Only on objects that have a status; must be one of its states. This step must be the journey's last step, never an add step, and never the person step of a public sign-up journey."
         },
         "values": {
           "type": "array",
@@ -550,12 +550,12 @@
                 "Phone"
               ],
               "presentation": {
-                "subtitle": "Open a membership in a minute.",
+                "subtitle": "Join in a minute, then book a venue.",
                 "highlights": [
                   {
-                    "icon": "book",
-                    "title": "Search the catalogue",
-                    "body": "Find books across every branch."
+                    "icon": "calendar",
+                    "title": "Book the club's venues",
+                    "body": "Request a room for your date and guests."
                   }
                 ],
                 "note": "We never share your email.",
@@ -563,7 +563,7 @@
                   {
                     "field": "Phone",
                     "placeholder": "Mobile number",
-                    "help_text": "We text your card here."
+                    "help_text": "Staff call this number about your bookings."
                   }
                 ]
               }

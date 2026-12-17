@@ -187,6 +187,17 @@ module Pages
       slug.present? && @page.input_slugs.include?(slug)
     end
 
+    # Public pages may sit on an owned record type only when the owner
+    # reference is a locked input of that person entity (filled from a run).
+    def locked_owner_input?(entity)
+      owner = People::Ownership.owner_reference(entity)
+      return false unless owner
+
+      @page.page_inputs.any? do |input|
+        input["field"] == owner.slug && input["entity_id"].to_s == owner.person_entity_id.to_s
+      end
+    end
+
     def reference_fields
       @page.input_fields.select do |field|
         next if FormParams.identity_field?(field)
@@ -271,8 +282,11 @@ module Pages
     def public_kind_errors(audiences)
       return [] unless audiences.include?(EntityAttributeAudience::PUBLIC)
 
+      primary = @lookup.entity_for(@page)
       blocked_entities.filter_map do |entity|
-        next unless BLOCKED_PUBLIC_KINDS.include?(People::Ownership.kind(entity))
+        kind = People::Ownership.kind(entity)
+        next unless BLOCKED_PUBLIC_KINDS.include?(kind)
+        next if primary && entity.id == primary.id && kind == :owned && locked_owner_input?(entity)
 
         message(:owned_entity_public_audience, entity: entity_label(entity))
       end
@@ -296,7 +310,11 @@ module Pages
     end
 
     def private_reference_errors(audiences)
+      primary = @lookup.entity_for(@page)
+      owner_slug = primary && locked_owner_input?(primary) && People::Ownership.owner_reference(primary)&.slug
       reference_targets.flat_map do |field, target|
+        next [] if owner_slug && field["property_slug"].to_s == owner_slug
+
         kind = People::Ownership.kind(target)
         audiences.filter_map do |audience|
           next unless restricted_for_audience?(kind, audience)

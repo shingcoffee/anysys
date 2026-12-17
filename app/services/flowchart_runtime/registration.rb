@@ -21,6 +21,8 @@ module FlowchartRuntime
       ctx[:uniform_timing_started_at] = ::Authentication::UniformTiming.start
       existing = ::Authentication::User.find_by_normalized_email(identity["email"])
       if existing
+        return handover_existing!(ctx, existing, customer_id, identity) unless finishing_submission?(ctx)
+
         record_existing!(ctx, existing, customer_id)
         assign_outcome(ctx)
         ctx[:discard_record] = true
@@ -116,7 +118,7 @@ module FlowchartRuntime
         attributes: identity,
         passwordless: true
       )
-      return quota_exhausted(ctx, customer_id) if result.status == :quota_exceeded
+      return quota_exhausted(ctx, customer_id, identity) if result.status == :quota_exceeded
       return reject_invalid(ctx, result.errors.full_messages) if result.status != :created
 
       entry = persist_person(ctx, person, identity)
@@ -134,14 +136,99 @@ module FlowchartRuntime
     private_class_method :register_new!
 
     # Answers like a taken address so a full quota never tells a visitor which
-    # emails already have accounts.
-    def quota_exhausted(ctx, customer_id)
+    # emails already have accounts. A journey that still has steps after this
+    # page still needs a person record to lock into the next page.
+    def quota_exhausted(ctx, customer_id, identity)
       Rails.logger.warn("[register_member] member quota exhausted for customer #{customer_id}")
       assign_outcome(ctx)
       ctx[:discard_record] = true
+      ctx[:handover_record] = persist_unlinked(ctx, identity) unless finishing_submission?(ctx)
       { "status" => "existing" }
     end
     private_class_method :quota_exhausted
+
+    # A Hash with finishing == false is a journey step that is not the last;
+    # a plain sign-up page (no journey) and a finishing step keep today's
+    # discard-only answer for a taken address.
+    def finishing_submission?(ctx)
+      journey = ctx && (ctx[:journey] || ctx["journey"])
+      return true unless journey.is_a?(Hash)
+
+      finishing = journey["finishing"]
+      finishing = journey[:finishing] if finishing.nil?
+      finishing != false
+    end
+    private_class_method :finishing_submission?
+
+    def handover_existing!(ctx, user, customer_id, identity)
+      entry = if workspace_member?(user, customer_id)
+        person_record_for(ctx, user) || persist_linked_from_account(ctx, user)
+      else
+        persist_unlinked(ctx, identity)
+      end
+      record_existing!(ctx, user, customer_id)
+      assign_outcome(ctx)
+      ctx[:discard_record] = true
+      ctx[:handover_record] = entry if entry
+      { "status" => "existing" }
+    end
+    private_class_method :handover_existing!
+
+    def workspace_member?(user, customer_id)
+      user.present? && user.active? && user.member? && user.customer_id.to_s == customer_id.to_s
+    end
+    private_class_method :workspace_member?
+
+    def person_record_for(ctx, user)
+      entity = ctx && ctx[:bound_entity]
+      linked_id = ::People::Ownership.person_entry_id(user, entity&.id)
+      linked = linked_id && Entries.scope(ctx).find_by(id: linked_id)
+      return linked if linked
+
+      claim_entry = People::PendingClaim.find_by(user_id: user.id)&.entity_entry
+      return unless claim_entry
+      return if claim_entry.linked?
+      return unless claim_entry.entity_id == entity&.id
+      return unless claim_entry.customer_id.to_s == ctx[:customer_id].to_s
+
+      claim_entry
+    end
+    private_class_method :person_record_for
+
+    def persist_linked_from_account(ctx, user)
+      entry = Entries.scope(ctx).new(customer_id: ctx[:customer_id])
+      data = People::IDENTITY_KEYS.index_with { |key| user.public_send(key).to_s }
+      entry.data_json = data
+      entry.user_id = user.id
+      saved = EntityEntry.transaction(requires_new: true) { Entries.save(ctx, entry) }
+      return entry if saved
+
+      nil
+    rescue ActiveRecord::RecordNotUnique
+      linked_id = ::People::Ownership.person_entry_id(user, ctx[:bound_entity]&.id)
+      linked_id && Entries.scope(ctx).find_by(id: linked_id)
+    end
+    private_class_method :persist_linked_from_account
+
+    def persist_unlinked(ctx, identity)
+      existing = unlinked_by_email(ctx, identity["email"])
+      return existing if existing
+
+      persist_person(ctx, Entries.scope(ctx).new(customer_id: ctx[:customer_id]), identity)
+    end
+    private_class_method :persist_unlinked
+
+    def unlinked_by_email(ctx, email)
+      normalized = email.to_s.downcase.strip
+      return if normalized.blank?
+
+      slug = JsonPathValidator.safe_json_path!("email")
+      Entries.scope(ctx).where(user_id: nil).where(
+        "LOWER(CAST(json_extract(entity_entries.data, '$.#{slug}') AS TEXT)) = ?",
+        normalized
+      ).order(:id).first
+    end
+    private_class_method :unlinked_by_email
 
     def persist_person(ctx, person, identity)
       entry = person_entry(ctx, person)

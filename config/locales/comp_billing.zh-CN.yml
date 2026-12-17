@@ -518,15 +518,15 @@
     purchase_prompt:
       plan_fallback: "当前订阅"
       free_plan:
-        title: "您正在使用%{plan}套餐"
-        body: "升级到付费套餐，各项资源上限随之提升；切换后，现有页面、数据与设置即刻沿用。"
-        dismiss: "隐藏升级提醒"
+        title: "您的账户当前使用%{plan}套餐"
+        body: "升级至付费套餐即可提升资源上限，现有数据与设置将完整保留。"
+        dismiss: "关闭升级提示"
       unpaid_invoice:
         title_single: "发票 %{number} 待支付"
         title_single_overdue: "发票 %{number} 已逾期"
-        title_multiple: "您有 %{count} 张发票待支付"
-        title_multiple_overdue: "%{count} 张待支付发票已逾期"
+        title_multiple: "%{count} 张发票待支付"
+        title_multiple_overdue: "%{count} 张发票已逾期"
         body:
-          keep_access: "请于 %{deadline} 前支付 %{amount}，%{plan}将持续可用，资源上限、页面与数据均保持不变。"
-          activate: "完成 %{amount} 的支付，即可立即开通%{plan}，享受更高的资源上限。"
-          settle: "请支付 %{amount}，保持账户状态良好，避免工作区服务中断。"
+          keep_access: "请于 %{deadline} 前支付 %{amount}，以继续使用%{plan}；逾期未付，账户将转为免费套餐。"
+          activate: "支付 %{amount} 即可开通%{plan}，新套餐的资源上限将在付款确认后生效。"
+          settle: "您的账户尚有 %{amount} 未结清，请及时支付，以免服务中断。"

@@ -178,6 +178,27 @@ RSpec.describe Pages::AudienceGuard do
       expect(result.error).to eq(I18n.t("common.errors.dynamic.sign_in_required"))
     end
 
+    it "allows an owned primary when the owner slug is a bound locked input" do
+      result = guard(
+        entity: assignment, audience: "public", viewer: nil,
+        primary: { "title" => "Essay", "student" => "999" },
+        bindings: { "student" => own_student.id.to_s }
+      )
+
+      expect(result.error).to be_nil
+      expect(result.primary).to include("title" => "Essay")
+    end
+
+    it "still requires sign-in when the owned primary's owner is not bound" do
+      result = guard(
+        entity: assignment, audience: "public", viewer: nil,
+        primary: { "title" => "Essay", "student" => own_student.id.to_s }
+      )
+
+      expect(result).to be_rejected
+      expect(result.error).to eq(I18n.t("common.errors.dynamic.sign_in_required"))
+    end
+
     it "rejects a page bound to a private entity" do
       result = guard(entity: review, audience: "public", viewer: nil, primary: { "student" => own_student.id.to_s })
 
@@ -276,14 +297,15 @@ RSpec.describe Pages::AudienceGuard do
     end
   end
 
-  def guard(entity:, audience:, viewer:, primary:, sections: {})
+  def guard(entity:, audience:, viewer:, primary:, sections: {}, bindings: {})
     described_class.call(
       entity: entity,
       primary: primary,
       sections: sections,
       viewer: viewer,
       audience: audience,
-      customer_id: customer.id
+      customer_id: customer.id,
+      bindings: bindings
     )
   end
 

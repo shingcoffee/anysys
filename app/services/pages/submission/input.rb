@@ -16,7 +16,7 @@ module Pages
         primary, sections = form.permit_parts
         primary = primary.except(*bindings.to_h.keys.map(&:to_s))
         guarded = AudienceGuard.call(entity: entity, primary: primary, sections: sections, viewer: viewer,
-                                     audience: audience, customer_id: customer_id)
+                                     audience: audience, customer_id: customer_id, bindings: bindings)
         new(page: page, entity: entity, guarded: guarded, identity: form.permit_identity, bindings: bindings,
             starting: create ? form.starting_values : {})
       end

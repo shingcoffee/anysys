@@ -23,6 +23,8 @@ module People
         Customer.lock.find(claim.customer_id)
         current = PendingClaim.find_by(id: claim.id)
         if current&.expires_at&.<= Time.current
+          return if keep_owned_created_user?(current)
+
           created_user = current.created_user?
           customer_id = current.customer_id
           user_id = current.user_id
@@ -39,6 +41,20 @@ module People
           end
         end
       end
+    end
+
+    def keep_owned_created_user?(claim)
+      return false unless claim.created_user?
+
+      person_entries_for(claim).any? { |entry| People::Ownership.owns_records?(entry) }
+    end
+
+    def person_entries_for(claim)
+      EntityEntry.where(customer_id: claim.customer_id).where(
+        "id = :entry_id OR user_id = :user_id",
+        entry_id: claim.entity_entry_id,
+        user_id: claim.user_id
+      )
     end
 
     def destroy_unclaimed_entry(entry_id, customer_id)
