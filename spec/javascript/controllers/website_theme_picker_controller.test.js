@@ -1,22 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import Controller from "controllers/website_theme_picker_controller"
-import { mountController, click, controllerFor, tick } from "../support/stimulus.js"
-
-class FakeObserver {
-  constructor(cb) {
-    this.cb = cb
-    this.observed = []
-    this.disconnected = false
-  }
-
-  observe(el) {
-    this.observed.push(el)
-  }
-
-  disconnect() {
-    this.disconnected = true
-  }
-}
+import { mountController, controllerFor, tick } from "../support/stimulus.js"
 
 const tokens = {
   light: {
@@ -94,32 +78,21 @@ const fullHtml = (opts = {}) => {
       <p data-website-theme-picker-target="body" data-base-class="body-base"></p>
       <span data-website-theme-picker-target="button" data-base-class="button-base"></span>
     </div>`
-  const nav = opts.nav === false ? "" : `
-    <a href="#one" data-website-theme-picker-target="nav" data-action="click->website-theme-picker#highlight">one</a>
-    <a href="#two" data-website-theme-picker-target="nav" data-action="click->website-theme-picker#highlight">two</a>`
-  const sections = opts.sections === false ? "" : `
-    <section id="one" data-website-theme-picker-target="section"></section>
-    <section id="two" data-website-theme-picker-target="section"></section>`
   return `<div data-controller="website-theme-picker"
     data-action="change->website-theme-picker#apply"
-    data-website-theme-picker-tokens-value="${tokenJson}"
-    data-website-theme-picker-nav-active-class="nav-on"
-    data-website-theme-picker-nav-inactive-class="nav-off">
-    ${opts.presets ?? ""}${hashRadios}${preview}${nav}${sections}
+    data-website-theme-picker-tokens-value="${tokenJson}">
+    ${opts.presets ?? ""}${hashRadios}${preview}
   </div>`
 }
 
 describe("website-theme-picker controller", () => {
-  let application, element, OriginalObserver
+  let application, element
 
   beforeEach(() => {
-    OriginalObserver = global.IntersectionObserver
-    global.IntersectionObserver = FakeObserver
     window.history.replaceState(null, "", "/")
   })
 
   afterEach(() => {
-    global.IntersectionObserver = OriginalObserver
     window.history.replaceState(null, "", "/")
   })
 
@@ -128,8 +101,8 @@ describe("website-theme-picker controller", () => {
     return controllerFor(application, element, "website-theme-picker")
   }
 
-  it("applies the checked light azure tokens on connect and observes sections", async () => {
-    const ctrl = await mount(fullHtml())
+  it("applies the checked light azure tokens on connect", async () => {
+    await mount(fullHtml())
     const preview = element.querySelector("[data-website-theme-picker-target='preview']")
     expect(preview.className).toContain("preview-base")
     expect(preview.className).toContain("bg-white")
@@ -145,8 +118,6 @@ describe("website-theme-picker controller", () => {
     expect(element.querySelector("[data-website-theme-picker-target='kicker']").className).toContain("text-sky-700")
     expect(element.querySelector("[data-website-theme-picker-target='button']").className).toBe("button-base rounded-lg bg-sky-600")
     expect(element.querySelector("[data-website-theme-picker-target='headline']").className).toContain("font-site-heading")
-    expect(ctrl.observer.observed).toHaveLength(2)
-    expect(element.querySelector("a[href='#one']").getAttribute("aria-current")).toBe("location")
   })
 
   it("updates the preview when a token radio changes", async () => {
@@ -246,9 +217,8 @@ describe("website-theme-picker controller", () => {
   })
 
   it("applies without preview targets and with no token radios", async () => {
-    const ctrl = await mount(fullHtml({ preview: false, radios: "", sections: false }))
+    const ctrl = await mount(fullHtml({ preview: false, radios: "" }))
     expect(ctrl.selectedValue("appearance")).toBe("")
-    expect(ctrl.observer).toBeUndefined()
     ctrl.apply()
   })
 
@@ -258,89 +228,6 @@ describe("website-theme-picker controller", () => {
     }))
     expect(ctrl.selectedValue("appearance")).toBe("")
     expect(ctrl.selectedValue("accent")).toBe("")
-  })
-
-  it("skips IntersectionObserver when the constructor is missing", async () => {
-    global.IntersectionObserver = undefined
-    const ctrl = await mount(fullHtml())
-    expect(ctrl.observer).toBeUndefined()
-  })
-
-  it("disconnects the observer when present and no-ops when missing", async () => {
-    const ctrl = await mount(fullHtml())
-    expect(ctrl.observer.disconnected).toBe(false)
-    ctrl.disconnect()
-    expect(ctrl.observer).toBeNull()
-    ctrl.disconnect()
-  })
-
-  it("highlights the clicked nav link and ignores a missing href", async () => {
-    const ctrl = await mount(fullHtml())
-    const two = element.querySelector("a[href='#two']")
-    await click(two)
-    expect(two.getAttribute("aria-current")).toBe("location")
-    expect(two.classList.contains("nav-on")).toBe(true)
-    expect(element.querySelector("a[href='#one']").hasAttribute("aria-current")).toBe(false)
-    expect(element.querySelector("a[href='#one']").classList.contains("nav-off")).toBe(true)
-    ctrl.highlight({ currentTarget: document.createElement("a") })
-    expect(two.getAttribute("aria-current")).toBe("location")
-  })
-
-  it("scrolls an overflowing chip strip so the active link stays in view", async () => {
-    const ctrl = await mount(fullHtml())
-    const two = element.querySelector("a[href='#two']")
-    const strip = two.parentElement
-    const scrolls = []
-    strip.scrollBy = (options) => scrolls.push(options)
-
-    await click(two)
-    expect(scrolls).toEqual([])
-
-    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 600 })
-    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 300 })
-    Object.defineProperty(two, "offsetWidth", { configurable: true, value: 100 })
-    strip.getBoundingClientRect = () => ({ left: 20 })
-    two.getBoundingClientRect = () => ({ left: 420 })
-    await click(two)
-    expect(scrolls).toEqual([{ left: 300, behavior: "smooth" }])
-
-    ctrl.revealNav(document.createElement("a"))
-    expect(scrolls).toHaveLength(1)
-  })
-
-  it("syncs the active nav from the location hash on connect", async () => {
-    window.history.replaceState(null, "", "/#two")
-    await mount(fullHtml())
-    expect(element.querySelector("a[href='#two']").getAttribute("aria-current")).toBe("location")
-  })
-
-  it("setActiveNav no-ops without nav targets or href", async () => {
-    const ctrl = await mount(fullHtml({ nav: false }))
-    ctrl.setActiveNav("#one")
-    ctrl.setActiveNav("")
-  })
-
-  it("onIntersect highlights the last visible section and ignores empty or id-less entries", async () => {
-    const ctrl = await mount(fullHtml())
-    ctrl.onIntersect([])
-    ctrl.onIntersect([{ isIntersecting: false, target: { id: "one" } }])
-    ctrl.onIntersect([{ isIntersecting: true, target: { id: "" } }])
-    ctrl.onIntersect([{ isIntersecting: true, target: { id: "", getAttribute: () => null } }])
-    expect(element.querySelector("a[href='#one']").getAttribute("aria-current")).toBe("location")
-    ctrl.onIntersect([
-      { isIntersecting: true, target: { id: "one" } },
-      { isIntersecting: true, target: { id: "two" } }
-    ])
-    expect(element.querySelector("a[href='#two']").getAttribute("aria-current")).toBe("location")
-  })
-
-  it("onIntersect prefers aria-labelledby over the section id", async () => {
-    const ctrl = await mount(fullHtml())
-    ctrl.onIntersect([{
-      isIntersecting: true,
-      target: { id: "ignored", getAttribute: (name) => name === "aria-labelledby" ? "two" : null }
-    }])
-    expect(element.querySelector("a[href='#two']").getAttribute("aria-current")).toBe("location")
   })
 
   it("applyClass uses an empty base when data-base-class is missing", async () => {
@@ -401,12 +288,5 @@ describe("website-theme-picker controller", () => {
     expect(ctrl.presetTokens(el)).toEqual({})
     el.dataset.tokens = '{"accent":"rose"}'
     expect(ctrl.presetTokens(el)).toEqual({ accent: "rose" })
-  })
-
-  it("observer callback forwards entries to onIntersect", async () => {
-    const ctrl = await mount(fullHtml())
-    const spy = vi.spyOn(ctrl, "onIntersect")
-    ctrl.observer.cb([{ isIntersecting: true, target: { id: "one" } }])
-    expect(spy).toHaveBeenCalled()
   })
 })

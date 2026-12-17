@@ -7,13 +7,13 @@ module Websites
     # stays a website-theme-picker token so the live preview keeps working.
     class ThemeOptionComponent < ApplicationComponent
       CARD_CLASS = [
-        "flex h-full flex-col gap-2 rounded-lg border border-border-subtle bg-surface p-2 text-sm text-text-secondary",
+        "flex h-full flex-col gap-1.5 rounded-lg border border-border-subtle bg-surface p-1.5 text-xs text-text-secondary",
         "transition-colors hover:border-border peer-checked:border-accent peer-checked:text-text-primary",
         "peer-checked:ring-1 peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
       ].join(" ")
 
       SWATCH_CLASS = [
-        "flex size-9 items-center justify-center rounded-full text-white shadow-xs ring-1 ring-black/10 ring-offset-2 ring-offset-surface transition",
+        "flex size-8 items-center justify-center rounded-full text-white shadow-xs ring-1 ring-black/10 ring-offset-2 ring-offset-surface transition",
         "peer-checked:ring-2 peer-checked:ring-text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent"
       ].join(" ")
 
@@ -78,7 +78,7 @@ module Websites
       end
 
       def specimen_class
-        [Websites::Theme.new("type" => value).type_headline_class, "text-2xl leading-none text-text-primary"].join(" ")
+        [Websites::Theme.new("type" => value).type_headline_class, "text-xl leading-none text-text-primary"].join(" ")
       end
 
       # Scopes the pairing's heading family onto the specimen only.

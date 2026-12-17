@@ -20,12 +20,13 @@ RSpec.describe Websites::Admin::SkeletonReplaceComponent, type: :component do
     render_replace(skeletons: Websites::Skeletons.keys)
 
     expect(page).to have_css("[data-skeleton-replace='true']")
-    expect(page).to have_css("h2.section-header", text: I18n.t("website_settings.starter.heading"))
-    expect(page).to have_css("details:not([open]) > summary", text: I18n.t("website_settings.starter.browse"))
-    expect(page).to have_css("article[data-skeleton-key] h3[data-starter-name]", visible: :all, count: Websites::Skeletons.keys.size)
-    expect(page).to have_css("article[data-skeleton-key] [data-catalog-thumbnail]", visible: :all, count: Websites::Skeletons.keys.size)
+    expect(page).to have_css("h2", text: I18n.t("website_settings.starter.heading"))
+    expect(page).to have_css("h3", text: I18n.t("website_settings.starter.browse"))
+    expect(page).not_to have_css("details > summary")
+    expect(page).to have_css("article[data-skeleton-key] h3[data-starter-name]", count: Websites::Skeletons.keys.size)
+    expect(page).to have_css("article[data-skeleton-key] [data-catalog-thumbnail]", count: Websites::Skeletons.keys.size)
     expect(page).to have_css("[data-current-starter='presence'] [data-catalog-thumbnail]")
-    expect(page).to have_css("#website-replacement-consequences.bg-warning-subtle", visible: :all)
+    expect(page).to have_css("#website-replacement-consequences.bg-warning-subtle")
     expect(page).to have_text(I18n.t("website_settings.starter.description"))
     expect(page).to have_text(I18n.t("website.admin.settings.skeleton.current", name: "Presence"))
     expect(page).to have_text(:all, I18n.t("website.admin.settings.skeleton.current_badge"))
@@ -41,7 +42,7 @@ RSpec.describe Websites::Admin::SkeletonReplaceComponent, type: :component do
     expect(page).to have_css("form[action='#{replace_url}'][data-turbo-confirm]", visible: :all)
     expect(page).to have_css("form[data-turbo-confirm*='Presence']", visible: :all)
     expect(page).to have_button(I18n.t("website_settings.starter.replace"), visible: :all)
-    expect(page).to have_css("button.btn-danger", visible: :all)
+    expect(page).to have_css("button.btn-secondary.text-danger", visible: :all)
     expect(page).to have_text(:all, I18n.t("website.skeletons.categories.business"))
   end
 

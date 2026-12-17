@@ -2,38 +2,43 @@
 
 module Websites
   module Admin
-    # Settings / Website body. The sticky jump nav is a website-theme-picker
-    # scrollspy; theme tokens must stay radios so the form posts them.
+    # Settings / Website. Tab panels share one Save form except Template,
+    # whose replace POSTs must not nest. Theme tokens stay radios so the
+    # form posts them.
     class SettingsFormComponent < ApplicationComponent
       FORM_ID = "website-settings-form"
+      TABS = %w[general appearance footer template].freeze
       MAX_COLUMNS = 4
       MAX_LINKS = 8
-      WEBSITE_ICON_PATH = ::Admin::Maintenance::Platform::ModuleSettingsHelper::MODULE_ICON_PATHS.fetch("website")
 
       THEME_GROUPS = [
-        { token: "appearance", values: Websites::Theme::APPEARANCES, grid: "grid max-w-md grid-cols-2 gap-3" },
-        { token: "accent", values: Websites::Theme::ACCENTS, grid: "flex flex-wrap gap-x-2 gap-y-3" },
-        { token: "type", values: Websites::Theme::TYPES, grid: "grid grid-cols-2 gap-3 sm:grid-cols-3 @3xl/theme:grid-cols-4" },
-        { token: "density", values: Websites::Theme::DENSITIES, grid: "grid max-w-md grid-cols-2 gap-3" },
-        { token: "corners", values: Websites::Theme::CORNERS, grid: "grid max-w-lg grid-cols-3 gap-3" },
-        { token: "neutral", values: Websites::Theme::NEUTRALS, grid: "grid max-w-lg grid-cols-3 gap-3" }
+        { token: "appearance", values: Websites::Theme::APPEARANCES, grid: "grid max-w-xs grid-cols-2 gap-2" },
+        { token: "accent", values: Websites::Theme::ACCENTS, grid: "flex flex-wrap gap-x-1.5 gap-y-2" },
+        { token: "type", values: Websites::Theme::TYPES, grid: "grid grid-cols-2 gap-2 sm:grid-cols-3 @3xl/theme:grid-cols-4" },
+        { token: "density", values: Websites::Theme::DENSITIES, grid: "grid max-w-xs grid-cols-2 gap-2" },
+        { token: "corners", values: Websites::Theme::CORNERS, grid: "grid max-w-sm grid-cols-3 gap-2" },
+        { token: "neutral", values: Websites::Theme::NEUTRALS, grid: "grid max-w-sm grid-cols-3 gap-2" }
       ].freeze
-      PRESET_CARD_CLASS = [
-        "flex h-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-left shadow-xs transition",
-        "hover:border-border peer-checked:border-accent peer-checked:ring-2 peer-checked:ring-accent",
-        "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
-      ].join(" ")
 
-      NAV_ACTIVE_CLASS = "bg-accent-subtle font-medium text-accent-text"
-      NAV_INACTIVE_CLASS = "font-normal text-text-secondary hover:bg-surface-hover hover:text-text-primary"
-      NAV_LINK_CLASS = "flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-md px-3 py-2 text-sm leading-snug transition-colors focus-visible:outline-2 focus-visible:outline-accent xl:min-h-9 xl:whitespace-normal"
       SWITCH_CLASS = "relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent bg-border transition-colors duration-200 ease-in-out after:absolute after:left-0 after:top-0 after:size-5 after:rounded-full after:bg-surface after:shadow after:transition-transform after:duration-200 after:ease-in-out peer-checked:bg-success peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2"
 
-      def initialize(website:, customer_id: nil, form_url: nil, layouts: nil)
+      TAB_ACTIVE_CLASS = "border-accent text-text-primary"
+      TAB_INACTIVE_CLASS = "border-transparent text-text-secondary hover:border-border hover:text-text-primary"
+      TAB_CLASS = "-mb-px min-h-11 whitespace-nowrap border-b-2 px-1 py-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent"
+
+      TAB_LABEL_KEYS = {
+        "general" => "website_settings.tabs.general",
+        "appearance" => "website.admin.settings.theme.appearance",
+        "footer" => "website.admin.settings.footer.heading",
+        "template" => "website_settings.starter.heading"
+      }.freeze
+
+      def initialize(website:, customer_id: nil, form_url: nil, layouts: nil, active_tab: nil)
         @website = website
         @customer_id = customer_id
         @form_url = form_url
         @layouts = layouts
+        @requested_tab = active_tab
       end
 
       attr_reader :website
@@ -54,6 +59,26 @@ module Websites
 
       def resolved_customer_id
         @customer_id.presence || website.try(:customer_id)
+      end
+
+      def active_tab
+        error_tab.presence || (TABS.include?(@requested_tab.to_s) ? @requested_tab.to_s : "general")
+      end
+
+      def tab_selected?(key)
+        active_tab == key.to_s
+      end
+
+      def tab_label(key)
+        t(TAB_LABEL_KEYS.fetch(key))
+      end
+
+      def tab_class(key)
+        "#{TAB_CLASS} #{tab_selected?(key) ? TAB_ACTIVE_CLASS : TAB_INACTIVE_CLASS}"
+      end
+
+      def panel_class(key)
+        tab_selected?(key) ? "mt-6" : "mt-6 hidden"
       end
 
       def theme
@@ -104,10 +129,6 @@ module Websites
         return if resolved_customer_id.blank?
 
         helpers.page_shortcuts_mounted_path(PageShortcuts::PublicPath.website_home(customer_id: resolved_customer_id, host: helpers.request.host))
-      end
-
-      def status_tile_class
-        published? ? "bg-success-subtle text-success" : "bg-surface-hover text-text-tertiary"
       end
 
       def field_error(attribute)
@@ -182,24 +203,18 @@ module Websites
         appearances.merge("types" => types, "densities" => densities, "corners" => corners, "neutrals" => neutrals)
       end
 
-      def nav_link_class
-        "#{NAV_LINK_CLASS} #{NAV_INACTIVE_CLASS}"
-      end
-
-      def jump_items
-        items = [
-          { href: "#website-settings-publish-heading", label: t("website_settings.publishing.heading") },
-          { href: "#website-settings-identity-heading", label: t("website.admin.settings.identity.heading") },
-          { href: "#website-settings-theme-heading", label: t("website.admin.settings.theme.appearance") },
-          { href: "#website-settings-seo-heading", label: t("website_settings.search.heading") },
-          { href: "#website-settings-footer-heading", label: t("website.admin.settings.footer.heading") }
-        ]
-        items << { href: "#website-settings-layout-heading", label: t("website_settings.page_defaults") } if layouts.any?
-        items << { href: "#website-settings-skeleton-heading", label: t("website_settings.starter.heading") } if content?
-        items
-      end
-
       private
+
+      def error_tab
+        return unless website.respond_to?(:errors) && website.errors&.any?
+
+        names = website.errors.attribute_names.map(&:to_sym)
+        return "general" unless names.all? { |name| name == :theme || name == :footer }
+        return "appearance" if names.include?(:theme)
+        return "footer" if names.include?(:footer)
+
+        "general"
+      end
 
       def css_vars(vars)
         vars.map { |name, value| "#{name}: #{value};" }.join(" ")

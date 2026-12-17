@@ -9,6 +9,7 @@ module Admin
 
           def show
             @website = current_website
+            @active_tab = active_tab_param
           end
 
           def update
@@ -22,16 +23,21 @@ module Admin
             attrs = site_params
             result = call_website_activity("SaveSite", site: website, params: attrs)
             if website_activity_ok?(result)
-              redirect_to admin_settings_modules_website_path(current_customer_id),
+              redirect_to admin_settings_modules_website_path(current_customer_id, tab: active_tab_param),
                           notice: t("website.admin.flash.site_saved")
             else
               @website = result.respond_to?(:model) && result.model ? result.model : website
+              @active_tab = active_tab_param
               flash.now[:alert] = t("website.admin.flash.site_save_failed")
               render :show, status: :unprocessable_entity
             end
           end
 
           private
+
+          def active_tab_param
+            params[:tab].to_s.presence_in(Websites::Admin::SettingsFormComponent::TABS)
+          end
 
           def site_params
             src = params[:website] || params

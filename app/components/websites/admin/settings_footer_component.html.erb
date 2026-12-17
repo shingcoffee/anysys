@@ -1,0 +1,149 @@
+<div class="card divide-y divide-border-subtle">
+  <%= render Websites::Admin::SettingsSectionComponent.new(
+        id: "website-settings-footer",
+        heading: t("website.admin.settings.footer.heading"),
+        description: t("website.admin.settings.footer.description")
+      ) do %>
+    <div class="flex flex-col gap-2">
+      <label class="form-label mb-0" for="website_footer_blurb"><%= t("website_settings.footer.introduction") %></label>
+      <textarea id="website_footer_blurb"
+                name="website[footer][blurb]"
+                rows="3"
+                class="input-field min-h-20"><%= footer_hash["blurb"] %></textarea>
+    </div>
+  <% end %>
+
+  <%= render Websites::Admin::SettingsSectionComponent.new(
+        id: "website-settings-footer-columns",
+        heading: t("website.admin.settings.footer.columns"),
+        description: t("website_settings.footer.editing_hint")
+      ) do %>
+    <% if footer_columns.any? %>
+      <ol data-controller="countable-items-reorder" class="flex flex-col gap-3" data-footer-columns="true">
+        <% footer_columns.each_with_index do |column, idx| %>
+          <li data-countable-items-reorder-target="row"
+              class="min-w-0 overflow-hidden rounded-lg border border-border-subtle bg-surface">
+            <div class="flex items-end gap-1.5 border-b border-border-subtle px-2 py-2.5 sm:gap-2 sm:px-3">
+              <button type="button"
+                      data-countable-items-reorder-target="handle"
+                      aria-label="<%= t("website.admin.pages.edit.drag") %>"
+                      class="flex size-10 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-text-tertiary hover:bg-surface-hover hover:text-text-secondary active:cursor-grabbing">
+                <svg xmlns="http://www.w3.org/2000/svg" class="size-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="7" cy="5" r="1.5"/>
+                  <circle cx="13" cy="5" r="1.5"/>
+                  <circle cx="7" cy="10" r="1.5"/>
+                  <circle cx="13" cy="10" r="1.5"/>
+                  <circle cx="7" cy="15" r="1.5"/>
+                  <circle cx="13" cy="15" r="1.5"/>
+                </svg>
+              </button>
+              <span data-countable-items-reorder-target="positionLabel"
+                    class="mb-2.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-surface text-2xs font-semibold tabular-nums text-text-secondary ring-1 ring-border-subtle"
+                    aria-hidden="true"><%= idx + 1 %></span>
+              <input type="hidden"
+                     name="website[footer][columns][<%= idx %>][position]"
+                     value="<%= idx %>"
+                     data-countable-items-reorder-target="positionInput">
+              <div class="min-w-0 flex-1">
+                <label class="mb-1 block text-xs font-medium text-text-tertiary" for="website_footer_column_<%= idx %>_heading"><%= t("website.admin.settings.footer.column_heading") %></label>
+                <input type="text"
+                       id="website_footer_column_<%= idx %>_heading"
+                       name="website[footer][columns][<%= idx %>][heading]"
+                       value="<%= column["heading"] %>"
+                       class="input-field h-10 font-medium">
+              </div>
+              <div class="flex shrink-0">
+                <button type="button"
+                        data-countable-items-reorder-target="upButton"
+                        data-action="click->countable-items-reorder#moveUp"
+                        aria-label="<%= t("website.admin.pages.index.move_up") %>"
+                        class="flex size-10 items-center justify-center rounded-md text-text-secondary hover:bg-surface-active hover:text-text-primary disabled:opacity-30">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clip-rule="evenodd"/>
+                  </svg>
+                </button>
+                <button type="button"
+                        data-countable-items-reorder-target="downButton"
+                        data-action="click->countable-items-reorder#moveDown"
+                        aria-label="<%= t("website.admin.pages.index.move_down") %>"
+                        class="flex size-10 items-center justify-center rounded-md text-text-secondary hover:bg-surface-active hover:text-text-primary disabled:opacity-30">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="size-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-3 px-3 py-3 sm:px-4">
+              <div class="hidden grid-cols-2 gap-3 text-xs font-medium text-text-tertiary sm:grid" aria-hidden="true">
+                <span><%= t("website.admin.settings.footer.link_label") %></span>
+                <span><%= t("website.admin.settings.footer.link_url") %></span>
+              </div>
+              <% links_for(column).each_with_index do |link, link_idx| %>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3" data-footer-link="true">
+                  <div class="flex min-w-0 flex-col gap-1">
+                    <label class="text-xs font-medium text-text-tertiary sm:sr-only" for="website_footer_column_<%= idx %>_link_<%= link_idx %>_label"><%= t("website.admin.settings.footer.link_label") %></label>
+                    <input type="text"
+                           id="website_footer_column_<%= idx %>_link_<%= link_idx %>_label"
+                           name="website[footer][columns][<%= idx %>][links][<%= link_idx %>][label]"
+                           value="<%= link["label"] %>"
+                           class="input-field h-10"
+                           placeholder="<%= t("website.admin.settings.footer.add_link") %>">
+                  </div>
+                  <div class="flex min-w-0 flex-col gap-1">
+                    <label class="text-xs font-medium text-text-tertiary sm:sr-only" for="website_footer_column_<%= idx %>_link_<%= link_idx %>_url"><%= t("website.admin.settings.footer.link_url") %></label>
+                    <input type="text"
+                           id="website_footer_column_<%= idx %>_link_<%= link_idx %>_url"
+                           name="website[footer][columns][<%= idx %>][links][<%= link_idx %>][url]"
+                           value="<%= link["url"] %>"
+                           class="input-field h-10 font-mono text-sm"
+                           placeholder="<%= t("website.admin.pages.form.href_placeholder") %>">
+                  </div>
+                </div>
+              <% end %>
+            </div>
+          </li>
+        <% end %>
+      </ol>
+    <% end %>
+
+    <% if add_column_slot? %>
+      <% new_idx = footer_columns.size %>
+      <div class="<%= footer_columns.any? ? "mt-3 " : "" %>rounded-lg border border-dashed border-border-subtle p-4" data-footer-add-column="true">
+        <p class="flex items-center gap-2 text-sm font-medium text-text-primary">
+          <svg class="size-4 text-text-tertiary" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>
+          <%= t("website.admin.settings.footer.add_column") %>
+        </p>
+        <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div class="flex min-w-0 flex-col gap-1">
+            <label class="text-xs font-medium text-text-tertiary" for="website_footer_column_new_heading"><%= t("website.admin.settings.footer.column_heading") %></label>
+            <input type="text"
+                   id="website_footer_column_new_heading"
+                   name="website[footer][columns][<%= new_idx %>][heading]"
+                   class="input-field h-10"
+                   placeholder="<%= t("website.admin.settings.footer.add_column") %>">
+          </div>
+          <div class="flex min-w-0 flex-col gap-1">
+            <label class="text-xs font-medium text-text-tertiary" for="website_footer_column_new_link_label"><%= t("website.admin.settings.footer.link_label") %></label>
+            <input type="text"
+                   id="website_footer_column_new_link_label"
+                   name="website[footer][columns][<%= new_idx %>][links][0][label]"
+                   class="input-field h-10"
+                   placeholder="<%= t("website.admin.settings.footer.add_link") %>">
+          </div>
+          <div class="flex min-w-0 flex-col gap-1">
+            <label class="text-xs font-medium text-text-tertiary" for="website_footer_column_new_link_url"><%= t("website.admin.settings.footer.link_url") %></label>
+            <input type="text"
+                   id="website_footer_column_new_link_url"
+                   name="website[footer][columns][<%= new_idx %>][links][0][url]"
+                   class="input-field h-10 font-mono text-sm"
+                   placeholder="<%= t("website.admin.pages.form.href_placeholder") %>">
+          </div>
+        </div>
+      </div>
+    <% end %>
+    <% if field_error(:footer).present? %>
+      <p class="<%= (footer_columns.any? || add_column_slot?) ? "mt-3 " : "" %>text-sm text-danger"><%= field_error(:footer) %></p>
+    <% end %>
+  <% end %>
+</div>

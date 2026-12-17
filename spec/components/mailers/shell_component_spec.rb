@@ -34,8 +34,17 @@ RSpec.describe Mailers::ShellComponent, type: :component do
 
     expect(page).to have_css('a[href="https://anysys.test/go?token=abc"]', count: 2)
     expect(page).to have_link("Continue")
-    expect(page.native.to_html).to include("#92400e")
-    expect(page.native.to_html).to include("#f7f2ea")
+    expect(page.native.to_html).to include("#7c3aed")
+    expect(page.native.to_html).to include("#f4f6f8")
+  end
+
+  it "uses the app's violet palette instead of the retired warm one" do
+    render_shell(highlight: "CNY 99.00", facts: [{ label: "Plan", value: "Pro" }])
+
+    html = page.native.to_html
+    %w[#92400e #b45309 #f7f2ea #fffdf8 #faf3e3 Georgia].each do |retired|
+      expect(html).not_to include(retired)
+    end
   end
 
   it "keeps the headline separate from the greeting" do
@@ -45,14 +54,11 @@ RSpec.describe Mailers::ShellComponent, type: :component do
     expect(page).to have_text("Hi reader@example.com,")
   end
 
-  it "derives a letterhead monogram from the brand" do
+  it "leads the letterhead with the app icon from the canonical origin beside the brand" do
     render_shell(brand: "Anysys")
 
-    expect(page).to have_text("A")
-    expect(described_class.new(**{
-      preheader: "p", brand: " anysys", heading: "h", title: "t",
-      body: "b", footer: "f"
-    }).monogram).to eq("A")
+    expect(page).to have_css('img[src="http://example.com/icon.png"][alt=""][width="36"]')
+    expect(page).to have_text("Anysys")
   end
 
   it "omits the button and fallback when there is no action URL" do
@@ -83,7 +89,7 @@ RSpec.describe Mailers::ShellComponent, type: :component do
     expect(page).to have_text("Pro Plan")
     expect(page).to have_text(I18n.t("mailers.shell.blank_value"))
     expect(page.native.to_html).to include("'Segoe UI'")
-    expect(page.native.to_html).to include("Georgia")
+    expect(page.native.to_html).to include("Inter,")
     expect(page.native.to_html).not_to include("&#39;Segoe UI&#39;")
   end
 

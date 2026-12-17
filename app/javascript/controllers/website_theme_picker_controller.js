@@ -1,27 +1,17 @@
 import { Controller } from "@hotwired/stimulus"
 
-// Live theme preview + in-page section nav. Token class maps and nav
-// class lists are supplied by the server via Stimulus values/classes.
-// Preset radios carry their token set in data-tokens; picking one checks
-// the matching token radios, and drifting from it reveals "customized".
+// Live theme preview. Token class maps are supplied by the server via
+// Stimulus values. Preset radios carry their token set in data-tokens;
+// picking one checks the matching token radios, and drifting from it
+// reveals "customized".
 export default class extends Controller {
   static targets = [
-    "token", "preview", "stage", "kicker", "headline", "body", "button", "nav", "section", "preset", "customized"
+    "token", "preview", "stage", "kicker", "headline", "body", "button", "preset", "customized"
   ]
   static values = { tokens: { type: Object, default: {} } }
-  static classes = ["navActive", "navInactive"]
 
   connect() {
-    this.observe()
     this.apply()
-    this.syncNavFromHash()
-  }
-
-  disconnect() {
-    if (this.observer) {
-      this.observer.disconnect()
-      this.observer = null
-    }
   }
 
   apply() {
@@ -76,65 +66,10 @@ export default class extends Controller {
     }
   }
 
-  highlight(event) {
-    this.setActiveNav(event.currentTarget.getAttribute("href"))
-  }
-
-  onIntersect(entries) {
-    const visible = entries.filter((entry) => entry.isIntersecting).pop()
-    if (!visible) return
-    const labelled = visible.target.getAttribute?.("aria-labelledby")
-    const id = labelled || visible.target.id
-    if (!id) return
-    this.setActiveNav(`#${id}`)
-  }
-
   selectedValue(token) {
     if (!this.hasTokenTarget) return ""
     const input = this.tokenTargets.find((el) => el.dataset.token === token && el.checked)
     return input ? input.value : ""
-  }
-
-  observe() {
-    if (typeof IntersectionObserver !== "function") return
-    if (!this.hasSectionTarget) return
-    this.observer = new IntersectionObserver((entries) => this.onIntersect(entries), {
-      rootMargin: "-20% 0px -60% 0px",
-      threshold: 0
-    })
-    this.sectionTargets.forEach((section) => this.observer.observe(section))
-  }
-
-  syncNavFromHash() {
-    if (window.location.hash) {
-      this.setActiveNav(window.location.hash)
-      return
-    }
-    if (this.hasNavTarget) this.setActiveNav(this.navTargets[0].getAttribute("href"))
-  }
-
-  setActiveNav(href) {
-    if (!this.hasNavTarget || !href) return
-    this.navTargets.forEach((link) => {
-      const active = link.getAttribute("href") === href
-      this.navActiveClasses.forEach((cls) => link.classList.toggle(cls, active))
-      this.navInactiveClasses.forEach((cls) => link.classList.toggle(cls, !active))
-      if (active) {
-        link.setAttribute("aria-current", "location")
-        this.revealNav(link)
-      } else {
-        link.removeAttribute("aria-current")
-      }
-    })
-  }
-
-  // Below xl the nav is a horizontal chip strip; keep the active chip in view
-  // without moving the page vertically.
-  revealNav(link) {
-    const strip = link.parentElement
-    if (!strip || strip.scrollWidth <= strip.clientWidth) return
-    const offset = link.getBoundingClientRect().left - strip.getBoundingClientRect().left
-    strip.scrollBy({ left: offset - (strip.clientWidth - link.offsetWidth) / 2, behavior: "smooth" })
   }
 
   stylePreview(looks, typePack, densityPack, styles) {

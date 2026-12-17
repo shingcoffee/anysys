@@ -1,0 +1,79 @@
+<div class="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
+  <div class="card @container/theme divide-y divide-border-subtle">
+    <%= render Websites::Admin::SettingsSectionComponent.new(
+          id: "website-settings-theme",
+          heading: t("website.admin.settings.theme.presets"),
+          description: t("website.admin.settings.theme.presets_hint"),
+          stacked: true
+        ) do %>
+      <link rel="stylesheet" href="<%= font_library_url %>">
+      <fieldset data-theme-presets>
+        <legend class="sr-only"><%= t("website.admin.settings.theme.presets") %></legend>
+        <div class="grid grid-cols-3 gap-2 @xl/theme:grid-cols-4 @3xl/theme:grid-cols-6">
+          <% presets.each do |preset| %>
+            <% look = preset[:theme] %>
+            <label class="relative block min-w-0 cursor-pointer" for="website_theme_preset_<%= preset[:key] %>" title="<%= preset[:description] %>">
+              <input type="radio"
+                     class="peer sr-only"
+                     name="website[theme][preset]"
+                     id="website_theme_preset_<%= preset[:key] %>"
+                     value="<%= preset[:key] %>"
+                     <%= "checked" if preset_checked?(preset[:key]) %>
+                     data-website-theme-picker-target="preset"
+                     data-tokens="<%= ERB::Util.html_escape(preset[:tokens].to_json) %>"
+                     data-action="change->website-theme-picker#applyPreset">
+              <span class="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-surface p-1.5 transition hover:border-border peer-checked:border-accent peer-checked:ring-1 peer-checked:ring-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
+                <span class="relative">
+                  <span class="flex h-12 items-center justify-between rounded-md px-2.5 ring-1 ring-black/5 <%= look.dark? ? "bg-neutral-950 text-white" : "bg-white text-neutral-950" %> <%= look.type_body_class %>"
+                        style="<%= look.root_style %>"
+                        aria-hidden="true">
+                    <span class="text-lg leading-none <%= look.type_headline_class %>"><%= t("website.admin.settings.theme.specimen") %></span>
+                    <span class="size-3 rounded-full <%= look.filled_button_class %>"></span>
+                  </span>
+                  <span class="<%= "hidden " unless customized?(preset[:key]) %>absolute right-1 top-1 rounded-full bg-accent-subtle px-1.5 py-0.5 text-2xs font-medium text-accent-text"
+                        data-website-theme-picker-target="customized"
+                        data-preset="<%= preset[:key] %>"><%= t("website.admin.settings.theme.customized") %></span>
+                </span>
+                <span class="truncate px-1 pb-0.5 text-xs font-medium text-text-primary"><%= preset[:name] %></span>
+              </span>
+            </label>
+          <% end %>
+        </div>
+      </fieldset>
+    <% end %>
+
+    <details data-theme-customize class="group/customize"<%= " open" if theme.customized? || field_error(:theme).present? %>>
+      <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
+        <span class="text-sm font-semibold text-text-primary"><%= t("website.admin.settings.theme.fine_tune") %></span>
+        <svg class="size-4 shrink-0 text-text-tertiary transition-transform group-open/customize:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+      <div class="flex flex-col gap-5 px-4 pb-6 sm:px-6">
+        <% Websites::Admin::SettingsFormComponent::THEME_GROUPS.each do |group| %>
+          <fieldset class="min-w-0" <%= "aria-describedby=website-theme-error" if field_error(:theme).present? %>>
+            <legend class="mb-2 text-xs font-medium text-text-secondary"><%= t("website_settings.appearance.#{group[:token]}") %></legend>
+            <div class="<%= group[:grid] %>">
+              <% group[:values].each do |value| %>
+                <%= render Websites::Admin::ThemeOptionComponent.new(
+                      token: group[:token],
+                      value: value,
+                      checked: theme.public_send(group[:token]) == value
+                    ) %>
+              <% end %>
+            </div>
+          </fieldset>
+        <% end %>
+        <% if field_error(:theme).present? %>
+          <p id="website-theme-error" class="text-sm text-danger"><%= field_error(:theme) %></p>
+        <% end %>
+      </div>
+    </details>
+  </div>
+
+  <div class="order-first min-w-0 lg:sticky lg:top-6 lg:order-last">
+    <p class="form-label"><%= t("website.admin.settings.theme.preview.kicker") %></p>
+    <%= render Websites::ThemePreviewSwatchComponent.new(theme: theme, site_name: website.try(:name)) %>
+    <p class="mt-3 text-xs text-text-tertiary"><%= t("website.admin.settings.theme.footer") %></p>
+  </div>
+</div>

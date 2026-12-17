@@ -12,6 +12,9 @@ module Websites
         site.assign_attributes(attrs)
         contract = Websites::Contracts::Site.new(site)
         unless contract.validate(attrs.deep_stringify_keys)
+          contract.errors.messages.each do |attribute, messages|
+            messages.each { |message| site.errors.add(attribute, message) }
+          end
           return Result.new(success?: false, model: site, errors: contract.errors.full_messages)
         end
 

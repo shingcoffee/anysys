@@ -73,4 +73,18 @@ RSpec.describe Websites::Activities::SaveSite do
     expect(result.success?).to be(false)
     expect(result.errors.join).to include(I18n.t("website.errors.javascript_href"))
   end
+
+  it "copies contract errors onto the site under their attribute" do
+    result = described_class.call(
+      site: site,
+      params: {
+        name: "",
+        footer: { columns: [ { heading: "X", links: [ { label: "bad", url: "javascript:alert(1)" } ] } ] }
+      }
+    )
+
+    expect(result.success?).to be(false)
+    expect(result.model.errors[:footer]).to include(I18n.t("website.errors.javascript_href"))
+    expect(result.model.errors[:name]).to be_present
+  end
 end

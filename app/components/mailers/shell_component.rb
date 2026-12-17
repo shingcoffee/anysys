@@ -5,14 +5,36 @@ module Mailers
   # billing). Table layout and inline styles are not a Tailwind violation:
   # mail clients strip <style> blocks and never load the app CSS bundle.
   #
-  # Warm editorial direction: cream canvas, ivory card, Georgia serif
-  # headline, bronze accents. Billing notices add a receipt block and a
-  # fact table inside the same chrome.
+  # Same brand chrome as the app: neutral canvas, white card, sans type and
+  # the violet Sapphire accent, led by the app icon. Billing notices add a
+  # receipt block and a fact table inside the same chrome.
   class ShellComponent < ApplicationComponent
     Fact = Struct.new(:label, :value, :emphasize, keyword_init: true)
 
-    SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-    SERIF = "Georgia,'Times New Roman',Times,serif"
+    SANS = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif"
+
+    # Hex copies of the app/assets/tailwind/application.css @theme tokens
+    # (mail clients cannot resolve CSS variables). Keep them in step.
+    PALETTE = {
+      canvas: "#f4f6f8",          # --color-canvas
+      surface: "#ffffff",         # --color-surface
+      border: "#e8ebf0",          # --color-border-subtle
+      rule: "#f1f3f6",
+      divider: "#dde1e7",         # --color-border
+      text: "#111827",            # --color-text-primary
+      text_secondary: "#4b5563",  # --color-text-secondary
+      text_tertiary: "#6b7280",   # --color-text-tertiary
+      text_muted: "#9ca3af",      # --color-text-muted
+      accent: "#7c3aed",          # --color-member-accent
+      accent_text: "#6d28d9",     # --color-member-accent-text
+      accent_ink: "#4c1d95",      # --color-member-accent-ink
+      accent_soft: "#ede9fe",     # --color-member-accent-soft
+      accent_subtle: "#f5f3ff",   # --color-member-accent-subtle
+      accent_light: "#a78bfa",
+      icon_tile: "#2a1260"
+    }.freeze
+
+    LOGO_PATH = "/icon.png"
 
     # @param preheader [String] hidden inbox-preview text
     # @param brand [String] wordmark
@@ -84,14 +106,17 @@ module Mailers
       SANS.html_safe
     end
 
-    def serif
-      SERIF.html_safe
+    def color(name)
+      PALETTE.fetch(name)
     end
 
-    # Single-letter mark for the letterhead, derived from the localized brand
-    # string so it never needs its own translation key.
-    def monogram
-      brand.to_s.strip.first.to_s.upcase
+    # Absolute because mail has no request; built from the canonical origin
+    # so links and the letterhead share one host.
+    def logo_url
+      ActionDispatch::Http::URL.full_url_for(
+        path: LOGO_PATH,
+        **Rails.application.default_url_options.slice(:host, :protocol, :port)
+      )
     end
 
     private

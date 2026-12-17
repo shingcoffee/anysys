@@ -2,26 +2,32 @@
 
 module Websites
   module Admin
-    # Registers as a website-theme-picker scrollspy section; the jump nav
-    # links to heading_id, so ids must stay stable.
+    # One settings row. Inline (default) is a two-column list; stacked puts
+    # the heading above the content. Not a card — the parent supplies chrome.
     class SettingsSectionComponent < ApplicationComponent
       renders_one :aside
 
-      def initialize(id:, heading:, description: nil, data: {})
+      def initialize(id:, heading:, description: nil, stacked: false, data: {}, description_id: nil)
         @id = id
         @heading = heading
         @description = description
+        @stacked = stacked
         @data = data
+        @description_id = description_id
       end
 
-      attr_reader :id, :heading, :description
+      attr_reader :id, :heading, :description, :description_id
 
       def heading_id
         "#{id}-heading"
       end
 
+      def stacked?
+        @stacked
+      end
+
       def section_data
-        { website_theme_picker_target: "section" }.merge(@data)
+        @data
       end
     end
   end

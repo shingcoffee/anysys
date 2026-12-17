@@ -15,28 +15,28 @@
     <span class="<%= Websites::Admin::ThemeOptionComponent::CARD_CLASS %>">
       <% case token %>
       <% when "appearance" %>
-        <span class="flex h-16 flex-col rounded-md p-2.5 ring-1 <%= dark? ? "bg-neutral-950 ring-white/10" : "bg-white ring-black/10" %>" aria-hidden="true">
+        <span class="flex h-12 flex-col rounded-md p-2.5 ring-1 <%= dark? ? "bg-neutral-950 ring-white/10" : "bg-white ring-black/10" %>" aria-hidden="true">
           <span class="block h-1.5 w-10 rounded-full <%= dark? ? "bg-white/90" : "bg-neutral-900/85" %>"></span>
           <span class="mt-1.5 block h-1 w-16 max-w-full rounded-full <%= dark? ? "bg-white/30" : "bg-neutral-300" %>"></span>
           <span class="mt-1 block h-1 w-12 max-w-full rounded-full <%= dark? ? "bg-white/30" : "bg-neutral-300" %>"></span>
           <span class="mt-auto block h-2.5 w-8 rounded-full bg-accent"></span>
         </span>
       <% when "type" %>
-        <span class="flex h-16 items-center justify-center rounded-md bg-canvas-elevated ring-1 ring-border-subtle" aria-hidden="true">
+        <span class="flex h-12 items-center justify-center rounded-md bg-canvas-elevated ring-1 ring-border-subtle" aria-hidden="true">
           <span class="<%= specimen_class %>" style="<%= specimen_style %>"><%= t("website.admin.settings.theme.specimen") %></span>
         </span>
       <% when "corners" %>
-        <span class="flex h-16 items-center justify-center rounded-md bg-canvas-elevated ring-1 ring-border-subtle" aria-hidden="true">
-          <span class="block h-9 w-14 border-2 border-text-secondary bg-surface <%= corner_class %>"></span>
+        <span class="flex h-12 items-center justify-center rounded-md bg-canvas-elevated ring-1 ring-border-subtle" aria-hidden="true">
+          <span class="block h-7 w-12 border-2 border-text-secondary bg-surface <%= corner_class %>"></span>
         </span>
       <% when "neutral" %>
-        <span class="flex h-16 items-center justify-center gap-1.5 rounded-md bg-canvas-elevated ring-1 ring-border-subtle" aria-hidden="true">
+        <span class="flex h-12 items-center justify-center gap-1.5 rounded-md bg-canvas-elevated ring-1 ring-border-subtle" aria-hidden="true">
           <% neutral_swatches.each do |swatch| %>
-            <span class="block size-7 rounded-full ring-1 ring-black/10 <%= swatch %>"></span>
+            <span class="block size-6 rounded-full ring-1 ring-black/10 <%= swatch %>"></span>
           <% end %>
         </span>
       <% else %>
-        <span class="flex h-16 flex-col overflow-hidden rounded-md bg-canvas-elevated ring-1 ring-border-subtle <%= density_class %>" aria-hidden="true">
+        <span class="flex h-12 flex-col overflow-hidden rounded-md bg-canvas-elevated ring-1 ring-border-subtle <%= density_class %>" aria-hidden="true">
           <% density_bars.times do %>
             <span class="block h-2 w-full shrink-0 rounded-sm bg-border"></span>
           <% end %>

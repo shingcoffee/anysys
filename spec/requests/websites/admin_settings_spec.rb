@@ -41,11 +41,18 @@ RSpec.describe "Websites::Admin::Settings", type: :request do
       get "/#{customer.id}/admin/settings/modules/website"
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("data-controller=\"website-theme-picker\"")
+      expect(response.body).to include("data-controller=\"tabs website-theme-picker\"")
       expect(response.body).to include("data-theme-preview-swatch")
       expect(response.body).to include("data-skeleton-replace")
       expect(response.body).to include(I18n.t("website.admin.settings.theme.preview.headline"))
       expect(response.body).to include(I18n.t("website_settings.starter.heading"))
+    end
+
+    it "renders a whitelisted tab query param" do
+      get "/#{customer.id}/admin/settings/modules/website", params: { tab: "footer" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('data-tabs-active-value="footer"')
     end
   end
 
@@ -60,6 +67,29 @@ RSpec.describe "Websites::Admin::Settings", type: :request do
       expect(response).to redirect_to(admin_settings_modules_website_path(customer.id))
       expect(flash[:notice]).to eq(I18n.t("website.admin.flash.site_saved"))
       expect(site.reload.published).to be(true)
+    end
+
+    it "returns to the open tab after a successful save" do
+      patch site_path, params: { website: { name: "Studio" }, tab: "appearance" }
+
+      expect(response).to redirect_to(admin_settings_modules_website_path(customer.id, tab: "appearance"))
+      expect(flash[:notice]).to eq(I18n.t("website.admin.flash.site_saved"))
+    end
+
+    it "drops a non-whitelisted tab on redirect" do
+      patch site_path, params: { website: { name: "Studio" }, tab: "<script>" }
+
+      expect(response).to redirect_to(admin_settings_modules_website_path(customer.id))
+      expect(flash[:notice]).to eq(I18n.t("website.admin.flash.site_saved"))
+    end
+
+    it "reopens the tab holding the validation error with the message inline" do
+      footer = { columns: { "0" => { heading: "Visit", links: { "0" => { label: "Bad", url: "javascript:alert(1)" } } } } }
+      patch site_path, params: { website: { name: "Studio", footer: footer }, tab: "general" }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('data-tabs-active-value="footer"')
+      expect(response.body).to include(ERB::Util.html_escape(I18n.t("website.errors.javascript_href")))
     end
 
     it "does not publish another tenant's site" do

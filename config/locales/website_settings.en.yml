@@ -1,6 +1,9 @@
 en:
   website_settings:
     description: "Manage your site's identity, appearance, and publishing."
+    tabs:
+      general: "General"
+      label: "Website settings sections"
     page_defaults: "Page defaults"
     appearance:
       appearance: "Color mode"

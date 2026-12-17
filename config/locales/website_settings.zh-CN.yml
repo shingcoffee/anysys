@@ -1,6 +1,9 @@
 zh-CN:
   website_settings:
     description: "管理网站信息、外观和发布状态。"
+    tabs:
+      general: "常规"
+      label: "网站设置分区"
     page_defaults: "页面默认设置"
     appearance:
       appearance: "明暗模式"

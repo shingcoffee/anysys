@@ -1,0 +1,116 @@
+<div class="card divide-y divide-border-subtle">
+  <%= render Websites::Admin::SettingsSectionComponent.new(
+        id: "website-settings-publish",
+        heading: t("website_settings.publishing.heading"),
+        description: t("website_settings.publishing.hint"),
+        description_id: "website_published_hint"
+      ) do %>
+    <div class="flex items-center justify-between gap-4 rounded-lg border border-border-subtle p-4"
+         data-site-status="<%= published? ? "live" : "hidden" %>">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <label id="website_published_label" for="website_published" class="text-sm font-medium text-text-primary"><%= t("website_settings.publishing.label") %></label>
+          <%= render BadgeComponent.new(variant: published? ? :success : :default, size: :sm) do %>
+            <%= t("website.admin.settings.publish.#{published? ? 'status_on' : 'status_off'}") %>
+          <% end %>
+        </div>
+        <% if site_address %>
+          <div class="mt-2 min-w-0 text-sm"><%= render Websites::Admin::PageAddressComponent.new(path: site_address, live: published?) %></div>
+        <% end %>
+      </div>
+      <label class="flex min-h-11 shrink-0 cursor-pointer items-center" for="website_published">
+        <input type="hidden" name="website[published]" value="0">
+        <input type="checkbox"
+               role="switch"
+               id="website_published"
+               name="website[published]"
+               value="1"
+               class="peer sr-only"
+               aria-labelledby="website_published_label"
+               aria-describedby="website_published_hint"
+               <%= "checked" if published? %>>
+        <span aria-hidden="true" class="<%= Websites::Admin::SettingsFormComponent::SWITCH_CLASS %>"></span>
+      </label>
+    </div>
+    <%= link_to t("page_shortcuts.manage"), helpers.admin_maintenance_page_shortcuts_path(resolved_customer_id), class: "mt-3 inline-flex min-h-11 items-center text-sm text-accent-text hover:underline" %>
+  <% end %>
+
+  <%= render Websites::Admin::SettingsSectionComponent.new(
+        id: "website-settings-identity",
+        heading: t("website.admin.settings.identity.heading"),
+        description: t("website.admin.settings.identity.description")
+      ) do %>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="flex min-w-0 flex-col gap-2">
+        <label class="form-label mb-0" for="website_name"><%= t("website.admin.settings.identity.name") %></label>
+        <input type="text"
+               id="website_name"
+               name="website[name]"
+               value="<%= website.try(:name) %>"
+               required
+               class="input-field h-10"
+                <%= "aria-invalid=true aria-describedby=website-name-error" if field_error(:name).present? %>>
+        <% if field_error(:name).present? %>
+          <p id="website-name-error" class="text-sm text-danger"><%= field_error(:name) %></p>
+        <% end %>
+      </div>
+      <div class="flex min-w-0 flex-col gap-2">
+        <label class="form-label mb-0" for="website_tagline"><%= t("website.admin.settings.identity.tagline") %></label>
+        <input type="text"
+               id="website_tagline"
+               name="website[tagline]"
+               value="<%= website.try(:tagline) %>"
+               class="input-field h-10">
+      </div>
+    </div>
+  <% end %>
+
+  <%= render Websites::Admin::SettingsSectionComponent.new(
+        id: "website-settings-seo",
+        heading: t("website_settings.search.heading"),
+        description: t("website.admin.settings.seo.helper")
+      ) do %>
+    <div class="flex flex-col gap-5">
+      <div class="flex flex-col gap-2">
+        <label class="form-label mb-0" for="website_seo_title"><%= t("website_settings.search.title") %></label>
+        <input type="text"
+               id="website_seo_title"
+               name="website[seo][title]"
+               value="<%= seo_hash["title"] %>"
+               aria-describedby="website_seo_title_hint"
+               class="input-field h-10">
+        <p id="website_seo_title_hint" class="text-xs leading-normal text-text-tertiary"><%= t("website_settings.search.title_hint") %></p>
+      </div>
+      <div class="flex flex-col gap-2">
+        <label class="form-label mb-0" for="website_seo_description"><%= t("website_settings.search.description") %></label>
+        <textarea id="website_seo_description"
+                  name="website[seo][description]"
+                  rows="3"
+                  aria-describedby="website_seo_description_hint"
+                  class="input-field min-h-20"><%= seo_hash["description"] %></textarea>
+        <p id="website_seo_description_hint" class="text-xs leading-normal text-text-tertiary"><%= t("website_settings.search.description_hint") %></p>
+      </div>
+    </div>
+  <% end %>
+
+  <% if layouts.any? %>
+    <%= render Websites::Admin::SettingsSectionComponent.new(
+          id: "website-settings-layout",
+          heading: t("website_settings.page_defaults"),
+          description: t("website.admin.settings.layout.description")
+        ) do %>
+      <div class="flex max-w-sm flex-col gap-2">
+        <label class="form-label mb-0" for="website_default_layout_key"><%= t("website.admin.settings.layout.label") %></label>
+        <select id="website_default_layout_key" name="website[default_layout_key]" class="input-field h-10">
+          <% layout_groups.each do |group_label, items| %>
+            <optgroup label="<%= group_label %>">
+              <% items.each do |layout| %>
+                <option value="<%= layout.key %>" <%= "selected" if layout.key.to_s == selected_layout_key %>><%= layout.display_name %></option>
+              <% end %>
+            </optgroup>
+          <% end %>
+        </select>
+      </div>
+    <% end %>
+  <% end %>
+</div>

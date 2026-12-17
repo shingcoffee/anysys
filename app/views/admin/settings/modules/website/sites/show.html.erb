@@ -36,7 +36,8 @@
   <%= render Websites::Admin::SettingsFormComponent.new(
         website: @website,
         customer_id: current_customer_id,
-        form_url: admin_settings_modules_website_site_path(current_customer_id)
+        form_url: admin_settings_modules_website_site_path(current_customer_id),
+        active_tab: @active_tab
       ) do %>
     <% if @website %>
       <%= render Websites::Admin::SkeletonReplaceComponent.new(

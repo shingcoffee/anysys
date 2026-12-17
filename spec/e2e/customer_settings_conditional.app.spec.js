@@ -91,6 +91,7 @@ test.describe("customer settings conditional states from isolated Rails test res
         await page.setViewportSize({ width, height: 900 })
         await fixture(page, guard, "website-footer", locale)
         await connected(page, "[data-controller='countable-items-reorder']", "countable-items-reorder")
+        await page.locator("#website-settings-tab-footer").click()
         const form = page.locator("form").filter({ has: page.locator("#website_name") })
         const rows = form.locator("[data-footer-columns] > li")
         await expect(rows).toHaveCount(2)
