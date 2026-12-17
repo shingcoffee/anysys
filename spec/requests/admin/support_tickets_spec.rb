@@ -124,6 +124,33 @@ RSpec.describe "Admin::SupportTickets", type: :request do
       expect(response.body).to include(ticket.title)
     end
 
+    it "puts the status, summary, and a confirmed Close ticket action in the page header" do
+      ticket = create(:support_ticket, customer: customer, user: admin, number: "10042", state: "open")
+      stub_thread(ticket)
+
+      get admin_support_ticket_path(customer.id, ticket)
+
+      html = Nokogiri::HTML(response.body)
+      header = html.at_css("h1").ancestors("div").first
+      expect(header.text).to include(I18n.t("help.status.open"))
+      expect(response.body).to include("#10042 · Opened")
+      close = html.at_css("form[action='#{admin_support_ticket_closure_path(customer.id, ticket)}'] button[type='submit']")
+      expect(close.text.strip).to eq(I18n.t("support.ui.thread.close_ticket"))
+      expect(close["data-turbo-confirm"]).to eq(I18n.t("support.ui.thread.close_confirm"))
+      expect(html.at_css("textarea#help-reply-body")).to be_present
+      expect(html.at_css("[data-help-thread-note]")).to be_nil
+    end
+
+    it "offers no Close ticket action on a closed ticket" do
+      ticket = create(:support_ticket, customer: customer, user: admin, state: "closed")
+      stub_thread(ticket)
+
+      get admin_support_ticket_path(customer.id, ticket)
+
+      expect(response.body).not_to include(I18n.t("support.ui.thread.close_ticket"))
+      expect(response.body).to include(I18n.t("support.ui.thread.closed_note"))
+    end
+
     it "returns 404 when showing another tenant's ticket via the acting tenant URL" do
       ticket = create(:support_ticket, customer: other, user: other_admin, title: "Foreign")
       get admin_support_ticket_path(customer.id, ticket)
@@ -216,6 +243,18 @@ RSpec.describe "Admin::SupportTickets", type: :request do
       get admin_support_ticket_path(customer.id, ticket)
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(ticket.title)
+    end
+
+    it "sees why the ticket is read-only and no reply or close controls" do
+      ticket = create(:support_ticket, customer: customer, user: admin, state: "open")
+      stub_thread(ticket)
+
+      get admin_support_ticket_path(customer.id, ticket)
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css("[data-help-thread-note]").text).to include(I18n.t("support.errors.owner_read_only"))
+      expect(html.at_css("textarea#help-reply-body")).to be_nil
+      expect(html.at_css("form[action='#{admin_support_ticket_closure_path(customer.id, ticket)}']")).to be_nil
     end
 
     it "cannot create a ticket" do

@@ -42,6 +42,10 @@ zh-CN:
         support_team: "支持团队"
         colleague: "同事"
         attachments: "附件"
+        close_ticket: "关闭工单"
+        details: "工单详情"
+        opened_by: "提交人"
+        summary: "%{number} · 创建于 %{opened} · 最近更新 %{updated}"
       list:
         title: "支持工单"
         description: "你与团队向支持提交的工单。"

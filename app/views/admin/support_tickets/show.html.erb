@@ -1,19 +1,35 @@
+<% ticket = @support_ticket %>
 <% owner_read_only = current_user&.platform_owner? %>
+<% close_actions = if owner_read_only || ticket.closed?
+     []
+   else
+     [{ label: t("support.ui.thread.close_ticket"),
+        path: admin_support_ticket_closure_path(current_customer_id, ticket),
+        method: :post,
+        data: { turbo_confirm: t("support.ui.thread.close_confirm") } }]
+   end %>
 <%= render AdminPageComponent.new(
   breadcrumbs: [
     { label: t("chrome.help_menu.help"), path: admin_help_path(current_customer_id) },
     { label: t("support.ui.list.title"), path: admin_support_tickets_path(current_customer_id) },
-    { label: t("support.ui.thread.number", number: @support_ticket.number) }
+    { label: t("support.ui.thread.number", number: ticket.number) }
   ],
-  title: @support_ticket.title
+  title: ticket.title,
+  wrap_title: true,
+  badges: [Support::TicketStatusBadgeComponent.badge_for(ticket)],
+  description: t("support.ui.thread.summary",
+                 number: t("support.ui.thread.number", number: ticket.number),
+                 opened: l(ticket.created_at, format: :short),
+                 updated: l(ticket.last_article_at || ticket.created_at, format: :short)),
+  actions: close_actions
 ) do %>
   <%= render HelpThreadComponent.new(
-        ticket: @support_ticket,
+        ticket: ticket,
         articles: @articles,
         viewer: current_user,
         viewer_zammad_user_id: @viewer_zammad_user_id,
         thread_error: @thread_error,
-        reply_path: owner_read_only ? nil : admin_support_ticket_messages_path(current_customer_id, @support_ticket),
-        close_path: owner_read_only ? nil : admin_support_ticket_closure_path(current_customer_id, @support_ticket)
+        reply_path: owner_read_only ? nil : admin_support_ticket_messages_path(current_customer_id, ticket),
+        read_only_note: owner_read_only ? t("support.errors.owner_read_only") : nil
       ) %>
 <% end %>

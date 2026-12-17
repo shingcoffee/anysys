@@ -42,6 +42,10 @@ en:
         support_team: "Support team"
         colleague: "Colleague"
         attachments: "Attachments"
+        close_ticket: "Close ticket"
+        details: "Details"
+        opened_by: "Opened by"
+        summary: "%{number} · Opened %{opened} · Last update %{updated}"
       list:
         title: "Support tickets"
         description: "Tickets you and your team opened with support."

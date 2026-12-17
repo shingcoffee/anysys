@@ -57,15 +57,30 @@ RSpec.describe HelpMessageBubbleComponent, type: :component do
     )
   end
 
-  it "aligns a colleague message to the left with a visible author and timestamp" do
+  it "shows a colleague message with an initials avatar, author, and timestamp" do
     article = build_article(created_by_id: 8, from: "Bob Colleague", body: "Need help with this screen.")
     render_bubble(article)
 
+    expect(page).to have_css("article[data-side='theirs'][data-sender='customer']")
     expect(page).to have_text("Need help with this screen.")
-    expect(page).to have_css("article[data-side='theirs'].items-start")
-    expect(page).to have_text("Bob Colleague")
+    expect(page).to have_css("span[aria-hidden='true']", text: "BC")
+    expect(page).to have_css("p", text: "Bob Colleague")
+    expect(page).not_to have_text(I18n.t("chrome.help_menu.thread.you"))
     expect(page).to have_css("time[datetime='#{created_at.iso8601}']")
     expect(page).to have_text(I18n.l(created_at, format: :short))
+  end
+
+  it "drops the email address from a display-name sender" do
+    render_bubble(build_article(created_by_id: 8, from: '"Bob Colleague" <bob@example.com>'))
+
+    expect(page).to have_css("p", text: "Bob Colleague")
+    expect(page).not_to have_text("bob@example.com")
+  end
+
+  it "keeps a bare email address as the author" do
+    render_bubble(build_article(created_by_id: 8, from: "bob@example.com"))
+
+    expect(page).to have_css("p", text: "bob@example.com")
   end
 
   it "falls back to the colleague label when from is blank" do
@@ -74,21 +89,32 @@ RSpec.describe HelpMessageBubbleComponent, type: :component do
     expect(page).to have_text(I18n.t("support.ui.thread.colleague"))
   end
 
-  it "aligns the viewer's own message to the right with a visible You label" do
-    render_bubble(build_article)
+  it "tags the viewer's own message with their name and a You badge" do
+    render_bubble(build_article(from: "Ada Admin <ada@example.com>"))
 
-    expect(page).to have_css("article[data-side='mine'].items-end")
-    expect(page).to have_text("You")
+    expect(page).to have_css("article[data-side='mine']")
+    expect(page).to have_css("p", text: "Ada Admin")
+    expect(page).to have_css(".badge", text: "You")
     expect(page).to have_css("time[datetime]")
   end
 
-  it "labels an agent article as the support team" do
+  it "labels the viewer's own message You when the sender has no name" do
+    render_bubble(build_article(from: ""))
+
+    expect(page).to have_css("article[data-side='mine']")
+    expect(page).to have_css("p", text: "You")
+    expect(page).not_to have_css(".badge")
+  end
+
+  it "labels an agent article as the support team with a tinted card" do
     article = build_article(sender: "Agent", created_by_id: 99, from: "Agent Name", body: "Looking into it.")
     render_bubble(article)
 
-    expect(page).to have_css("article[data-side='theirs']")
+    expect(page).to have_css("article[data-side='theirs'][data-sender='agent']")
     expect(page).to have_text("Looking into it.")
-    expect(page).to have_text(I18n.t("support.ui.thread.support_team"))
+    expect(page).to have_css("p", text: I18n.t("support.ui.thread.support_team"))
+    expect(page).to have_css("div.bg-accent-subtle\\/60", text: "Looking into it.")
+    expect(page).to have_css("span.bg-accent svg")
     expect(page).not_to have_text("Agent Name")
   end
 
@@ -113,15 +139,48 @@ RSpec.describe HelpMessageBubbleComponent, type: :component do
     expect(page).to have_css("p", text: "Line two")
   end
 
-  it "links attachments through the ticket attachment path" do
+  it "previews image attachments as thumbnails that open in a new tab" do
     attachment = attachment_class.new(
       id: 9, article_id: 1, filename: "shot.png", size: 1200, content_type: "image/png"
     )
     render_bubble(build_article(attachments: [attachment]))
 
-    expect(page).to have_link(
-      "shot.png",
-      href: admin_support_ticket_attachment_path(ticket.customer_id, ticket, 1, 9)
+    path = admin_support_ticket_attachment_path(ticket.customer_id, ticket, 1, 9)
+    expect(page).to have_text(I18n.t("support.ui.thread.attachments"))
+    expect(page).to have_link("shot.png", href: path)
+    expect(page).to have_css("a[href='#{path}'][target='_blank'][rel='noopener'] img[src='#{path}'][alt='shot.png'][loading='lazy']")
+  end
+
+  it "shows other attachments as file chips with their size" do
+    attachment = attachment_class.new(
+      id: 10, article_id: 1, filename: "log.txt", size: 2048, content_type: "text/plain"
     )
+    render_bubble(build_article(attachments: [attachment]))
+
+    path = admin_support_ticket_attachment_path(ticket.customer_id, ticket, 1, 10)
+    expect(page).to have_link("log.txt", href: path)
+    expect(page).not_to have_css("img")
+    expect(page).to have_text("2 KB")
+  end
+
+  it "omits the size when it is unknown" do
+    attachment = attachment_class.new(
+      id: 10, article_id: 1, filename: "log.txt", size: nil, content_type: "text/plain"
+    )
+    render_bubble(build_article(attachments: [attachment]))
+
+    expect(page).to have_link("log.txt")
+    expect(page).not_to have_text("Bytes")
+  end
+
+  it "renders attachments as plain text without a ticket to link through" do
+    attachment = attachment_class.new(
+      id: 9, article_id: 1, filename: "shot.png", size: 1200, content_type: "image/png"
+    )
+    render_bubble(build_article(attachments: [attachment]), ticket: nil)
+
+    expect(page).to have_text("shot.png")
+    expect(page).not_to have_link("shot.png")
+    expect(page).not_to have_css("img")
   end
 end

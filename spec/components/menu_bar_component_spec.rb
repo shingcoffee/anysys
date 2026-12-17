@@ -42,13 +42,15 @@ RSpec.describe MenuBarComponent, type: :component do
     expect(utility).to have_css("a[data-menu-item-key='maintenance'][aria-current='page']")
   end
 
-  it "keeps utility labels accessible while showing them as icons with a tooltip below xl" do
+  it "shows utility items as icons at every width, keeping the label for screen readers and a hover tooltip" do
     render_inline described_class.new(customer: customer, items: items, current_menu_item: :home)
 
     settings = page.find("[data-menu-bar-utility] a[data-menu-item-key='settings']")
     expect(settings["title"]).to be_nil
-    expect(settings).to have_css("span.sr-only.xl\\:not-sr-only", text: "Settings")
-    expect(settings).to have_css("span[aria-hidden='true'].xl\\:hidden.group-hover\\/tab\\:opacity-100", text: "Settings")
+    expect(settings).to have_css("span.sr-only", text: "Settings")
+    expect(settings).not_to have_css(".xl\\:not-sr-only")
+    expect(settings).to have_css("span[aria-hidden='true'].group-hover\\/tab\\:opacity-100", text: "Settings")
+    expect(settings).not_to have_css("span[aria-hidden='true'].xl\\:hidden")
   end
 
   it "keeps the menu on one row by mirroring every destination into a hidden More menu" do

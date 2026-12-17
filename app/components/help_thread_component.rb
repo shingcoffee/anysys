@@ -5,25 +5,31 @@ class HelpThreadComponent < ApplicationComponent
     "support-ticket-messages-#{ticket_id}"
   end
 
+  # `read_only_note` explains why a still-open ticket has no composer
+  # (e.g. the platform owner viewing a tenant ticket).
   def initialize(ticket:, articles:, viewer:, viewer_zammad_user_id: nil, thread_error: nil,
-                 reply_path: nil, close_path: nil)
+                 reply_path: nil, read_only_note: nil)
     @ticket = ticket
     @articles = Array(articles)
     @viewer = viewer
     @viewer_zammad_user_id = viewer_zammad_user_id
     @thread_error = thread_error
     @reply_path = reply_path
-    @close_path = close_path
+    @read_only_note = read_only_note
   end
 
   attr_reader :ticket, :articles, :viewer, :viewer_zammad_user_id, :thread_error,
-              :reply_path, :close_path
+              :reply_path, :read_only_note
 
   def can_reply? = reply_path.present? && !ticket.closed?
 
-  def can_close? = close_path.present? && !ticket.closed?
-
   def thread_error? = thread_error.present?
+
+  def footer_note
+    return I18n.t("support.ui.thread.closed_note") if ticket.closed?
+
+    read_only_note.presence unless can_reply?
+  end
 
   def messages_dom_id
     self.class.messages_dom_id(ticket.id)
@@ -48,5 +54,9 @@ class HelpThreadComponent < ApplicationComponent
 
   def number_label
     I18n.t("support.ui.thread.number", number: ticket.number)
+  end
+
+  def opener_name
+    ticket.user&.display_name.presence
   end
 end

@@ -77,7 +77,7 @@
                         data: { menu_item_key: item.key } do %>
               <span class="<%= label_classes(item) %>">
                 <%= render MenuIconComponent.new(key: item.key) %>
-                <span class="sr-only xl:not-sr-only"><%= item.label %></span>
+                <span class="sr-only"><%= item.label %></span>
               </span>
               <span class="<%= TOOLTIP %>" aria-hidden="true"><%= item.label %></span>
             <% end %>

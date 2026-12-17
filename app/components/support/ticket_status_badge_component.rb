@@ -5,6 +5,12 @@ module Support
     VARIANTS = { open: :info, pending: :warning, closed: :default }.freeze
     LABELS = { open: "help.status.open", pending: "common.status.pending", closed: "common.status.closed" }.freeze
 
+    # `{ label:, variant: }` for AdminPageComponent's inline title badges.
+    def self.badge_for(ticket)
+      status = ticket.status_key
+      { label: I18n.t(LABELS.fetch(status)), variant: VARIANTS.fetch(status) }
+    end
+
     def initialize(ticket:)
       @status = ticket.status_key
     end

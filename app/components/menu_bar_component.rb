@@ -21,7 +21,7 @@ class MenuBarComponent < ApplicationComponent
   PANEL = "absolute left-0 z-20 mt-1 w-72 rounded-xl border border-border-subtle bg-surface p-1.5 shadow-float"
   TOOLTIP = "pointer-events-none absolute right-0 top-full z-40 mt-1 whitespace-nowrap rounded-md bg-text-primary px-2 py-1 " \
             "text-xs font-medium text-surface opacity-0 shadow-float transition-opacity group-hover/tab:opacity-100 " \
-            "group-hover/tab:delay-300 group-focus-visible/tab:opacity-100 xl:hidden"
+            "group-hover/tab:delay-300 group-focus-visible/tab:opacity-100"
 
   def initialize(customer:, items:, current_menu_item:, current_path: nil)
     @customer = customer
