@@ -27,6 +27,11 @@ module AiAssistant
       DEFAULT_REGION = "us-east-1"
       DEFAULT_MODEL = "amazon.nova-lite-v1:0"
       DEFAULT_CHAT_MODEL = "amazon.nova-lite-v1:0"
+      # Bedrock's own reply limits for models RubyLLM's registry understates
+      # (it lists Nova 2 Lite at 4,096), keyed without the cross-region
+      # inference profile prefix.
+      OUTPUT_LIMITS = { "amazon.nova-2-lite-v1:0" => 65_535 }.freeze
+      INFERENCE_PROFILE = /\A(?:us|eu|apac|global|au|jp|ca|us-gov)\./
       OPEN_TIMEOUT = 5
       CLIENT_TIMEOUT = 60
       SAMPLE_RATE_HZ = 16_000
@@ -62,6 +67,13 @@ module AiAssistant
         def supports_transcribe? = true
         def native_json?         = false
         def default_chat_model   = DEFAULT_CHAT_MODEL
+
+        # Converse stops a reply at the model's default limit (2,000 tokens on
+        # Nova, 1,000 on Nova 2) unless the request asks for more, which cuts a
+        # sub-system build's JSON documents off mid-object.
+        def max_output_tokens(model)
+          OUTPUT_LIMITS[model.to_s.sub(INFERENCE_PROFILE, "")] || Llm.max_output_tokens(provider: :bedrock, model: model)
+        end
       end
 
       register!

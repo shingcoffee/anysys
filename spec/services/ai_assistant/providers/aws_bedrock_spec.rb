@@ -227,6 +227,32 @@ RSpec.describe AiAssistant::Providers::AwsBedrock do
                   native_json: false,
                   extra_complete: { access_key_id: "AKID", region: "us-west-2" }
 
+  describe "reply limit" do
+    let(:question) { [ { role: "user", content: "hi" } ] }
+
+    it "asks Converse for the most the chat model may write" do
+      allow(Llm).to receive(:max_output_tokens).with(provider: :bedrock, model: "amazon.nova-pro-v1:0").and_return(10_000)
+      expect(Llm).to receive(:complete).with(hash_including(model: "amazon.nova-pro-v1:0", max_tokens: 10_000))
+                    .and_return({ outcome: :success, text: "{}", raw: {} })
+
+      adapter.chat(messages: question)
+    end
+
+    it "uses Bedrock's own limit for a model the registry understates, with or without a cross-region prefix" do
+      expect(described_class.max_output_tokens("amazon.nova-2-lite-v1:0")).to eq(65_535)
+      expect(described_class.max_output_tokens("us.amazon.nova-2-lite-v1:0")).to eq(65_535)
+      expect(described_class.max_output_tokens("global.amazon.nova-2-lite-v1:0")).to eq(65_535)
+    end
+
+    it "keeps the endpoint default for a chat model the registry doesn't know" do
+      settings.config = { access_key_id: "AKID", region: "us-west-2", chat_model: "custom.unknown-v1:0" }.to_json
+      expect(Llm).to receive(:complete).with(hash_including(model: "custom.unknown-v1:0", max_tokens: nil))
+                    .and_return({ outcome: :success, text: "{}", raw: {} })
+
+      adapter.chat(messages: question)
+    end
+  end
+
   describe "#health_check" do
     let(:listed) { [ { "id" => "amazon.nova-pro-v1:0", "display_name" => "Nova Pro" } ] }
 

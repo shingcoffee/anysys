@@ -191,6 +191,41 @@ RSpec.describe Llm do
     expect(complete[:outcome]).to eq(:unreachable)
   end
 
+  describe "reply limit" do
+    it "asks for it as max_tokens" do
+      expect(chat).to receive(:with_params).with(max_tokens: 300).and_return(chat)
+      complete(max_tokens: 300)
+    end
+
+    it "sends a Bedrock limit in the Converse inferenceConfig, beside the temperature" do
+      allow(RubyLLM).to receive(:context).and_call_original
+      converse = { output: { message: { role: "assistant", content: [ { text: "pong" } ] } }, stopReason: "end_turn",
+                   usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+      body = nil
+      stub = stub_request(:post, "https://bedrock-runtime.us-west-2.amazonaws.com/model/amazon.nova-lite-v1:0/converse")
+             .with { |request| body = JSON.parse(request.body) }
+             .to_return(status: 200, body: converse.to_json, headers: { "Content-Type" => "application/json" })
+
+      result = complete(provider: :bedrock, model: "amazon.nova-lite-v1:0", api_key: "ABSK-token", access_key_id: "",
+                        region: "us-west-2", temperature: 0.2, max_tokens: 8192)
+
+      expect(result).to include(outcome: :success, text: "pong")
+      expect(stub).to have_been_requested
+      expect(body["inferenceConfig"]).to eq("maxTokens" => 8192, "temperature" => 0.2)
+      expect(body).not_to have_key("max_tokens")
+    end
+  end
+
+  describe ".max_output_tokens" do
+    it "reads a model's reply limit from ruby_llm's registry" do
+      expect(described_class.max_output_tokens(provider: :bedrock, model: "amazon.nova-lite-v1:0")).to be > 2_000
+    end
+
+    it "is nil for a model the registry doesn't know" do
+      expect(described_class.max_output_tokens(provider: :bedrock, model: "custom.unknown-v1:0")).to be_nil
+    end
+  end
+
   describe ".list_models" do
     let(:openai) { instance_double(RubyLLM::Providers::OpenAI) }
 

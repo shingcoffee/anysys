@@ -54,6 +54,14 @@ class Llm
     new(model: nil, messages: [], **credentials).list_models
   end
 
+  # The most tokens +model+ may write in one reply, from ruby_llm's model
+  # registry; nil when the registry doesn't know the model.
+  def self.max_output_tokens(provider:, model:)
+    RubyLLM.models.find(model.to_s, provider.to_s).max_tokens
+  rescue RubyLLM::ModelNotFoundError
+    nil
+  end
+
   # @param api_key [String] for Bedrock, the secret access key paired with
   #   `access_key_id`, or a Bedrock API key (AWS_BEARER_TOKEN_BEDROCK) when
   #   `access_key_id` is blank.
@@ -206,10 +214,16 @@ class Llm
   def apply_options(chat)
     params = {}
     params[:response_format] = { type: "json_object" } if @json && @tools.empty?
-    params[:max_tokens] = @max_tokens if @max_tokens
+    params.merge!(reply_limit) if @max_tokens
     chat.with_params(**params) if params.any?
     chat.with_temperature(@temperature) unless @temperature.nil?
     chat.with_tools(*@tools) if @tools.any?
+  end
+
+  # Bedrock Converse reads the limit from inferenceConfig and silently
+  # ignores a top-level max_tokens.
+  def reply_limit
+    @provider == :bedrock ? { inferenceConfig: { maxTokens: @max_tokens } } : { max_tokens: @max_tokens }
   end
 
   def cap_tool_calls(chat)

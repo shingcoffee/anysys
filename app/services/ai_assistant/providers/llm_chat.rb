@@ -10,7 +10,7 @@ module AiAssistant
     #   - `default_chat_model` — used when the row names no chat model
     #   - `native_json?` — false when the endpoint has no `response_format`
     #     JSON mode; the JSON contract then travels in the prompt
-    #   - `max_output_tokens` — for an API that caps replies low by default
+    #   - `max_output_tokens(model)` — for an API that caps replies low by default
     module LlmChat
       extend ActiveSupport::Concern
 
@@ -26,7 +26,7 @@ module AiAssistant
         def supports_streaming?    = true
         def native_json?           = true
         def default_chat_model     = nil
-        def max_output_tokens      = nil
+        def max_output_tokens(_model) = nil
       end
 
       # A one-word completion proves the key and the chat model.
@@ -49,14 +49,15 @@ module AiAssistant
                    timeout: REQUEST_TIMEOUT, on_chunk: nil, before_request: nil, before_tool_call: nil)
         tools = Array(tools).compact
         json = tools.empty? if json.nil?
+        model = model.presence || configured_model
         Llm.complete(
           **llm_options,
-          model: model.presence || configured_model,
+          model: model,
           messages: prepared(messages, json: json),
           json: json && self.class.native_json?,
           tools: tools.presence,
           temperature: temperature,
-          max_tokens: max_tokens || self.class.max_output_tokens,
+          max_tokens: max_tokens || self.class.max_output_tokens(model),
           request_timeout: timeout,
           on_chunk: on_chunk, before_request: before_request, before_tool_call: before_tool_call
         )
