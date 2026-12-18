@@ -38,6 +38,10 @@ en:
         cursor_models_empty: "Save credentials first. Models load after Test connection."
         cursor_default: "Cursor default"
         provider_default: "Provider default"
+        transcribe_tag: "Transcribe"
+        generation_tag: "Generation"
+        option_not_set_up: "%{name} (not set up)"
+        model_summary: "%{label}: %{value}"
       role_assigned: "Assigned"
       role_unassigned: "Not assigned"
       status:
@@ -45,3 +49,15 @@ en:
         role: "This provider"
         platform: "Active provider"
         assignees: "Assignees"
+        checked_ago: "Checked %{time} ago"
+      provider_status:
+        connected: "Connected"
+        attention: "Needs attention"
+        untested: "Not tested"
+        not_set_up: "Not set up"
+      field_hints:
+        model: "Used for Audio Transcribe."
+        chat_model: "Used for Entity/Flowchart generation."
+      providers_section_hint: "Select a provider to set up its credentials and models."
+      supports: "Supports: %{jobs}"
+      setup_hint: "Enter credentials below and save to set up this provider."

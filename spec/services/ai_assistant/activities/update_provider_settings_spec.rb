@@ -58,6 +58,56 @@ RSpec.describe AiAssistant::Activities::UpdateProviderSettings do
     }.to have_enqueued_job(AiAssistant::TestConnectionJob).with(deepseek.id)
   end
 
+  it "switches AWS Bedrock to a Bedrock API key when Access Key ID is cleared" do
+    bedrock = create(:ai_assistant_provider_settings, provider: "aws_bedrock", api_key: "IAM_SECRET",
+                                                      transcribe_active: false, generation_active: false,
+                                                      config: { access_key_id: "AKID" }.to_json)
+
+    res = update(provider: "aws_bedrock", api_key: "ABSK-token", access_key_id: "", region: "us-west-2")
+
+    expect(res.success?).to eq(true)
+    expect(bedrock.reload).to have_attributes(api_key: "ABSK-token", configured?: true)
+    expect(bedrock.config_value(:access_key_id)).to be_nil
+    expect(bedrock.config_value(:region)).to eq("us-west-2")
+  end
+
+  describe "the last Test connection result" do
+    let(:checked_at) { 1.hour.ago.change(usec: 0) }
+
+    before do
+      settings.write_config(model: "whisper-1")
+      settings.update!(last_health_check_status: "configuration_error", last_health_check_message: "Invalid key",
+                       last_health_check_at: checked_at)
+    end
+
+    it "is cleared when a save changes the API key" do
+      update(api_key: "NEW_SECRET")
+
+      expect(settings.reload).to have_attributes(last_health_check_status: nil, last_health_check_message: nil,
+                                                 last_health_check_at: nil)
+    end
+
+    it "is cleared when a save changes a setting" do
+      update(api_key: "", organization: "org-2")
+
+      expect(settings.reload.last_health_check_status).to be_nil
+    end
+
+    it "is kept when a save changes nothing" do
+      update(api_key: "", model: "whisper-1")
+
+      expect(settings.reload).to have_attributes(last_health_check_status: "configuration_error",
+                                                 last_health_check_message: "Invalid key",
+                                                 last_health_check_at: checked_at)
+    end
+
+    it "is kept by a jobs-only save" do
+      update(transcribe_assignee: "openai_whisper")
+
+      expect(settings.reload.last_health_check_status).to eq("configuration_error")
+    end
+  end
+
   it "does not probe a transcription-only vendor after a save" do
     expect {
       update(provider: "aliyun", api_key: "K", access_key_id: "AKID", app_key: "app-1")

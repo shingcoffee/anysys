@@ -15,6 +15,9 @@ module AiAssistant
     # block (Nova understands wav/mp3/ogg/aac/flac/mp4; other containers are
     # ffmpeg'd to wav). Generation goes through Llm / RubyLLM :bedrock; the
     # Converse API has no JSON response mode.
+    # The encrypted api_key is the Secret Access Key when Access Key ID is set,
+    # otherwise a Bedrock API key (AWS_BEARER_TOKEN_BEDROCK) sent as a bearer
+    # token.
     # Controllers and Puma request threads must never construct this client,
     # except the platform-owner "Test connection" probe (#health_check), which
     # runs live.
@@ -45,7 +48,7 @@ module AiAssistant
 
         def config_fields
           [
-            { name: :access_key_id, label: "Access Key ID", type: :string, required: true },
+            { name: :access_key_id, label: "Access Key ID", type: :string },
             { name: :region,        label: "Region",        type: :string, default: DEFAULT_REGION },
             { name: :model,         label: "Model",         type: :string, default: DEFAULT_MODEL },
             { name: :chat_model,    label: "Chat model",    type: :string, default: DEFAULT_CHAT_MODEL }
@@ -53,7 +56,7 @@ module AiAssistant
         end
 
         def configured?(settings)
-          settings.api_key.present? && settings.config_value(:access_key_id).present?
+          settings.api_key.present?
         end
 
         def supports_transcribe? = true
@@ -105,19 +108,32 @@ module AiAssistant
       private
 
       def llm_options
-        { provider: :bedrock, api_key: settings.api_key, access_key_id: settings.config_value(:access_key_id), region: region }
+        { provider: :bedrock, api_key: settings.api_key, access_key_id: access_key_id, region: region }
       end
 
       def region = settings.config_value(:region, DEFAULT_REGION).presence || DEFAULT_REGION
 
+      def access_key_id = settings.config_value(:access_key_id).to_s
+
       def runtime_client
         @runtime_client ||= Aws::BedrockRuntime::Client.new(
-          access_key_id: settings.config_value(:access_key_id).to_s,
-          secret_access_key: settings.api_key.to_s,
+          **client_credentials,
           region: region,
           http_open_timeout: OPEN_TIMEOUT,
           http_read_timeout: CLIENT_TIMEOUT
         )
+      end
+
+      # `credentials: nil` keeps the SDK from walking its default credential
+      # chain (instance metadata included) for SigV4 keys a bearer call never uses.
+      def client_credentials
+        return { access_key_id: access_key_id, secret_access_key: settings.api_key.to_s } if access_key_id.present?
+
+        {
+          credentials: nil,
+          token_provider: Aws::StaticTokenProvider.new(settings.api_key.to_s),
+          auth_scheme_preference: [ "httpBearerAuth" ]
+        }
       end
 
       def audio_payload(io, filename, content_type)

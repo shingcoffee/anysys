@@ -115,9 +115,28 @@ RSpec.describe Llm do
     expect(config.bedrock_region).to eq("us-west-2")
   end
 
-  it "returns :configuration_error when Bedrock access_key_id is blank" do
+  it "sends a Bedrock API key as a bearer token when access_key_id is blank" do
+    expect(context).to receive(:chat).with(
+      model: "amazon.nova-lite-v1:0", provider: :bedrock_bearer, assume_model_exists: true
+    ).and_return(chat)
+    result = complete(provider: :bedrock, model: "amazon.nova-lite-v1:0", api_key: "ABSK-token",
+                      access_key_id: "", region: "us-west-2")
+    expect(result[:outcome]).to eq(:success)
+    expect(config.bedrock_bearer_token).to eq("ABSK-token")
+    expect(config.bedrock_region).to eq("us-west-2")
+    expect(config.bedrock_api_key).to be_nil
+    expect(config.bedrock_secret_key).to be_nil
+  end
+
+  it "returns :configuration_error when a Bedrock API key has no region" do
     expect(RubyLLM).not_to receive(:context)
-    result = complete(provider: :bedrock, api_key: "secret", access_key_id: "", region: "us-east-1")
+    result = complete(provider: :bedrock, api_key: "ABSK-token", region: "")
+    expect(result[:outcome]).to eq(:configuration_error)
+  end
+
+  it "returns :configuration_error when Bedrock has neither secret nor API key" do
+    expect(RubyLLM).not_to receive(:context)
+    result = complete(provider: :bedrock, api_key: "", access_key_id: "AKID", region: "us-east-1")
     expect(result[:outcome]).to eq(:configuration_error)
   end
 

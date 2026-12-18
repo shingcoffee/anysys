@@ -1,0 +1,40 @@
+<% items = capture do %>
+  <% entries.each do |entry| %>
+    <li>
+      <%= link_to path(entry), class: item_classes(entry),
+                  aria: (current?(entry) ? { current: "page" } : {}),
+                  data: { provider_item: entry.key, provider_status: entry.status } do %>
+        <span class="mt-1.5 size-2 shrink-0 rounded-full <%= dot_class(entry) %>" aria-hidden="true"></span>
+        <span class="flex min-w-0 flex-1 flex-col gap-1">
+          <span class="<%= name_classes(entry) %>"><%= entry.name %></span>
+          <span class="flex flex-wrap items-center gap-1.5">
+            <span class="text-caption"><%= entry.status_label %></span>
+            <% entry.jobs.each do |job| %>
+              <%= render BadgeComponent.new(variant: :primary, size: :sm, data: { provider_job: job }) do %><%= job_tag(job) %><% end %>
+            <% end %>
+          </span>
+        </span>
+      <% end %>
+    </li>
+  <% end %>
+<% end %>
+
+<nav aria-label="<%= t("ai_assistant.platform_settings.nav_label") %>" data-provider-list="true">
+  <details class="card group overflow-hidden lg:hidden" data-provider-list-compact="true">
+    <summary class="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+      <span class="size-2 shrink-0 rounded-full <%= dot_class(selected_entry) %>" aria-hidden="true"></span>
+      <span class="flex min-w-0 flex-1 flex-col">
+        <span class="text-caption"><%= t("ai_assistant.platform_settings.nav_label") %></span>
+        <span class="truncate text-body-sm font-medium text-text-primary">
+          <%= selected_entry.name %> · <%= selected_entry.status_label %>
+        </span>
+      </span>
+      <svg class="size-4 shrink-0 text-text-muted transition-transform group-open:rotate-180" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.06l3.71-3.83a.75.75 0 111.08 1.04l-4.25 4.39a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+      </svg>
+    </summary>
+    <ul class="flex flex-col gap-0.5 border-t border-border-subtle p-1.5"><%= items %></ul>
+  </details>
+
+  <ul class="card hidden flex-col gap-0.5 p-1.5 lg:flex" data-provider-list-sidebar="true"><%= items %></ul>
+</nav>

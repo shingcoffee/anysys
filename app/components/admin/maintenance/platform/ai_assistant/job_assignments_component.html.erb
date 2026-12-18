@@ -1,0 +1,46 @@
+<%= form_with url: form_path, method: :patch, local: true, data: { job_assignments: true } do %>
+  <input type="hidden" name="section" value="jobs">
+  <section class="card overflow-hidden" aria-labelledby="<%= heading_id %>">
+    <header class="border-b border-border-subtle px-4 py-4 sm:px-6">
+      <h2 id="<%= heading_id %>" class="section-header"><%= t("ai_assistant.platform_settings.jobs_section") %></h2>
+      <p class="mt-0.5 text-caption"><%= t("ai_assistant.platform_settings.jobs_section_hint") %></p>
+    </header>
+
+    <div class="flex flex-col gap-5 px-4 py-5 sm:px-6">
+      <% if errors.any? %>
+        <%= render AlertComponent.new(message: errors_message, type: :error) %>
+      <% end %>
+
+      <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <% jobs.each do |job| %>
+          <div class="flex min-w-0 flex-col gap-1.5" data-job="<%= job[:key] %>">
+            <label class="form-label mb-0" for="<%= job[:input_id] %>"><%= job[:title] %></label>
+            <p class="text-caption" id="<%= job[:input_id] %>_hint"><%= job[:hint] %></p>
+            <select id="<%= job[:input_id] %>"
+                    name="<%= job[:input_name] %>"
+                    aria-describedby="<%= job[:input_id] %>_hint"
+                    class="input-field mt-1">
+              <option value="" <%= "selected" if job[:selected].blank? %>><%= t("ai_assistant.platform_settings.jobs.not_assigned") %></option>
+              <% job[:options].each do |option| %>
+                <option value="<%= option[:value] %>"
+                        <%= "selected" if option[:value] == job[:selected] %>
+                        <%= "disabled" if option[:disabled] %>><%= option[:label] %></option>
+              <% end %>
+            </select>
+            <% if job[:model] %>
+              <p class="text-caption" data-job-model="true">
+                <%= t("ai_assistant.platform_settings.jobs.model_summary", label: job[:model][:label], value: job[:model][:value]) %>
+              </p>
+            <% end %>
+          </div>
+        <% end %>
+      </div>
+    </div>
+
+    <footer class="flex justify-end border-t border-border-subtle px-4 py-3 sm:px-6">
+      <%= render ButtonComponent.new(variant: :primary, tag: :button, type: :submit, class: "w-full sm:w-auto") do %>
+        <%= t("ai_assistant.platform_settings.save") %>
+      <% end %>
+    </footer>
+  </section>
+<% end %>

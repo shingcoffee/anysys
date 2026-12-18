@@ -39,6 +39,9 @@ zh-CN:
           chat_model: "对话模型"
         credentials:
           api_key: "Secret Access Key"
+        hints:
+          api_key: "也可填写 Bedrock API 密钥（AWS_BEARER_TOKEN_BEDROCK），此时 Access Key ID 留空。"
+          access_key_id: "使用 Bedrock API 密钥时留空。"
       deepseek:
         name: "DeepSeek"
         fields:

@@ -49,18 +49,82 @@ RSpec.describe AiAssistant::Providers::AwsBedrock do
                   display_name: "AWS Bedrock",
                   supports_transcribe: true,
                   supports_generation: true,
-                  config_fields: [ :access_key_id, :region, :model, :chat_model ],
-                  configured_on_api_key: false
+                  config_fields: [ :access_key_id, :region, :model, :chat_model ]
 
   describe ".configured?" do
-    it "is false when the secret or access key id is blank" do
-      bare = build(:ai_assistant_provider_settings, provider: "aws_bedrock", api_key: nil,
-                   transcribe_active: false, generation_active: false, config: {}.to_json)
-      expect(described_class.configured?(bare)).to eq(false)
+    it "is false when the secret is blank even with an access key id" do
+      settings.api_key = nil
+      expect(described_class.configured?(settings)).to eq(false)
     end
 
-    it "is true when secret and access key id are present" do
+    it "is true with only a Bedrock API key and no access key id" do
+      settings.config = { region: "us-west-2" }.to_json
       expect(described_class.configured?(settings)).to eq(true)
+    end
+  end
+
+  describe ".field_hint" do
+    it "explains the Bedrock API key alternative under both credential inputs" do
+      expect(described_class.field_hint(:api_key)).to include("AWS_BEARER_TOKEN_BEDROCK")
+      expect(described_class.field_hint(:access_key_id)).to eq(
+        I18n.t("ai_assistant.providers.aws_bedrock.hints.access_key_id")
+      )
+    end
+
+    it "falls back to the platform hint that names the job a model field serves" do
+      expect(described_class.field_hint(:model)).to eq(I18n.t("ai_assistant.platform_settings.field_hints.model"))
+      expect(described_class.field_hint(:chat_model)).to eq(I18n.t("ai_assistant.platform_settings.field_hints.chat_model"))
+      expect(described_class.field_hint(:region)).to be_nil
+    end
+  end
+
+  context "with a Bedrock API key (AWS_BEARER_TOKEN_BEDROCK) instead of access keys" do
+    before { settings.config = { region: "us-west-2", chat_model: "amazon.nova-pro-v1:0" }.to_json }
+
+    it "builds the runtime client with the key as a bearer token and no SigV4 credentials" do
+      expect(Aws::BedrockRuntime::Client).to receive(:new) do |**options|
+        expect(options).to include(credentials: nil, auth_scheme_preference: [ "httpBearerAuth" ], region: "us-west-2")
+        expect(options).not_to include(:access_key_id, :secret_access_key)
+        expect(options[:token_provider].token.token).to eq("secret")
+        client
+      end
+
+      expect(transcribe[:outcome]).to eq(:success)
+    end
+
+    it "sends the saved key on the wire even when the server also exports AWS_BEARER_TOKEN_BEDROCK" do
+      allow(Aws::BedrockRuntime::Client).to receive(:new).and_call_original
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("AWS_BEARER_TOKEN_BEDROCK").and_return("SERVER-ENV-TOKEN")
+      allow(Llm).to receive(:list_models).and_return({ outcome: :success, models: [] })
+      ping = stub_request(:post, "https://bedrock-runtime.us-west-2.amazonaws.com/model/amazon.nova-pro-v1:0/converse")
+             .with(headers: { "Authorization" => "Bearer secret" })
+             .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: {
+               output: { message: { role: "assistant", content: [ { text: "pong" } ] } },
+               stopReason: "end_turn",
+               usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+               metrics: { latencyMs: 1 }
+             }.to_json)
+
+      expect(adapter.health_check[:outcome]).to eq(:success)
+      expect(ping).to have_been_requested
+    end
+
+    it "pings and lists models with the key and a blank access key id" do
+      allow(Aws::BedrockRuntime::Client).to receive(:new).with(hash_including(credentials: nil)).and_return(client)
+      expect(Llm).to receive(:list_models)
+        .with(hash_including(provider: :bedrock, api_key: "secret", access_key_id: "", region: "us-west-2"))
+        .and_return({ outcome: :success, models: [] })
+
+      expect(adapter.health_check[:outcome]).to eq(:success)
+    end
+
+    it "chats through Llm with the key and a blank access key id" do
+      expect(Llm).to receive(:complete)
+        .with(hash_including(provider: :bedrock, api_key: "secret", access_key_id: "", model: "amazon.nova-pro-v1:0"))
+        .and_return({ outcome: :success, text: "{}", raw: {} })
+
+      expect(adapter.chat(messages: [ { role: "user", content: "hi" } ])[:outcome]).to eq(:success)
     end
   end
 

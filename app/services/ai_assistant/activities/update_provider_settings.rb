@@ -9,8 +9,9 @@ module AiAssistant
     # unassigns it). activate_for! keeps at most one provider per job.
     #
     # A blank api_key keeps the existing encrypted value; a blank non-secret
-    # config field clears it back to the provider default. Saving a generation
-    # vendor refreshes its health and model list in TestConnectionJob.
+    # config field clears it back to the provider default. A change to either
+    # clears the last Test connection result; saving a generation vendor then
+    # refreshes its health and model list in TestConnectionJob.
     class UpdateProviderSettings
       Result = Struct.new(:success?, :model, :errors, keyword_init: true)
       ASSIGNEE_PARAMS = { transcribe: :transcribe_assignee, generation: :generation_assignee }.freeze
@@ -29,7 +30,9 @@ module AiAssistant
         return save_assignees if @assignees.any? && !vendor_fields_submitted?
 
         @settings.api_key = @params[:api_key].presence || @settings.api_key if @params.key?(:api_key)
-        @settings.config = merged_config.to_json
+        config = merged_config
+        forget_health_check if config != @settings.config_json || @settings.will_save_change_to_api_key?
+        @settings.config = config.to_json
         errors = assignee_errors
         contract = AiAssistant::Contracts::ProviderSettings.new(@settings)
         unless errors.empty? && contract.validate({}) && @settings.valid?
@@ -88,6 +91,13 @@ module AiAssistant
             AiAssistant::ProviderSettings.for_provider(key).activate_for!(job)
           end
         end
+      end
+
+      # The last Test connection ran against other settings, so its result
+      # (often an error from before the vendor was set up) no longer applies.
+      def forget_health_check
+        @settings.assign_attributes(last_health_check_status: nil, last_health_check_message: nil,
+                                    last_health_check_at: nil)
       end
 
       def refresh_models

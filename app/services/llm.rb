@@ -54,6 +54,9 @@ class Llm
     new(model: nil, messages: [], **credentials).list_models
   end
 
+  # @param api_key [String] for Bedrock, the secret access key paired with
+  #   `access_key_id`, or a Bedrock API key (AWS_BEARER_TOKEN_BEDROCK) when
+  #   `access_key_id` is blank.
   # @param json [Boolean] asks for the API's JSON object mode. Only pass it to
   #   an endpoint that supports `response_format`; it is ignored with tools.
   # @param on_chunk [#call, nil] receives each token as it arrives. Supplying
@@ -122,19 +125,22 @@ class Llm
 
   def configuration_problem
     return "unsupported provider" unless provider_class
-    return "missing access_key_id" if @provider == :bedrock && @access_key_id.blank?
     return "missing region" if @provider == :bedrock && @region.blank?
 
     "missing api_key" if @api_key.blank? && KEYLESS_PROVIDERS.exclude?(@provider)
   end
 
-  def provider_class = RubyLLM::Provider.resolve(@provider)
+  def provider_class = RubyLLM::Provider.resolve(ruby_llm_provider)
+
+  def ruby_llm_provider = bedrock_bearer? ? BedrockBearer::SLUG.to_sym : @provider
+
+  def bedrock_bearer? = @provider == :bedrock && @access_key_id.blank?
 
   def context_config = RubyLLM.context { |config| apply_provider_config(config) }.config
 
   def run_chat
     ctx = RubyLLM.context { |config| apply_provider_config(config) }
-    chat = ctx.chat(model: @model, provider: @provider, assume_model_exists: true)
+    chat = ctx.chat(model: @model, provider: ruby_llm_provider, assume_model_exists: true)
     seed(chat)
     apply_options(chat)
     chat.instance_variable_set(:@anysys_before_request, method(:reserve_request!))
@@ -161,7 +167,10 @@ class Llm
   # and `<provider>_api_base`.
   def apply_provider_config(config)
     config.request_timeout = @request_timeout
-    if @provider == :bedrock
+    if bedrock_bearer?
+      config.bedrock_bearer_token = @api_key
+      config.bedrock_region = @region
+    elsif @provider == :bedrock
       config.bedrock_api_key = @access_key_id
       config.bedrock_secret_key = @api_key
       config.bedrock_region = @region

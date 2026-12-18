@@ -39,6 +39,9 @@ en:
           chat_model: "Chat model"
         credentials:
           api_key: "Secret Access Key"
+        hints:
+          api_key: "Or enter a Bedrock API key (AWS_BEARER_TOKEN_BEDROCK) and leave Access Key ID blank."
+          access_key_id: "Leave blank when using a Bedrock API key."
       deepseek:
         name: "DeepSeek"
         fields:

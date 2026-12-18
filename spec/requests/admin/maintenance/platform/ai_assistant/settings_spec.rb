@@ -13,10 +13,6 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
     "/#{cid}/admin/maintenance/platform/module_settings/ai_assistant/settings"
   end
 
-  def edit_path(cid = platform_customer.id)
-    "#{settings_path(cid)}/edit"
-  end
-
   def test_connection_path(cid = platform_customer.id)
     "#{settings_path(cid)}/test_connection"
   end
@@ -34,12 +30,6 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
   let(:guard_path) { settings_path }
 
   it_behaves_like "a platform-owner-guarded GET"
-
-  describe "GET edit auth" do
-    let(:guard_path) { edit_path }
-
-    it_behaves_like "a platform-owner-guarded GET"
-  end
 
   it_behaves_like "a platform-owner-guarded request", :patch
 
@@ -93,7 +83,7 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
         row.save!
       end
 
-      get "#{edit_path}?section=vendor&provider=deepseek"
+      get "#{settings_path}?provider=deepseek"
 
       expect(response.body).to include('list="ai_assistant_provider_settings_chat_model_suggestions"')
       expect(response.body).to include('<option value="deepseek-reasoner">DeepSeek Reasoner</option>')
@@ -107,21 +97,34 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
       expect(AiAssistant::ProviderSettings.find_by!(provider: "deepseek").generation_active).to eq(false)
     end
 
-    it "renders jobs edit without credential inputs" do
-      get edit_path
-      expect(response).to have_http_status(:ok)
+    it "edits job assignments and the selected provider on one page" do
+      get "#{settings_path}?provider=aws_bedrock"
 
-      get "#{edit_path}?section=jobs"
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("transcribe_assignee")
-      expect(response.body).not_to include('name="ai_assistant_provider_settings[api_key]"')
+      page = Capybara.string(response.body)
+      expect(page).to have_css("form[data-job-assignments] select[name='ai_assistant_provider_settings[transcribe_assignee]']")
+      expect(page).to have_css("form[data-job-assignments] input[name='section'][value='jobs']", visible: :all)
+      expect(page).to have_css("form[data-provider-form='aws_bedrock'] input[name='ai_assistant_provider_settings[api_key]']")
+      expect(page).to have_css("form[data-provider-form='aws_bedrock'] input[name='section'][value='vendor']", visible: :all)
+      expect(page).to have_css("[data-provider-item='aws_bedrock'][aria-current='page']", minimum: 1)
     end
 
-    it "renders vendor edit without job assignee selects" do
-      get "#{edit_path}?section=vendor"
+    it "loads every provider row in one query" do
+      create(:ai_assistant_provider_settings, provider: "cursor", api_key: "cur", transcribe_active: false)
+
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("ai_assistant_provider_settings") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get "#{settings_path}?provider=cursor" }
+
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include('name="ai_assistant_provider_settings[api_key]"')
-      expect(response.body).not_to include("transcribe_assignee")
+      expect(queries.count { |sql| sql.include?(%("provider" IN)) }).to eq(1)
+      expect(queries.count { |sql| sql.include?(%("provider" = )) }).to eq(0)
+    end
+
+    it "has no separate edit page" do
+      get "#{settings_path}/edit"
+
+      expect(response).to have_http_status(:not_found)
     end
 
     it "updates and redirects with the updated flash" do
@@ -171,19 +174,23 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
       expect(cursor).to have_attributes(generation_active: true, transcribe_active: false)
     end
 
-    it "re-renders edit with 422 when the activity reports errors" do
+    it "re-renders the page with 422 when the activity reports errors" do
       stub_update(success: false, errors: ["API key can't be blank."],
                   model: AiAssistant::ProviderSettings.for_provider(AiAssistant::Providers.default_key))
 
       patch settings_path, params: {
-        ai_assistant_provider_settings: { api_key: "" }
+        section: "vendor", ai_assistant_provider_settings: { api_key: "" }
       }
 
       expect(response).to have_http_status(:unprocessable_entity)
+      page = Capybara.string(response.body)
+      expect(page.find("form[data-provider-form]")).to have_text("API key can't be blank.")
+      expect(page).to have_css("form[data-job-assignments]")
     end
 
     it "re-renders the submitted values without echoing or claiming an unsaved API key" do
-      patch "#{settings_path}?provider=deepseek&section=vendor", params: {
+      patch "#{settings_path}?provider=deepseek", params: {
+        section: "vendor",
         ai_assistant_provider_settings: { api_key: "UNSAVED_KEY", chat_model: "submitted-model", transcribe_assignee: "deepseek" }
       }
 
@@ -192,6 +199,24 @@ RSpec.describe "Admin::Maintenance::Platform::AiAssistant::Settings", type: :req
       expect(response.body).not_to include("UNSAVED_KEY")
       expect(response.body).not_to include(I18n.t("ai_assistant.platform_settings.keep_hint"))
       expect(AiAssistant::ProviderSettings.find_by!(provider: "deepseek").api_key).to be_blank
+    end
+
+    it "keeps a refused job assignment selected and reports it on the jobs form" do
+      patch "#{settings_path}?provider=cursor", params: {
+        section: "jobs", ai_assistant_provider_settings: { generation_assignee: "deepseek" }
+      }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      page = Capybara.string(response.body)
+      expect(page.find("form[data-job-assignments]")).to have_text(
+        I18n.t("ai_assistant.platform_settings.errors.unconfigured_assignee")
+      )
+      expect(page.find("form[data-provider-form]")).not_to have_text(
+        I18n.t("ai_assistant.platform_settings.errors.unconfigured_assignee")
+      )
+      expect(page).to have_css("select[name='ai_assistant_provider_settings[generation_assignee]'] " \
+                               "option[value='deepseek'][selected]")
+      expect(AiAssistant::ProviderSettings.find_by(provider: "deepseek")&.generation_active).to be_falsey
     end
 
     describe "POST test_connection (live probe)" do

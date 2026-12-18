@@ -1,0 +1,90 @@
+<section class="card min-w-0 overflow-hidden" aria-labelledby="<%= heading_id %>" data-provider-panel="<%= entry.key %>">
+  <header class="flex flex-col gap-3 border-b border-border-subtle px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+    <div class="flex min-w-0 flex-col gap-1">
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 id="<%= heading_id %>" class="text-subheading"><%= entry.name %></h3>
+        <%= render BadgeComponent.new(variant: entry.status_variant, size: :sm, data: { provider_status: entry.status }) do %><%= entry.status_label %><% end %>
+      </div>
+      <p class="text-caption">
+        <%= supports_text %><% if checked_text %> · <span data-health-checked="true"><%= checked_text %></span><% end %>
+      </p>
+      <% if entry.health_message %>
+        <p class="text-caption text-danger break-words" data-health-error="true"><%= entry.health_message %></p>
+      <% end %>
+    </div>
+    <% if entry.configured? %>
+      <%= form_with url: test_connection_path, method: :post, local: true, class: "shrink-0" do %>
+        <%= render ButtonComponent.new(variant: :secondary, size: :sm, tag: :button, type: :submit, class: "w-full sm:w-auto",
+                                       data: { turbo_submits_with: t("comp_payments.test_connection.testing") }) do %>
+          <%= t("ai_assistant.platform_settings.test.button") %>
+        <% end %>
+      <% end %>
+    <% end %>
+  </header>
+
+  <%= form_with url: form_path, method: :patch, local: true, data: { provider_form: entry.key } do %>
+    <input type="hidden" name="section" value="vendor">
+    <div class="flex flex-col gap-6 px-4 py-5 sm:px-6">
+      <% if errors.any? %>
+        <%= render AlertComponent.new(message: errors_message, type: :error) %>
+      <% end %>
+      <% unless entry.configured? %>
+        <%= render AlertComponent.new(message: t("ai_assistant.platform_settings.setup_hint"), type: :info) %>
+      <% end %>
+
+      <% fieldsets.each_with_index do |fieldset, index| %>
+        <div class="<%= "border-t border-border-subtle pt-6" if index.positive? %>">
+        <fieldset class="min-w-0" data-fieldset="<%= fieldset[:key] %>">
+          <legend class="text-body font-medium text-text-primary"><%= t("ai_assistant.platform_settings.#{fieldset[:key]}_section") %></legend>
+          <p class="mt-0.5 text-caption"><%= t("ai_assistant.platform_settings.#{fieldset[:key]}_section_hint") %></p>
+
+          <div class="mt-4 flex flex-col gap-4">
+          <% fieldset[:inputs].each do |input| %>
+            <div class="flex w-full max-w-xl flex-col gap-1.5" data-field="<%= input[:id] %>">
+              <label class="form-label mb-0" for="<%= input[:id] %>"><%= input[:label] %></label>
+              <% case input[:kind] %>
+              <% when :secret %>
+                <input type="password" id="<%= input[:id] %>" name="<%= input[:name] %>"
+                       autocomplete="new-password"
+                       placeholder="<%= input[:stored] ? t("ai_assistant.platform_settings.secret_placeholder") : "" %>"
+                       class="input-field">
+              <% when :model %>
+                <input type="text" id="<%= input[:id] %>" name="<%= input[:name] %>" value="<%= input[:value] %>"
+                       list="<%= model_suggestions_id %>" autocomplete="off"
+                       placeholder="<%= t("ai_assistant.platform_settings.jobs.provider_default") %>"
+                       class="input-field">
+                <% if listed_models.any? %>
+                  <datalist id="<%= model_suggestions_id %>">
+                    <% listed_models.each do |model| %>
+                      <option value="<%= model[:id] %>"><%= model[:display_name] %></option>
+                    <% end %>
+                  </datalist>
+                <% end %>
+              <% else %>
+                <input type="text" id="<%= input[:id] %>" name="<%= input[:name] %>" value="<%= input[:value] %>"
+                       class="input-field">
+              <% end %>
+              <% if input[:hint] %>
+                <p class="text-caption"><%= input[:hint] %></p>
+              <% end %>
+              <% if input[:kind] == :secret && input[:stored] %>
+                <p class="text-caption"><%= t("ai_assistant.platform_settings.keep_hint") %></p>
+              <% end %>
+              <% if input[:kind] == :model && listed_models.empty? %>
+                <p class="text-caption"><%= t("ai_assistant.platform_settings.jobs.cursor_models_empty") %></p>
+              <% end %>
+            </div>
+          <% end %>
+          </div>
+        </fieldset>
+        </div>
+      <% end %>
+    </div>
+
+    <footer class="flex justify-end border-t border-border-subtle px-4 py-3 sm:px-6">
+      <%= render ButtonComponent.new(variant: :primary, tag: :button, type: :submit, class: "w-full sm:w-auto") do %>
+        <%= t("ai_assistant.platform_settings.save") %>
+      <% end %>
+    </footer>
+  <% end %>
+</section>

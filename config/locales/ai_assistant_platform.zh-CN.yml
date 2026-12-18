@@ -38,6 +38,10 @@ zh-CN:
         cursor_models_empty: "请先保存凭据，测试连接后将加载模型。"
         cursor_default: "Cursor 默认"
         provider_default: "提供商默认"
+        transcribe_tag: "转写"
+        generation_tag: "生成"
+        option_not_set_up: "%{name}（未配置）"
+        model_summary: "%{label}：%{value}"
       role_assigned: "已指派"
       role_unassigned: "未指派"
       status:
@@ -45,3 +49,15 @@ zh-CN:
         role: "此提供商"
         platform: "当前提供商"
         assignees: "指派对象"
+        checked_ago: "%{time}前检测"
+      provider_status:
+        connected: "已连接"
+        attention: "需要处理"
+        untested: "未检测"
+        not_set_up: "未配置"
+      field_hints:
+        model: "用于音频转写。"
+        chat_model: "用于实体/流程图生成。"
+      providers_section_hint: "选择提供商，设置其凭据与模型。"
+      supports: "支持：%{jobs}"
+      setup_hint: "在下方填写凭据并保存，即可完成配置。"

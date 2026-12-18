@@ -46,6 +46,14 @@ module AiAssistant
         # returns the same result; the panel shows progress steps instead of
         # a live preview.
         def supports_streaming?    = false
+
+        # Help shown under a settings-form input (the api_key or a config
+        # field): the vendor's own hint, else the platform-wide one for that
+        # field name, else nil.
+        def field_hint(name)
+          I18n.t("ai_assistant.providers.#{key}.hints.#{name}", default: nil) ||
+            I18n.t("ai_assistant.platform_settings.field_hints.#{name}", default: nil)
+        end
       end
 
       def transcribe(io:, filename:, content_type:, language: nil) # rubocop:disable Lint/UnusedMethodArgument

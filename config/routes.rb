@@ -703,7 +703,7 @@ Rails.application.routes.draw do
               resources :pages, only: %i[index update]
             end
             namespace :ai_assistant, module: "maintenance/platform/ai_assistant" do
-              resource :settings, only: %i[show edit update] do
+              resource :settings, only: %i[show update] do
                 post :test_connection
               end
             end

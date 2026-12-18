@@ -180,6 +180,37 @@ const expectProviderPage = async (page, path, { form = false } = {}) => {
   }
 }
 
+// The AI Assistant providers page is a master-detail layout (provider list
+// beside one always-editable panel) rather than the shared provider workspace.
+const expectAiAssistantProviders = async (page) => {
+  const path = `${ROOT}/ai_assistant/settings`
+  const sidebar = page.locator("[data-provider-list-sidebar='true']")
+  const compact = page.locator("[data-provider-list-compact='true']")
+  const panel = page.locator("[data-provider-panel]")
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await visitModuleSettings(page, path)
+  await expect(page.locator("[data-section-nav-tab='providers'][aria-current='page']")).toBeVisible()
+  await expect(page.locator("form[data-job-assignments]")).toBeVisible()
+  await expect(sidebar).toBeVisible()
+  await expect(compact).toBeHidden()
+  const sidebarBox = await sidebar.boundingBox()
+  const panelBox = await panel.boundingBox()
+  expect(sidebarBox.x + sidebarBox.width).toBeLessThanOrEqual(panelBox.x)
+  await expect(sidebar.locator("a[aria-current='page']")).toHaveCount(1)
+  await expectNoPageOverflow(page)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await visitModuleSettings(page, path)
+  await expect(sidebar).toBeHidden()
+  await expect(compact).toBeVisible()
+  await compact.locator("summary").click()
+  await expect(compact.locator("a[data-provider-item]").first()).toBeVisible()
+  const compactBox = await compact.boundingBox()
+  expect(compactBox.y).toBeLessThan((await panel.boundingBox()).y)
+  await expectNoPageOverflow(page)
+}
+
 test.describe("platform module settings layout", () => {
   test.describe.configure({ mode: "serial" })
   test.skip(!BASE, "set APP_BASE_URL to run app-backed e2e (see spec/e2e/README.md)")
@@ -400,7 +431,6 @@ test.describe("platform module settings layout", () => {
     }
 
     const providerShows = [
-      `${ROOT}/ai_assistant/settings`,
       `${ROOT}/captcha/settings`,
       `${ROOT}/email/credentials`,
       `${ROOT}/sms/credentials`
@@ -409,8 +439,10 @@ test.describe("platform module settings layout", () => {
       await expectProviderPage(page, path)
     }
 
+    await expectAiAssistantProviders(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+
     const providerForms = [
-      `${ROOT}/ai_assistant/settings/edit?section=vendor`,
       `${ROOT}/captcha/settings/edit?section=vendor`,
       `${ROOT}/email/credentials/new`,
       `${ROOT}/sms/credentials/new`
